@@ -34,10 +34,10 @@ npm run build    # sito statico in dist/
 
 Vite, JavaScript senza framework. Dipendenze: `yaml` (frontmatter), `perfect-freehand` (tratto a pennino), `fflate` (zip), `idb-keyval` (ricorda la cartella scelta).
 
-## Pubblicazione su Cloudflare Pages
+## Pubblicazione su Cloudflare
 
-1. Cloudflare → Workers & Pages → Create → Pages → Connect to Git → `sambusek/aika`.
-2. Framework preset: *None*. Build command: `npm run build`. Build output directory: `dist`.
+1. Cloudflare → Compute → Workers & Pages → Create application → **Connect GitHub** → `sambusek/aika`.
+2. Build command: `npm run build`. Deploy command: `npx wrangler deploy` (legge `wrangler.jsonc`, che pubblica la cartella `dist/`).
 3. Ogni push su `main` pubblica una nuova versione.
 
 Una volta aperta, si installa come app: Chrome/Edge → menu → *Installa Aika* (su Android: *Aggiungi a schermata Home*). Da installata, Chrome ricorda il permesso sulla cartella.

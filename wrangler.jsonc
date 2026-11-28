@@ -1,0 +1,8 @@
+// Pubblicazione su Cloudflare Workers come sito statico (cartella dist/ prodotta da `npm run build`).
+{
+  "name": "aika",
+  "compatibility_date": "2026-11-01",
+  "assets": {
+    "directory": "./dist"
+  }
+}
