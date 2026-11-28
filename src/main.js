@@ -4,6 +4,8 @@ import { Vault } from './vault.js';
 import { openSketch, assetUrl, forgetAsset } from './sketch.js';
 import { zipSync, unzipSync } from 'fflate';
 import { get as idbGet, set as idbSet } from 'idb-keyval';
+import { DropboxAuth, DropboxSync, dropboxApi } from './dropbox.js';
+import { DROPBOX_APP_KEY } from './config.js';
 
 
 const $=s=>document.querySelector(s);
@@ -262,9 +264,9 @@ function vLavori(){const ps=projects(),tot=id=>entries().filter(e=>e.project===i
   return `<h1>Lavori</h1><form class="row" data-f="padd" style="margin-bottom:18px"><input class="grow" name="n" placeholder="Nome del lavoro o cantiere" required aria-label="Nome"><input name="c" placeholder="Commessa" style="width:140px" aria-label="Commessa"><select name="s" aria-label="Sfera"><option value="lavoro">Lavoro</option><option value="personale">Personale</option></select><button>Aggiungi</button></form>
   ${ps.map(p=>`<div class="entry" data-a="projedit" data-id="${esc(p.id)}" tabindex="0" style="grid-template-columns:minmax(0,1fr) auto"><div>${pchip(p)} <span class="small mute">· ${sphere(p.id)}</span> ${p.code?`<span class="small mute">· ${esc(p.code)}</span>`:''}${p.archived?' <span class="small mute">· archiviato</span>':''}</div><div class="d">${fdur(tot(p.id))}</div></div>`).join('')||'<div class="empty">Nessun lavoro. Aggiungine uno qui sopra.</div>'}
   ${vault&&vault.conflicts.length?`<div class="echo" style="grid-template-columns:1fr"><div><b>${vault.conflicts.length} ${vault.conflicts.length===1?'copia':'copie'} in conflitto nel vault</b><p class="small" style="margin:4px 0">Il servizio di sincronizzazione ha trovato modifiche contemporanee da due dispositivi. Aika ignora queste copie: confrontale con l’originale (per esempio in Obsidian), tieni la versione giusta e cancella la copia.</p>${vault.conflicts.map(p=>`<div class="small mute" style="overflow-wrap:anywhere">${esc(p)}</div>`).join('')}</div></div>`:''}
-  <h2>Vault</h2><p class="small" style="max-width:68ch">${mode==='folder'?`I dati sono file di testo nella cartella <b>${esc(vault&&vault.root.name||'')}</b>: puoi aprirla anche con Obsidian o con qualsiasi editor.`:'I dati sono file di testo nell’archivio interno di questo browser. Per sincronizzarli tra dispositivi o aprirli con Obsidian, spostali in una cartella.'}</p>
+  <h2>Vault</h2><p class="small" style="max-width:68ch">${mode==='dropbox'?`Il vault è in <b>Dropbox/Apps/Aika</b>; questo dispositivo ne tiene una copia per lavorare anche senza rete. ${dbxLine()}`:mode==='folder'?`I dati sono file di testo nella cartella <b>${esc(vault&&vault.root.name||'')}</b>: puoi aprirla anche con Obsidian o con qualsiasi editor.`:'I dati sono file di testo nell’archivio interno di questo browser. Per sincronizzarli tra dispositivi o aprirli con Obsidian, spostali in una cartella.'}</p>
   <div class="row"><button type="button" class="ghost" data-a="zip">Esporta vault (.zip)</button><button type="button" class="ghost" data-a="imp">Importa vault</button><button type="button" class="ghost" data-a="restore">Importa dalla prima versione</button>
-  ${'showDirectoryPicker' in window?`<button type="button" class="ghost" data-a="${mode==='folder'?'pick':'move'}">${mode==='folder'?'Cambia cartella':'Sposta in una cartella'}</button>`:''}${mode==='folder'?'<button type="button" class="ghost" data-a="rescan">Rileggi i file</button>':''}</div>`}
+  ${'showDirectoryPicker' in window&&mode!=='dropbox'?`<button type="button" class="ghost" data-a="${mode==='folder'?'pick':'move'}">${mode==='folder'?'Cambia cartella':'Sposta in una cartella'}</button>`:''}${mode==='folder'?'<button type="button" class="ghost" data-a="rescan">Rileggi i file</button>':''}${mode==='dropbox'?'<button type="button" class="ghost" data-a="dbxSync">Sincronizza ora</button><button type="button" class="ghost" data-a="dbxOff">Scollega Dropbox</button>':`<button type="button" class="ghost" data-a="dbxConnect">Collega Dropbox</button>`}</div>`}
 
 /* ---------- finestre ---------- */
 let onSub=null;
@@ -341,6 +343,7 @@ document.addEventListener('click',ev=>{const b=ev.target.closest('[data-a]');if(
    zip:exportZip,imp:importDialog,pick:()=>pickFolder(false),move:()=>pickFolder(true),rescan:async()=>{await vault.rescan();render();status('File riletti.')},
    'sk-new':()=>{const f=$('#box'),d=f.querySelector('[name=d]').value,t=(f.querySelector('[name=s]').value||'0000').replace(':','');openSketch({vault,baseName:`Schizzo ${d} ${t} ${Math.random().toString(36).slice(2,5)}`,onSaved:name=>insertEmbed(name)})},
    'sk-edit':()=>{const name=b.dataset.file;if(!vault||!vault.assetPath(name)){status('File non trovato nel vault: '+name);return}openSketch({vault,file:name,onSaved:n=>{forgetAsset(n);document.querySelectorAll('img.sk').forEach(i=>{if(i.dataset.file===n){i.removeAttribute('src');delete i.dataset.l}});hydrate()}})},
+   dbxConnect:connectDropbox,dbxSync:()=>runSync(true),dbxOff:disconnectDropbox,
    welcomePick:()=>pickFolder(false),welcomeReopen:reopenFolder,welcomeBrowser:openBrowserStore,
    restore:()=>modal(`<h2>Importa dalla prima versione</h2><p class="small mute">Nella prima versione di Aika (la pagina su claude.ai) vai in Lavori → “Copia backup (JSON)”, poi incolla qui il testo. Ogni elemento diventa un file del vault.</p><textarea name="j" required></textarea><div class="row"><button>Importa</button><button type="button" class="ghost" data-a="close">Annulla</button></div>`,
      f=>{let arr;try{arr=JSON.parse(f.j)}catch(e){return 'Testo non valido'}if(!Array.isArray(arr))return 'Testo non valido';const n=vault.importBackup(arr);render();status(n+' elementi importati e salvati come file.')})};
@@ -371,16 +374,17 @@ new MutationObserver(()=>hydrate()).observe(document.body,{childList:true,subtre
 let saved=null;
 function vWelcome(){const fsa='showDirectoryPicker' in window;
   return `<section class="welcome"><h1>Aika</h1><p style="font-size:19px;max-width:40ch;margin-top:-6px">Tempo, lavori e appunti come semplici file di testo, tuoi per sempre.</p>
-  <div class="wbox">${saved?`<button type="button" data-a="welcomeReopen">Riapri la cartella «${esc(saved.name)}»</button>`:''}
-   ${fsa?`<button type="button" ${saved?'class="ghost"':''} data-a="welcomePick">Scegli la cartella del vault</button>`:''}
+  <div class="wbox"><button type="button" data-a="dbxConnect">Collega Dropbox</button>${saved?`<button type="button" data-a="welcomeReopen">Riapri la cartella «${esc(saved.name)}»</button>`:''}
+   ${fsa?`<button type="button" class="ghost" data-a="welcomePick">Scegli una cartella</button>`:''}
    <button type="button" class="ghost" data-a="welcomeBrowser">Usa l’archivio del browser</button></div>
-  <p class="small mute" style="max-width:62ch">${fsa?'Consigliato: una cartella dentro Dropbox (per esempio Dropbox/Aika), così il vault si sincronizza da solo e puoi aprirlo anche con Obsidian. Aika ci scrive voci, lavori, diario, planner e impostazioni come file .md.':'Questo browser non permette di scegliere una cartella: i file restano nell’archivio interno, da cui puoi esportarli in .zip quando vuoi.'}</p></section>`}
+  <p class="small" style="max-width:62ch"><b>Collega Dropbox</b>: il vault sta in Dropbox/Apps/Aika e Aika ne tiene una copia in questo dispositivo, così funziona anche senza rete e si sincronizza appena torna la connessione. Funziona in qualsiasi browser, anche su Android.</p>
+  <p class="small mute" style="max-width:62ch">${fsa?'In alternativa, su computer: una cartella qualsiasi del disco, per esempio quella di Dropbox (Dropbox/Apps/Aika) o di OneDrive. Aika ci scrive voci, lavori, diario, planner e impostazioni come file .md.':'Questo browser non permette di scegliere una cartella: i file restano nell’archivio interno, da cui puoi esportarli in .zip quando vuoi.'}</p></section>`}
 async function openRoot(root,m){
   if(vault)await vault.flush();
   vault=new Vault(root,docs);
   vault.onChange=()=>render();
   vault.onError=e=>status('Errore di scrittura dei file: '+(e&&e.message||e));
-  vault.onSaved=()=>{const s=$('#status');if(s&&/^Salvo/.test(s.textContent))status('')};
+  vault.onSaved=()=>{const s=$('#status');if(s&&/^Salvo/.test(s.textContent))status('');if(sync)scheduleSync()};
   status('Leggo i file…');
   try{await vault.load()}catch(e){status('Non riesco a leggere la cartella: '+e.message);ready=false;render();return}
   mode=m;try{localStorage.setItem('aika-mode',m)}catch(e){}
@@ -405,6 +409,45 @@ document.addEventListener('change',async ev=>{const t=ev.target;
   if(t.id==='impzip'&&t.files[0]){const z=unzipSync(new Uint8Array(await t.files[0].arrayBuffer()));doImport(Object.entries(z).filter(([p])=>!p.endsWith('/')).map(([path,data])=>({path,data})))}
   if(t.id==='impdir'&&t.files.length){const l=[];for(const f of t.files)l.push({path:f.webkitRelativePath||f.name,data:new Uint8Array(await f.arrayBuffer())});doImport(l)}});
 
+/* ---------- Dropbox ---------- */
+const APP_KEY=import.meta.env.VITE_DROPBOX_APP_KEY||DROPBOX_APP_KEY;
+const redirectUri=()=>location.origin+'/';
+let auth=null,sync=null,syncTimer=null;
+const appKey=()=>{try{return localStorage.getItem('aika-dropbox-key')||APP_KEY}catch(e){return APP_KEY}};
+const dbxAuth=()=>auth||(auth=new DropboxAuth(appKey()));
+function connectDropbox(){
+  if(!appKey())return modal(`<h2>Collega Dropbox</h2><p class="small mute">Serve la App key dell’app Aika creata nel pannello sviluppatori di Dropbox (non è una password).</p><label>App key<input name="k" required autocomplete="off"></label><div class="row"><button>Continua</button><button type="button" class="ghost" data-a="close">Annulla</button></div>`,
+    f=>{try{localStorage.setItem('aika-dropbox-key',f.k.trim())}catch(e){}auth=null;setTimeout(connectDropbox,0)});
+  dbxAuth().begin(redirectUri());
+}
+async function openDropbox(){
+  const r=await navigator.storage.getDirectory(),root=await r.getDirectoryHandle('Aika-Dropbox',{create:true});
+  try{navigator.storage.persist&&navigator.storage.persist()}catch(e){}
+  sync=new DropboxSync(root,dropboxApi(dbxAuth()));sync.onStatus=badge;
+  let empty=true;for await(const [n] of root.entries())if(!n.startsWith('.')){empty=false;break}
+  if(empty){status('Scarico il vault da Dropbox…');await sync.sync()}
+  await openRoot(root,'dropbox');
+  if(!empty)runSync();
+}
+async function runSync(manual){
+  if(!sync)return;clearTimeout(syncTimer);
+  if(vault)await vault.flush();
+  const changed=await sync.sync();
+  if(changed&&vault)await vault.rescan();
+  if(manual)status(sync.status==='ok'?'Sincronizzato con Dropbox.':sync.error||'');
+  if(view==='lavori'&&!$('#ov').classList.contains('on'))render();
+}
+function scheduleSync(){clearTimeout(syncTimer);syncTimer=setTimeout(runSync,2500)}
+function dbxLine(){if(!sync)return '';const s=sync;return s.status==='ok'?`Ultima sincronizzazione: ${hm(s.last)}.`:s.status==='offline'?`Senza rete: ${s.pending||'le'} modifiche in attesa, partiranno appena torna la connessione.`:s.status==='auth'?'Accesso scaduto: ricollega Dropbox.':s.status==='error'?'Errore: '+esc(s.error):'Sincronizzazione in corso…'}
+function badge(s){const b=$('#sync');if(!b)return;b.hidden=false;
+  b.textContent=s.status==='sync'?'Sincronizzo…':s.status==='ok'?'Dropbox ✓ '+hm(s.last):s.status==='offline'?(s.pending?`Offline · ${s.pending} in attesa`:'Offline'):s.status==='auth'?'Ricollega Dropbox':'Errore di sincronizzazione';
+  b.className='syncb '+s.status;b.title=s.error||'';b.dataset.a=s.status==='auth'?'dbxConnect':'dbxSync'}
+async function disconnectDropbox(){if(!window.confirm('Scollegare Dropbox? I file restano su Dropbox; la copia su questo dispositivo viene tolta.'))return;
+  await runSync();await dbxAuth().revoke();try{localStorage.removeItem('aika-mode');const r=await navigator.storage.getDirectory();await r.removeEntry('Aika-Dropbox',{recursive:true})}catch(e){}location.reload()}
+window.addEventListener('online',()=>{if(sync)runSync()});
+setInterval(()=>{if(sync&&!document.hidden&&navigator.onLine!==false)runSync()},30000);
+document.addEventListener('visibilitychange',()=>{if(sync&&!document.hidden)runSync()});
+
 /* ---------- avvio ---------- */
 document.addEventListener('visibilitychange',()=>{if(!vault)return;if(document.hidden)vault.flush();else vault.rescan()});
 window.addEventListener('focus',()=>{if(vault&&!$('#ov').classList.contains('on'))vault.rescan()});
@@ -413,7 +456,12 @@ window.addEventListener('pagehide',()=>{if(vault)vault.flush()});
 if('serviceWorker' in navigator&&location.protocol==='https:')navigator.serviceWorker.register('/sw.js').catch(()=>{});
 (async()=>{let m=null;try{m=localStorage.getItem('aika-mode')}catch(e){}
   try{saved=await idbGet('aika-dir')||null}catch(e){}
+  const qs=new URLSearchParams(location.search);
+  if(qs.get('code')||qs.get('error')){history.replaceState(null,'',location.pathname+location.hash);
+    if(qs.get('code')){try{await dbxAuth().finish(qs.get('code'),redirectUri());await openDropbox();return}catch(e){status(e.message)}}
+    else status('Collegamento a Dropbox annullato.');}
   try{
+    if(m==='dropbox'&&dbxAuth().connected){await openDropbox();return}
     if(m==='folder'&&saved&&(await saved.queryPermission({mode:'readwrite'}))==='granted'){await openRoot(saved,'folder');return}
     if(m==='browser'){await openBrowserStore();return}
   }catch(e){console.warn(e)}

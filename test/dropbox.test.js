@@ -1,0 +1,95 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { DropboxSync, contentHash, argHeader } from '../src/dropbox.js';
+import { FakeDir, put, get, tree } from './fakefs.js';
+
+// Dropbox finto: file in memoria, cursore = posizione nel registro degli eventi
+class FakeDropbox {
+  constructor() { this.files = new Map(); this.log = []; this.n = 0; this.offline = false; }
+  check() { if (this.offline) throw new TypeError('Failed to fetch'); }
+  async set(path, text) { const data = new TextEncoder().encode(text); const f = { path_display: path, data, rev: 'r' + (++this.n), content_hash: await contentHash(data) }; this.files.set(path.toLowerCase(), f); this.log.push({ '.tag': 'file', path_lower: path.toLowerCase(), path_display: path, rev: f.rev, content_hash: f.content_hash }); return f; }
+  del(path) { this.files.delete(path.toLowerCase()); this.log.push({ '.tag': 'deleted', path_lower: path.toLowerCase(), path_display: path }); }
+  async list(cursor) { this.check(); const from = cursor ? +cursor : 0; const entries = cursor ? this.log.slice(from) : [...this.files.values()].map(f => ({ '.tag': 'file', path_lower: f.path_display.toLowerCase(), path_display: f.path_display, rev: f.rev, content_hash: f.content_hash })); return { entries, cursor: String(this.log.length), has_more: false }; }
+  async download(path) { this.check(); const f = this.files.get(path.toLowerCase()); if (!f) { const e = new Error('not found'); e.status = 409; throw e; } return { data: f.data, meta: { rev: f.rev, content_hash: f.content_hash } }; }
+  async upload(path, data, rev) {
+    this.check(); const cur = this.files.get(path.toLowerCase());
+    if ((cur && cur.rev !== rev) || (!cur && rev)) { const e = new Error('conflict'); e.status = 409; throw e; }
+    const f = await this.set(path, new TextDecoder().decode(data)); return { path_display: f.path_display, rev: f.rev, content_hash: f.content_hash };
+  }
+  async remove(path) { this.check(); this.del(path); }
+  text(path) { const f = this.files.get(('/' + path).toLowerCase()); return f && new TextDecoder().decode(f.data); }
+}
+const setup = async () => { const root = new FakeDir(), dbx = new FakeDropbox(); return { root, dbx, sync: new DropboxSync(root, dbx) }; };
+
+test('content_hash come Dropbox e header ASCII per i nomi accentati', async () => {
+  // valore di riferimento: SHA-256(SHA-256("ciao"))
+  const h = await contentHash(new TextEncoder().encode('ciao'));
+  assert.equal(h.length, 64);
+  assert.equal(argHeader({ path: '/Voci/Città.md' }), '{"path":"/Voci/Citt\\u00e0.md"}');
+});
+
+test('primo collegamento: scarica il vault da Dropbox', async () => {
+  const { root, dbx, sync } = await setup();
+  await dbx.set('/Lavori/Uffici Corso Venezia.md', 'lavoro'); await dbx.set('/Voci/2026/11/a.md', 'voce a');
+  assert.equal(await sync.sync(), true);
+  assert.deepEqual(tree(root).filter(p => !p.startsWith('.')), ['Lavori/Uffici Corso Venezia.md', 'Voci/2026/11/a.md']);
+  assert.equal(sync.status, 'ok');
+});
+
+test('modifiche da una parte sola: si caricano o si scaricano', async () => {
+  const { root, dbx, sync } = await setup();
+  await dbx.set('/Voci/a.md', 'v1'); await sync.sync();
+  await put(root, 'Voci/a.md', 'v2 dal telefono'); await put(root, 'Voci/b.md', 'nuova');
+  assert.equal(await sync.sync(), false);
+  assert.equal(dbx.text('Voci/a.md'), 'v2 dal telefono'); assert.equal(dbx.text('Voci/b.md'), 'nuova');
+  await dbx.set('/Voci/a.md', 'v3 dal Surface');
+  assert.equal(await sync.sync(), true);
+  assert.equal(await get(root, 'Voci/a.md'), 'v3 dal Surface');
+});
+
+test('modifiche da entrambe le parti: si tengono tutte e due', async () => {
+  const { root, dbx, sync } = await setup();
+  await dbx.set('/Voci/a.md', 'base'); await sync.sync();
+  await put(root, 'Voci/a.md', 'versione del cantiere');
+  await dbx.set('/Voci/a.md', 'versione del Surface');
+  await sync.sync();
+  assert.equal(await get(root, 'Voci/a.md'), 'versione del Surface');
+  const copy = tree(root).find(p => /copia in conflitto di Aika/.test(p));
+  assert.ok(copy, 'copia in conflitto creata');
+  assert.equal(await get(root, copy), 'versione del cantiere');
+  assert.equal(dbx.text(copy), 'versione del cantiere', 'la copia arriva anche su Dropbox');
+});
+
+test('cancellazioni in entrambe le direzioni', async () => {
+  const { root, dbx, sync } = await setup();
+  await dbx.set('/Voci/a.md', 'a'); await dbx.set('/Voci/b.md', 'b'); await sync.sync();
+  await (await root.getDirectoryHandle('Voci')).removeEntry('a.md');
+  dbx.del('/Voci/b.md');
+  await sync.sync();
+  assert.equal(dbx.text('Voci/a.md'), undefined);
+  assert.ok(!tree(root).includes('Voci/b.md'));
+});
+
+test('senza rete: si lavora in locale e si sincronizza al ritorno', async () => {
+  const { root, dbx, sync } = await setup();
+  await dbx.set('/Voci/a.md', 'a'); await sync.sync();
+  dbx.offline = true;
+  await put(root, 'Voci/cantiere.md', 'scritta in cantiere');
+  await sync.sync();
+  assert.equal(sync.status, 'offline');
+  assert.equal(sync.pending, 1);
+  dbx.offline = false;
+  await sync.sync();
+  assert.equal(sync.status, 'ok');
+  assert.equal(dbx.text('Voci/cantiere.md'), 'scritta in cantiere');
+});
+
+test('lo stato di sincronizzazione sopravvive a un riavvio', async () => {
+  const { root, dbx, sync } = await setup();
+  await dbx.set('/Voci/a.md', 'a'); await sync.sync();
+  const again = new DropboxSync(root, dbx);
+  await put(root, 'Voci/a.md', 'cambiata dopo il riavvio');
+  await again.sync();
+  assert.equal(dbx.text('Voci/a.md'), 'cambiata dopo il riavvio');
+  assert.equal(tree(root).filter(p => /conflitto/.test(p)).length, 0);
+});

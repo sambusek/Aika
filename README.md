@@ -18,10 +18,20 @@ Time tracker, planner e diario di bordo in un'unica app. Ogni voce è un momento
 
 Al primo avvio Aika chiede dove tenere il vault:
 
-- **Una cartella** (consigliato): per esempio `Dropbox/Aika`. Funziona con Chrome e Edge su Windows. Aika rilegge da sola i file modificati fuori (Obsidian, sincronizzazione) quando torni sulla finestra e ogni 15 secondi.
-- **L'archivio del browser**: se il browser non permette di scegliere una cartella. Si esporta e si importa in .zip, e si può spostare in una cartella in qualsiasi momento (Lavori → Vault).
+- **Collega Dropbox** (consigliato): il vault sta in `Dropbox/Apps/Aika`. Funziona in qualsiasi browser, anche su Android (Brave compreso). Aika tiene una copia del vault nel dispositivo, quindi in cantiere si lavora anche senza rete: le modifiche partono appena torna la connessione (l'etichetta accanto al nome mostra lo stato, per esempio *Offline · 3 in attesa*). Sul computer la cartella `Dropbox\Apps\Aika` resta una cartella normale, apribile con Obsidian.
+- **Una cartella** del computer (Chrome e Edge): Aika lavora direttamente nei file e rilegge da sola quelli modificati fuori.
+- **L'archivio del browser**: solo su questo dispositivo, con esportazione e importazione in .zip.
 
-Su Android, Chrome ha iniziato da poco a permettere la scelta di una cartella. Anche quando c'è, la cartella deve essere tenuta sincronizzata da un'app (per esempio FolderSync o Syncthing), perché le app OneDrive e Dropbox per Android non sincronizzano le cartelle in automatico (per Dropbox: Dropsync). Le copie in conflitto create da Dropbox vengono ignorate e segnalate in Lavori → Vault.
+Quando lo stesso file cambia su due dispositivi prima di sincronizzarsi, Aika tiene entrambe le versioni: quella del dispositivo diventa una *copia in conflitto*, segnalata in Lavori → Vault.
+
+### Configurare l'app Dropbox (una volta sola)
+
+1. <https://www.dropbox.com/developers/apps> → *Create app* → *Scoped access* → *App folder* → nome `Aika`.
+2. Scheda *Permissions*: spunta `files.metadata.read`, `files.content.read`, `files.content.write` → *Submit*.
+3. Scheda *Settings*: in *OAuth 2 → Redirect URIs* aggiungi `https://aika.mauro-sullam.workers.dev/` (e `http://localhost:5173/` per lo sviluppo). In *Allow public clients (Implicit Grant & PKCE)* lascia *Allow*.
+4. Copia la *App key* in `src/config.js` (oppure inseriscila in Aika la prima volta che premi *Collega Dropbox*).
+
+L'accesso usa OAuth con PKCE: nessun server e nessun segreto; il token resta nel browser.
 
 ## Sviluppo
 

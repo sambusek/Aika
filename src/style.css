@@ -75,7 +75,7 @@ label{display:grid;gap:4px;font-size:14px;color:var(--mute)}
 .box h2{margin:0}
 pre.copy{white-space:pre-wrap;background:var(--plane);padding:12px;max-height:300px;overflow:auto;font-size:13px}
 @media(min-width:720px){.ov{align-items:center}.box{border-radius:6px}}
-@media(max-width:760px){.paths{grid-template-columns:1fr;gap:20px}.entry{grid-template-columns:72px minmax(0,1fr)}.entry .d{grid-column:2;text-align:left}.step{grid-template-columns:1fr}.prow{grid-template-columns:minmax(0,1fr) 110px}.prow .dual{grid-column:1/-1;order:3}}
+@media(max-width:760px){.paths{grid-template-columns:1fr;gap:20px}.entry{grid-template-columns:96px minmax(0,1fr)}.entry .t{font-size:14px}.entry .d{grid-column:2;text-align:left}.step{grid-template-columns:1fr}.prow{grid-template-columns:minmax(0,1fr) 110px}.prow .dual{grid-column:1/-1;order:3}}
 @media(prefers-reduced-motion:no-preference){.timer.on .dot{animation:bl 1.6s infinite}}
 @keyframes bl{50%{opacity:.25}}
 .mem{display:grid;grid-template-columns:minmax(280px,440px) minmax(0,1fr);gap:36px;align-items:start}
@@ -124,3 +124,9 @@ img.sk.miss{min-height:44px;padding:10px;font-size:13px;color:var(--mute)}
 .skarea canvas{position:absolute;inset:0;touch-action:none}
 .skhint{position:absolute;left:12px;bottom:8px;margin:0;pointer-events:none;color:#555}
 .sksize{min-width:110px}
+
+/* ---------- stato di Dropbox ---------- */
+.syncb{min-height:30px;padding:0 10px;margin-left:12px;font-size:13px;font-weight:500;border-radius:15px;background:var(--plane);color:var(--ink);border:1px solid var(--line);vertical-align:middle}
+.syncb.offline{background:var(--acc);color:var(--accInk);border-color:var(--acc)}
+.syncb.error,.syncb.auth{background:#e03131;color:#fff;border-color:#e03131}
+@media(max-width:600px){.brand span{display:none}}
