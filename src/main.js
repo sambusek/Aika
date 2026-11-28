@@ -261,6 +261,7 @@ function reportCsv(){const d=reportData();const c=v=>'"'+String(v).replace(/"/g,
 function vLavori(){const ps=projects(),tot=id=>entries().filter(e=>e.project===id).reduce((s,e)=>s+dur(e),0);
   return `<h1>Lavori</h1><form class="row" data-f="padd" style="margin-bottom:18px"><input class="grow" name="n" placeholder="Nome del lavoro o cantiere" required aria-label="Nome"><input name="c" placeholder="Commessa" style="width:140px" aria-label="Commessa"><select name="s" aria-label="Sfera"><option value="lavoro">Lavoro</option><option value="personale">Personale</option></select><button>Aggiungi</button></form>
   ${ps.map(p=>`<div class="entry" data-a="projedit" data-id="${esc(p.id)}" tabindex="0" style="grid-template-columns:minmax(0,1fr) auto"><div>${pchip(p)} <span class="small mute">· ${sphere(p.id)}</span> ${p.code?`<span class="small mute">· ${esc(p.code)}</span>`:''}${p.archived?' <span class="small mute">· archiviato</span>':''}</div><div class="d">${fdur(tot(p.id))}</div></div>`).join('')||'<div class="empty">Nessun lavoro. Aggiungine uno qui sopra.</div>'}
+  ${vault&&vault.conflicts.length?`<div class="echo" style="grid-template-columns:1fr"><div><b>${vault.conflicts.length} ${vault.conflicts.length===1?'copia':'copie'} in conflitto nel vault</b><p class="small" style="margin:4px 0">Il servizio di sincronizzazione ha trovato modifiche contemporanee da due dispositivi. Aika ignora queste copie: confrontale con l’originale (per esempio in Obsidian), tieni la versione giusta e cancella la copia.</p>${vault.conflicts.map(p=>`<div class="small mute" style="overflow-wrap:anywhere">${esc(p)}</div>`).join('')}</div></div>`:''}
   <h2>Vault</h2><p class="small" style="max-width:68ch">${mode==='folder'?`I dati sono file di testo nella cartella <b>${esc(vault&&vault.root.name||'')}</b>: puoi aprirla anche con Obsidian o con qualsiasi editor.`:'I dati sono file di testo nell’archivio interno di questo browser. Per sincronizzarli tra dispositivi o aprirli con Obsidian, spostali in una cartella.'}</p>
   <div class="row"><button type="button" class="ghost" data-a="zip">Esporta vault (.zip)</button><button type="button" class="ghost" data-a="imp">Importa vault</button><button type="button" class="ghost" data-a="restore">Importa dalla prima versione</button>
   ${'showDirectoryPicker' in window?`<button type="button" class="ghost" data-a="${mode==='folder'?'pick':'move'}">${mode==='folder'?'Cambia cartella':'Sposta in una cartella'}</button>`:''}${mode==='folder'?'<button type="button" class="ghost" data-a="rescan">Rileggi i file</button>':''}</div>`}
@@ -373,7 +374,7 @@ function vWelcome(){const fsa='showDirectoryPicker' in window;
   <div class="wbox">${saved?`<button type="button" data-a="welcomeReopen">Riapri la cartella «${esc(saved.name)}»</button>`:''}
    ${fsa?`<button type="button" ${saved?'class="ghost"':''} data-a="welcomePick">Scegli la cartella del vault</button>`:''}
    <button type="button" class="ghost" data-a="welcomeBrowser">Usa l’archivio del browser</button></div>
-  <p class="small mute" style="max-width:62ch">${fsa?'Consigliato: una cartella dentro OneDrive o Dropbox, così il vault si sincronizza da solo e puoi aprirlo anche con Obsidian. Aika ci scrive voci, lavori, diario, planner e impostazioni come file .md.':'Questo browser non permette di scegliere una cartella: i file restano nell’archivio interno, da cui puoi esportarli in .zip quando vuoi.'}</p></section>`}
+  <p class="small mute" style="max-width:62ch">${fsa?'Consigliato: una cartella dentro Dropbox (per esempio Dropbox/Aika), così il vault si sincronizza da solo e puoi aprirlo anche con Obsidian. Aika ci scrive voci, lavori, diario, planner e impostazioni come file .md.':'Questo browser non permette di scegliere una cartella: i file restano nell’archivio interno, da cui puoi esportarli in .zip quando vuoi.'}</p></section>`}
 async function openRoot(root,m){
   if(vault)await vault.flush();
   vault=new Vault(root,docs);
@@ -383,7 +384,7 @@ async function openRoot(root,m){
   status('Leggo i file…');
   try{await vault.load()}catch(e){status('Non riesco a leggere la cartella: '+e.message);ready=false;render();return}
   mode=m;try{localStorage.setItem('aika-mode',m)}catch(e){}
-  ready=true;document.body.classList.add('ready');status('');route();
+  ready=true;document.body.classList.add('ready');status(vault.conflicts.length?`Ci sono ${vault.conflicts.length} copie in conflitto nel vault: vedi Lavori → Vault.`:'');route();
 }
 async function pickFolder(move){
   let h;try{h=await window.showDirectoryPicker({id:'aika-vault',mode:'readwrite'})}catch(e){return}

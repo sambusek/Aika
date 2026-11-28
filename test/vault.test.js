@@ -92,3 +92,15 @@ test('pianificazioni: spostare una voce di settimana riscrive entrambi i file', 
   docs.pl = { ...docs.pl, date: '2026-12-02' }; v.save(docs.pl); await v.flush();
   assert.deepEqual(tree(root).filter(p => p.startsWith('Planner')), ['Planner/Settimana 2026-11-30.md']);
 });
+
+test('ignora le copie in conflitto di Dropbox e le segnala', async () => {
+  const root = new FakeDir();
+  const v1 = '---\ntipo: voce\nid: e1\ninizio: 2026-11-24T09:00:00\nfine: 2026-11-24T10:00:00\n---\n# Prova\n\noriginale\n';
+  await put(root, 'Voci/2026/11/2026-11-24 0900 Prova.md', v1);
+  await put(root, 'Voci/2026/11/2026-11-24 0900 Prova (copia in conflitto di Mauro 2026-11-28).md', v1.replace('originale', 'altra versione'));
+  await put(root, 'Voci/2026/11/2026-11-24 0900 Prova (Mauro\'s conflicted copy 2026-11-28).md', v1.replace('originale', 'terza'));
+  const docs = {}, v = new Vault(root, docs); await v.load();
+  assert.equal(Object.values(docs).filter(o => o.kind === 'entry').length, 1);
+  assert.equal(docs.e1.note, 'originale');
+  assert.equal(v.conflicts.length, 2);
+});

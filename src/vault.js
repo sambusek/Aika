@@ -100,6 +100,8 @@ async function readFile(root, path) {
 }
 
 const ASSET = /\.(svg|webp|png|jpe?g|gif|pdf)$/i;
+// copie in conflitto create da Dropbox, OneDrive, Google Drive, Syncthing: non si leggono come dati
+export const CONFLICT = /\((?:[^)]*conflicted copy[^)]*|[^)]*copia in conflitto[^)]*)\)|\.sync-conflict-|-conflict-\d|\(Case Conflict\)/i;
 
 export class Vault {
   constructor(root, docs) {
@@ -118,6 +120,7 @@ export class Vault {
     this.onChange = null;      // chiamata dopo modifiche esterne
     this.onError = null;
     this.onSaved = null;
+    this.conflicts = [];       // percorsi delle copie in conflitto trovate
   }
 
   // ---------- lettura ----------
@@ -125,7 +128,9 @@ export class Vault {
     const list = await walk(this.root);
     const parsed = [];
     this.assets.clear();
+    this.conflicts = list.filter(f => CONFLICT.test(baseName(f.path))).map(f => f.path);
     for (const f of list) {
+      if (CONFLICT.test(baseName(f.path))) continue;
       if (ASSET.test(f.path)) { this.assets.set(baseName(f.path), f.path); continue; }
       if (!/\.md$/i.test(f.path)) continue;
       const file = await f.handle.getFile();
@@ -360,7 +365,10 @@ export class Vault {
     const list = await walk(this.root);
     const seen = new Set();
     let changed = false;
+    const conf = list.filter(f => CONFLICT.test(baseName(f.path))).map(f => f.path);
+    if (conf.join() !== this.conflicts.join()) { this.conflicts = conf; changed = true; }
     for (const f of list) {
+      if (CONFLICT.test(baseName(f.path))) continue;
       if (ASSET.test(f.path)) { if (!this.assets.has(baseName(f.path))) { this.assets.set(baseName(f.path), f.path); } continue; }
       if (!/\.md$/i.test(f.path)) continue;
       seen.add(f.path);

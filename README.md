@@ -18,10 +18,10 @@ Time tracker, planner e diario di bordo in un'unica app. Ogni voce è un momento
 
 Al primo avvio Aika chiede dove tenere il vault:
 
-- **Una cartella** (consigliato): per esempio `OneDrive/Aika`. Funziona con Chrome e Edge su Windows. Aika rilegge da sola i file modificati fuori (Obsidian, sincronizzazione) quando torni sulla finestra e ogni 15 secondi.
+- **Una cartella** (consigliato): per esempio `Dropbox/Aika`. Funziona con Chrome e Edge su Windows. Aika rilegge da sola i file modificati fuori (Obsidian, sincronizzazione) quando torni sulla finestra e ogni 15 secondi.
 - **L'archivio del browser**: se il browser non permette di scegliere una cartella. Si esporta e si importa in .zip, e si può spostare in una cartella in qualsiasi momento (Lavori → Vault).
 
-Su Android, Chrome ha iniziato da poco a permettere la scelta di una cartella. Anche quando c'è, la cartella deve essere tenuta sincronizzata da un'app (per esempio FolderSync o Syncthing), perché le app OneDrive e Dropbox per Android non sincronizzano le cartelle in automatico.
+Su Android, Chrome ha iniziato da poco a permettere la scelta di una cartella. Anche quando c'è, la cartella deve essere tenuta sincronizzata da un'app (per esempio FolderSync o Syncthing), perché le app OneDrive e Dropbox per Android non sincronizzano le cartelle in automatico (per Dropbox: Dropsync). Le copie in conflitto create da Dropbox vengono ignorate e segnalate in Lavori → Vault.
 
 ## Sviluppo
 

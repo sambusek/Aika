@@ -20,6 +20,8 @@ Aika/
         └── Schizzo 2026-11-24 0900 k3f sfondo.webp
 ```
 
+I file "copia in conflitto" creati da Dropbox (o da altri servizi di sincronizzazione) non vengono letti come dati: Aika li elenca in Lavori → Vault, così puoi confrontarli e tenere la versione giusta.
+
 Le cartelle che iniziano con un punto (`.obsidian`, `.git`, `.trash`) e le note che non appartengono a nessuna di queste categorie vengono ignorate: puoi tenere nel vault anche note tue.
 
 ## Voce
