@@ -13,13 +13,18 @@
 <link href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;500;700&display=swap" rel="stylesheet">
 </head>
 <body>
-<header class="top"><div class="in">
-  <div class="brand">Aika <span style="font-weight:400;color:var(--mute)">· tempo, lavori, appunti</span><button type="button" id="sync" class="syncb" hidden></button><button type="button" id="ctx" class="ctxb" data-a="ctx" hidden>Contesto</button></div>
-  <nav class="tabs" aria-label="Sezioni">
-    <a href="#oggi" data-v="oggi">Oggi</a><a href="#planner" data-v="planner">Planner</a><a href="#memoria" data-v="memoria">Memoria</a><a href="#percorsi" data-v="percorsi">Percorsi</a><a href="#equilibrio" data-v="equilibrio">Equilibrio</a><a href="#report" data-v="report">Report</a><a href="#lavori" data-v="lavori">Progetti</a>
-  </nav>
-</div></header>
-<main><p class="status" id="status">Apro Aika…</p><div id="view"></div></main>
+<div class="app">
+<aside class="side" aria-label="Menu">
+  <div class="sbrand"><b>Aika</b><span class="mute small">tempo, lavori, appunti</span></div>
+  <nav class="nav" id="nav"></nav>
+  <div class="sfoot"><button type="button" class="ctxb" data-a="ctx" hidden>Contesto</button><button type="button" class="syncb" hidden></button></div>
+</aside>
+<div class="scrim" data-a="menu"></div>
+<div class="mainw">
+  <header class="mtop"><button type="button" class="iconb" data-a="menu" aria-label="Apri il menu"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button><b>Aika</b><span class="mute" id="vtitle"></span><span class="mbadges"><button type="button" class="syncb" hidden></button><button type="button" class="ctxb" data-a="ctx" hidden>Contesto</button></span></header>
+  <main><p class="status" id="status">Apro Aika…</p><div id="view"></div></main>
+</div>
+</div>
 <div class="ov" id="ov" role="dialog" aria-modal="true"><form class="box" id="box"></form></div>
 <script type="module" src="/src/main.js"></script>
 </body>

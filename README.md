@@ -6,14 +6,18 @@ Time tracker, planner e diario di bordo in un'unica app. Il mattone di base è l
 
 ## Cosa fa
 
-- **Oggi**: timer, voci manuali, appunti, chiusura della giornata.
-- **Planner**: ore pianificate per lavoro, giorno per giorno, contro quelle effettive.
-- **Memoria**: calendario del tempo vissuto, "un mese fa" e "un anno fa", contesto di ogni momento.
-- **Percorsi**: i temi `[[…]]` e `#…` attraverso tutti i lavori, in ordine di tempo.
+Un menu laterale (a sinistra; su telefono si apre con ☰) porta alle viste:
+
+- **Tracker**: timer con pausa e ripresa, entry del giorno, appunti, tempo a posteriori, chiusura della giornata.
+- **Planner**: ore pianificate per progetto, giorno per giorno, contro quelle registrate; ▶ avvia il tempo sulla stessa entry.
+- **Track & Plan**: la settimana ora per ora, con il pianificato (riquadri tratteggiati) sopra il registrato (barre piene).
+- **Diario**: tutte le entry, raggruppate per giorno, con filtri per testo, progetto, tag o tema, ambito, periodo e tipo; a lato il percorso del tema scelto, il calendario e "un mese fa / un anno fa". I filtri si salvano come **viste**, che compaiono nel menu.
 - **Equilibrio**: lavoro e resto della vita, fasce protette, budget delle ore stile YNAB, segnali settimanali.
-- **Ambiti, regole e contesti**: ogni entry ha un ambito (lavoro, privato, attivismo politico…), anche assegnato da regole automatiche; un contesto come "lavoro" nasconde all'istante gli ambiti privati da tutte le viste, utile quando si condivide lo schermo.
-- **Report**: ore per lavoro, pianificato contro effettivo, sintesi degli appunti (copiabili in testo o CSV).
-- **Schizzi a pennino**: S Pen o Surface Pen con pressione, il dito sposta e ingrandisce il foglio; salvati come SVG leggeri, anche sopra una foto.
+- **Report**: ore per progetto, pianificato contro effettivo, sintesi degli appunti (copiabili in testo o CSV).
+- **Progetti e tag**: progetti, tag (con rinomina), ambiti con regole automatiche, contesti di visualizzazione.
+- **Schizzi a pennino** in ogni entry: S Pen o Surface Pen con pressione, salvati come SVG leggeri.
+
+Un **contesto** come "lavoro" nasconde all'istante gli ambiti privati da tutte le viste, utile quando si condivide lo schermo.
 
 ## Dove vivono i file
 

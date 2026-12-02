@@ -85,6 +85,13 @@ obiettivi:
   - progetto: Casa nuova
     ore: 10
     tipo: minimo        # oppure: tetto
+viste:                  # viste salvate del Diario (compaiono nel menu)
+  - nome: Corso Venezia · controsoffitto
+    filtri:
+      progetti: [Uffici Corso Venezia]
+      temi: [controsoffitto]
+      periodo: mese     # tutto, settimana, mese, anno, custom (con dal/al)
+      solo: appunti     # appunti, tempo, pianificate, chiusure
 fasce_protette:
   - nome: Sera
     giorni: [lun, mar, mer, gio, ven, dom]

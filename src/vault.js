@@ -107,7 +107,7 @@ export class Vault {
       else legacy.push(item);
     }
     if (config) { this.ingestConfig(config.fm, config.body); this.files.set(config.path, { mod: config.mod }); }
-    else this.docs.settings = { id: 'settings', kind: 'settings', cap: 35, awake: 17, goals: {}, rules: [], contexts: { ...DEFAULT_CONTEXTS } };
+    else this.docs.settings = { id: 'settings', kind: 'settings', cap: 35, awake: 17, goals: {}, rules: [], contexts: { ...DEFAULT_CONTEXTS }, views: [] };
     for (const f of entries) { this.ingestEntry(baseName(f.path).replace(/\.md$/, ''), f.fm, f.body); this.files.set(f.path, { mod: f.mod }); }
     if (legacy.length) await this.migrate(legacy);
   }

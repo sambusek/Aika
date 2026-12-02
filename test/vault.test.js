@@ -59,7 +59,7 @@ test('configurazione: progetti, regole, contesti, fasce, budget', async () => {
   docs.p1 = { id: 'p1', kind: 'project', name: 'Ullarc', code: '', color: '#ae3ec9', ambito: 'lavoro' };
   docs.p2 = { id: 'p2', kind: 'project', name: 'Casa nuova', code: '', color: '#0c8599', ambito: 'privato' };
   docs.s1 = { id: 's1', kind: 'slot', name: 'Weekend', days: [5, 6], from: '00:00', to: '00:00' };
-  docs.settings = { id: 'settings', kind: 'settings', cap: 35, awake: 17, goals: { p2: { h: 10, t: 'min' } }, rules: [{ project: 'Ullarc', tag: '', ambito: 'attivismo politico' }], contexts: { completo: { hide: [] }, lavoro: { hide: ['privato', 'attivismo politico'] } } };
+  docs.settings = { id: 'settings', kind: 'settings', cap: 35, awake: 17, goals: { p2: { h: 10, t: 'min' } }, rules: [{ project: 'Ullarc', tag: '', ambito: 'attivismo politico' }], contexts: { completo: { hide: [] }, lavoro: { hide: ['privato', 'attivismo politico'] } }, views: [{ name: 'Casa: idee', f: { q: '', projects: ['p2'], themes: ['idee'], ambito: '', per: 'mese', from: '', to: '', solo: 'appunti' } }] };
   v.save(docs.settings); await v.flush();
   const cfg = await get(root, 'aika.md');
   console.log('\n' + cfg);
@@ -72,6 +72,10 @@ test('configurazione: progetti, regole, contesti, fasce, budget', async () => {
   assert.deepEqual(st.rules, [{ project: 'Ullarc', tag: '', ambito: 'attivismo politico' }]);
   assert.deepEqual(st.contexts.lavoro.hide, ['privato', 'attivismo politico']);
   assert.deepEqual(st.goals[casa.id], { h: 10, t: 'min' });
+  assert.match(cfg, /viste:\n\s+- nome: "Casa: idee"\n\s+filtri:\n\s+progetti: \[Casa nuova\]/);
+  assert.deepEqual(st.views[0].f.projects, [casa.id]);
+  assert.deepEqual(st.views[0].f.themes, ['idee']);
+  assert.equal(st.views[0].f.per, 'mese');
   assert.equal(Object.values(d2).filter(o => o.kind === 'slot').length, 1);
 });
 

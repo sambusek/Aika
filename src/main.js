@@ -24,7 +24,7 @@ const PAL=['#2f6fde','#d9480f','#2b8a3e','#ae3ec9','#0c8599','#c92a2a','#5c940d'
 const H=36e5;
 const at=(t,s,plus)=>{const d=new Date(t),[h,m]=String(s||'0:0').split(':').map(Number);return new Date(d.getFullYear(),d.getMonth(),d.getDate()+(plus||0),h||0,m||0).getTime()};
 
-const docs={};let vault=null,mode='',ready=false,view='oggi',day=dkey(Date.now()),wk=monday(Date.now()),theme='',q='',rp={per:'week',off:0,proj:'',from:'',to:''};
+const docs={};let vault=null,mode='',ready=false,view='tracker',day=dkey(Date.now()),wk=monday(Date.now()),theme='',q='',rp={per:'week',off:0,proj:'',from:'',to:''};
 const list=k=>Object.values(docs).filter(o=>o&&o.kind===k);
 const status=t=>{$('#status').textContent=t};
 const sett=()=>{const s=docs.settings;return s&&s.kind==='settings'?s:{id:'settings',kind:'settings',cap:35,awake:17,goals:{},rules:[],contexts:{completo:{hide:[]},lavoro:{hide:['privato']}}}};
@@ -101,7 +101,7 @@ function vOggi(){
     <div class="big" id="elapsed">0:00:00</div>${sph(r)==='lavoro'&&inSlot(Date.now())?`<div class="warn">Stai lavorando nella fascia protetta “${esc(inSlot(Date.now()).s.name)}”.</div>`:''}<div class="row" style="margin-top:12px"><button type="button" data-a="stop">Pausa / Ferma</button><button type="button" class="ghost" data-a="edit" data-id="${esc(r.id)}">Appunti</button></div></section>`
    :`<section class="timer"><div class="lab">Nessun tempo in corso</div><div class="big mute">0:00:00</div>
     <form class="row" data-f="start"><select name="p" aria-label="Progetto">${popts('')}</select><input class="grow" name="t" placeholder="Cosa stai facendo?" aria-label="Attività"><button>Avvia</button></form>
-    ${projects().length?'':'<p class="small">Crea i tuoi progetti nella scheda <a href="#lavori">Progetti</a>.</p>'}</section>`;
+    ${projects().length?'':'<p class="small">Crea i tuoi progetti in <a href="#progetti">Progetti e tag</a>.</p>'}</section>`;
   const isT=day===dkey(Date.now()),c=closeOf(day);
   const row=e=>{const p=proj(e.project),run=(e.sessions||[]).some(s=>!s[1]),d=(e.sessions||[]).filter(([a])=>dkey(a)===day).reduce((s,[a,b])=>s+((b||Date.now())-a),0);
     return `<div class="entry" data-a="edit" data-id="${esc(e.id)}" tabindex="0">
@@ -133,24 +133,6 @@ function vPlanner(){
    <button type="button" class="link" data-a="wcopy">Copia la pianificazione della settimana precedente</button></div>
    <div class="week">${cards}</div>`}
 
-/* ---------- PERCORSI ---------- */
-function vPercorsi(){return `<h1>Percorsi tra i progetti</h1><p class="mute" style="max-width:68ch;margin-top:-8px">I <b>tag</b> delle entry, e <b>[[tema]]</b> o <b>#tag</b> scritti negli appunti, diventano percorsi che attraversano i progetti, in ordine di tempo.</p>
-  <div class="paths"><div><input id="q" type="search" placeholder="Cerca in tutte le entry" value="${esc(q)}" aria-label="Cerca"><div id="tl" style="margin-top:12px"></div></div><div id="pbody"></div></div>`}
-function pathsFill(){
-  const idx=[...themeIndex().values()].sort((a,b)=>b.es.length-a.es.length||a.l.localeCompare(b.l));
-  $('#tl').innerHTML=idx.length?`<div class="tlist">${idx.map(t=>{const n=new Set(t.es.map(e=>e.project)).size;return `<button type="button" data-a="theme" data-k="${esc(t.k)}" class="${t.k===theme?'on':''}"><span>${esc(t.l)}</span><span class="mute small">${t.es.length} · ${n} prog.</span></button>`}).join('')}</div>`:'<p class="mute small">Ancora nessun tema.</p>';
-  let es,head;
-  if(q.trim()){const s=q.trim().toLowerCase();es=notes().filter(e=>((e.title||'')+' '+(e.note||'')+' '+(e.tags||[]).join(' ')+' '+proj(e.project).name).toLowerCase().includes(s));head=`<h2 style="margin-top:0">Risultati per “${esc(q)}”</h2>`}
-  else{const t=idx.find(x=>x.k===theme)||idx[0];if(!t){$('#pbody').innerHTML='<div class="empty">Quando le entry avranno tag o temi, qui comparirà il percorso.</div>';return}
-    theme=t.k;es=t.es;$('#tl').querySelectorAll('button').forEach(b=>b.classList.toggle('on',b.dataset.k===theme));
-    const rel=new Map();es.forEach(e=>thOf(e).forEach((l,k)=>{if(k!==t.k)rel.set(k,{l,n:(rel.get(k)?.n||0)+1})}));
-    const ps=[...new Set(es.map(e=>e.project))].map(proj);
-    head=`<h2 style="margin-top:0;font-size:30px">${esc(t.l)}</h2><p class="mute small">${es.length} entry · ${ps.length} progetti · dal ${esc(fday(es[0].start,{day:'numeric',month:'short',year:'numeric'}))} al ${esc(fday(es[es.length-1].start,{day:'numeric',month:'short',year:'numeric'}))}</p>
-     <div class="row" style="gap:4px 14px;margin-bottom:8px">${ps.map(pchip).join('')}</div>
-     ${rel.size?`<p class="small mute" style="margin:10px 0 4px">Temi collegati</p><div>${[...rel].sort((a,b)=>b[1].n-a[1].n).slice(0,12).map(([k,v])=>`<button type="button" class="tag" data-a="theme" data-k="${esc(k)}">${esc(v.l)} <span class="mute">&nbsp;${v.n}</span></button>`).join('')}</div>`:''}`}
-  $('#pbody').innerHTML=head+(es.map(e=>`<div class="step"><div class="small"><b class="lk" data-a="tday" data-d="${dkey(e.start)}">${esc(fday(e.start,{day:'numeric',month:'short',year:'2-digit'}))}</b><br>${pchip(proj(e.project))}</div>
-    <div><div class="ti" style="font-weight:500;cursor:pointer" data-a="edit" data-id="${esc(e.id)}">${esc(e.title||'Senza titolo')}</div>${tagChips(e)}<div class="note">${rnote(e.note||'')}</div></div></div>`).join('')||'<div class="empty">Nessuna entry trovata.</div>')}
-
 /* ---------- CONTESTO DEL MOMENTO ---------- */
 const mini=(e,lbl)=>`<div class="mini" data-a="edit" data-id="${esc(e.id)}"><span class="small mute">${lbl}</span><span><span style="font-weight:500">${esc(e.title||'Senza titolo')}</span> ${pchip(proj(e.project))}</span></div>`;
 function ctxHtml(k,e){const t0=e?e.start:fromKey(k)+864e5-1,w=monday(t0),all=notes().filter(x=>!isClose(x));
@@ -165,35 +147,156 @@ function ctxHtml(k,e){const t0=e?e.start:fromKey(k)+864e5-1,w=monday(t0),all=not
    <h3>Temi di quella settimana</h3>${wth.size?`<div>${[...wth].sort((a,b)=>b[1].n-a[1].n).slice(0,14).map(([kk,v])=>`<button type="button" class="tag" data-a="theme" data-k="${esc(kk)}">${esc(v.l)} <span class="mute">&nbsp;${v.n}</span></button>`).join('')}</div>`:'<p class="small mute">Nessun tema.</p>'}
    ${near.length?`<h3>Nei giorni vicini</h3>${near.map(x=>mini(x,esc(fday(x.start)))).join('')}`:''}</div>`}
 
-/* ---------- MEMORIA ---------- */
-let mon=(()=>{const d=new Date();return new Date(d.getFullYear(),d.getMonth(),1).getTime()})(),sel=dkey(Date.now());
+/* ---------- DIARIO: tutte le entry, con filtri e viste salvate ---------- */
+let mon=(()=>{const d=new Date();return new Date(d.getFullYear(),d.getMonth(),1).getTime()})();
 const shift=(t,y,m)=>{const d=new Date(t);return new Date(d.getFullYear()+y,d.getMonth()+m,d.getDate()).getTime()};
 function echo(lbl,c){const es=notes().filter(e=>!isClose(e)&&Math.abs(e.start-c)<3.5*864e5);
   return `<div><div style="font-weight:700">${lbl}</div><div class="small mute" style="margin-bottom:4px">intorno al ${esc(fday(c,{day:'numeric',month:'long',year:'numeric'}))}</div>${es.slice(0,5).map(e=>mini(e,esc(fday(e.start)))).join('')||'<p class="small mute" style="margin:0">Ancora niente registrato.</p>'}</div>`}
-function vMemoria(){const d=new Date(mon),y=d.getFullYear(),m=d.getMonth(),nd=new Date(y,m+1,0).getDate(),lead=(d.getDay()+6)%7,now=Date.now(),td=dkey(now);
-  const hrs={};let tot=0;const pj=new Map(),th=new Map();
-  segs().forEach(e=>{const t=new Date(e.start);if(t.getFullYear()!==y||t.getMonth()!==m)return;const k=dkey(e.start),h=dur(e)/H;hrs[k]=(hrs[k]||0)+h;tot+=h;pj.set(e.project,(pj.get(e.project)||0)+h)});
-  notes().forEach(e=>{const t=new Date(e.start);if(t.getFullYear()===y&&t.getMonth()===m)thOf(e).forEach((l,kk)=>th.set(kk,{l,n:(th.get(kk)?.n||0)+1}))});
-  const mx=Math.max(1,...Object.values(hrs));
-  const cells=[...Array(lead)].map(()=>'<span></span>').join('')+[...Array(nd)].map((_,i)=>{const k=y+'-'+pad(m+1)+'-'+pad(i+1),h=hrs[k]||0,pc=h?Math.round(18+h/mx*72):0;
-    return `<button type="button" data-a="tday" data-d="${k}" class="${pc>55?'dk':''}${k===sel?' sel':''}${k===td?' td':''}" style="${pc?`background:color-mix(in srgb,var(--ink) ${pc}%,var(--bg))`:''}" aria-label="${esc(fday(fromKey(k),{weekday:'long',day:'numeric',month:'long'}))}, ${fdur(h*H)}">${i+1}${h?`<small>${fdur(h*H)}</small>`:''}</button>`}).join('');
-  const se=notes().filter(e=>!isClose(e)&&(dkey(e.start)===sel||(e.sessions||[]).some(([a])=>dkey(a)===sel))),st=fromKey(sel),c=closeOf(sel);
-  return `<h1>Memoria</h1><div class="echo">${echo('Un mese fa',shift(now,0,-1))}${echo('Un anno fa',shift(now,-1,0))}</div>
-   <div class="mem"><div>
-    <div class="row" style="justify-content:space-between;margin-bottom:10px"><div class="row" style="gap:4px"><button type="button" class="ghost" data-a="myprev" aria-label="Anno precedente">«</button><button type="button" class="ghost" data-a="mprev" aria-label="Mese precedente">‹</button></div>
-     <b style="font-size:20px;text-transform:capitalize">${esc(d.toLocaleDateString('it-IT',{month:'long',year:'numeric'}))}</b>
-     <div class="row" style="gap:4px"><button type="button" class="ghost" data-a="mnext" aria-label="Mese successivo">›</button><button type="button" class="ghost" data-a="mynext" aria-label="Anno successivo">»</button></div></div>
-    <div class="cal">${['L','M','M','G','V','S','D'].map(x=>`<span class="wd">${x}</span>`).join('')}${cells}</div>
-    <div class="sum" style="margin-top:14px"><span>Nel mese <b>${fdur(tot*H)}</b></span><span class="mute">${pj.size} progetti · ${th.size} temi</span></div>
-    <div class="row" style="gap:4px 14px">${[...pj].sort((a,b)=>b[1]-a[1]).map(([id,h])=>pchip(proj(id))+`<span class="small mute">${fdur(h*H)}</span>`).join('')}</div>
-    ${th.size?`<div style="margin-top:10px">${[...th].sort((a,b)=>b[1].n-a[1].n).slice(0,12).map(([kk,v])=>`<button type="button" class="tag" data-a="theme" data-k="${esc(kk)}">${esc(v.l)}</button>`).join('')}</div>`:''}
-   </div><div>
-    <div class="row" style="justify-content:space-between"><h2 style="margin:0;text-transform:capitalize">${esc(fday(st,{weekday:'long',day:'numeric',month:'long',year:'numeric'}))}</h2><button type="button" class="ghost" data-a="gday" data-d="${sel}">Apri il giorno</button></div>
-    <p class="small mute">${se.length} entry · ${fdur(segs().filter(x=>dkey(x.start)===sel).reduce((s,x)=>s+dur(x),0))}</p>
-    ${se.map(e=>`<div class="step"><div class="small"><b>${spanTxt(e,sel)}</b><br>${pchip(proj(e.project))}</div><div><div style="font-weight:500;cursor:pointer" data-a="edit" data-id="${esc(e.id)}">${esc(e.title||'Senza titolo')}</div>${tagChips(e)}<div class="note">${rnote(e.note||'')}</div></div></div>`).join('')||'<div class="empty">Nessuna entry in questo giorno.</div>'}
-    ${c&&c.note&&visible(c)?`<div class="echo" style="grid-template-columns:1fr;margin:16px 0"><div><div style="font-weight:700">Chiusura della giornata</div><div class="note">${rnote(c.note)}</div></div></div>`:''}
-    ${ctxHtml(sel,null)}
-   </div></div>`}
+const DF0=()=>({q:'',projects:[],themes:[],ambito:'',per:'tutto',from:'',to:'',solo:''});
+let df=DF0(),dview='',dlimit=60;
+const slug=s=>low(s).normalize('NFD').replace(/[̀-ͯ]/g,'').replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'')||'vista';
+const views=()=>sett().views||[];
+const PER={tutto:'Sempre',settimana:'Ultimi 7 giorni',mese:'Ultimi 30 giorni',anno:'Ultimo anno',custom:'Intervallo'};
+const SOLO={'':'Tutte le entry',appunti:'Con appunti',tempo:'Con tempo',pianificate:'Pianificate',chiusure:'Chiusure della giornata'};
+function dRange(){const now=Date.now();if(df.per==='settimana')return [addDays(now,-7),Infinity];if(df.per==='mese')return [addDays(now,-30),Infinity];if(df.per==='anno')return [addDays(now,-365),Infinity];
+  if(df.per==='custom')return [df.from?fromKey(df.from):-Infinity,df.to?addDays(fromKey(df.to),1):Infinity];return [-Infinity,Infinity]}
+const dActive=()=>!!(df.q||df.projects.length||df.themes.length||df.ambito||df.per!=='tutto'||df.solo);
+function dFiltered(){const [a,b]=dRange(),s=low(df.q);
+  return notes().filter(e=>{
+    if(e.start<a||e.start>=b)return false;
+    if(df.projects.length&&!df.projects.includes(e.project))return false;
+    if(df.ambito&&low(ambitoOf(e))!==low(df.ambito))return false;
+    if(df.themes.length){const t=thOf(e);if(!df.themes.every(k=>t.has(k)))return false}
+    if(df.solo==='appunti'&&!(e.note||'').trim())return false;
+    if(df.solo==='tempo'&&!(e.sessions||[]).length)return false;
+    if(df.solo==='pianificate'&&!e.planned)return false;
+    if(df.solo==='chiusure'&&!isClose(e))return false;
+    if(s&&!((e.title||'')+' '+(e.note||'')+' '+(e.tags||[]).join(' ')+' '+proj(e.project).name).toLowerCase().includes(s))return false;
+    return true}).sort((x,y)=>y.start-x.start)}
+function vDiario(){const sv=views().find(v=>slug(v.name)===dview);
+  const themes=[...themeIndex().values()].sort((a,b)=>b.es.length-a.es.length);
+  const chip=(lbl,a,v)=>`<button type="button" class="tag on" data-a="${a}" data-v="${esc(v)}" title="Togli il filtro">${lbl} ×</button>`;
+  const chips=[...df.projects.map(id=>chip(esc(proj(id).name),'dfrmp',id)),...df.themes.map(k=>chip('#'+esc((themeIndex().get(k)||{l:k}).l),'dfrmt',k)),
+    df.ambito?chip('ambito: '+esc(df.ambito),'dfrma',''):'',df.per!=='tutto'?chip(esc(df.per==='custom'?(df.from||'…')+' → '+(df.to||'…'):PER[df.per]),'dfrmd',''):'',df.solo?chip(esc(SOLO[df.solo]),'dfrms',''):''].join('');
+  return `<div class="row" style="justify-content:space-between;align-items:baseline"><h1 style="margin:0">${sv?esc(sv.name):'Diario'}</h1><span class="mute" id="dcount"></span></div>
+   <div class="dfil">
+    <input id="dq" type="search" placeholder="Cerca nel testo, nei titoli, nei tag" value="${esc(df.q)}" aria-label="Cerca">
+    <select id="dfp" aria-label="Filtra per progetto"><option value="">+ Progetto</option>${projects().filter(p=>!df.projects.includes(p.id)).map(p=>`<option value="${esc(p.id)}">${esc(p.name)}</option>`).join('')}</select>
+    <select id="dft" aria-label="Filtra per tag o tema"><option value="">+ Tag / tema</option>${themes.filter(t=>!df.themes.includes(t.k)).map(t=>`<option value="${esc(t.k)}">${esc(t.l)} (${t.es.length})</option>`).join('')}</select>
+    <select id="dfa" aria-label="Filtra per ambito"><option value="">Ogni ambito</option>${knownAmbiti().filter(a=>!hidden().has(low(a))).map(a=>`<option${low(a)===low(df.ambito)?' selected':''}>${esc(a)}</option>`).join('')}</select>
+    <select id="dfd" aria-label="Periodo">${Object.entries(PER).map(([k,l])=>`<option value="${k}"${k===df.per?' selected':''}>${l}</option>`).join('')}</select>
+    ${df.per==='custom'?`<input type="date" id="dff" value="${esc(df.from)}" aria-label="Dal"><input type="date" id="dfu" value="${esc(df.to)}" aria-label="Al">`:''}
+    <select id="dfs" aria-label="Quali entry">${Object.entries(SOLO).map(([k,l])=>`<option value="${k}"${k===df.solo?' selected':''}>${l}</option>`).join('')}</select>
+   </div>
+   ${chips?`<div class="row" style="margin:4px 0 6px">${chips}</div>`:''}
+   <div class="row" style="margin-bottom:14px">${dActive()?`<button type="button" class="ghost" data-a="dfreset">Azzera filtri</button>`:''}${dActive()&&!sv?`<button type="button" class="ghost" data-a="dfsave">Salva come vista…</button>`:''}${sv?`<button type="button" class="ghost" data-a="dfupd">Aggiorna la vista</button><button type="button" class="ghost" data-a="dfdel">Elimina la vista</button>`:''}</div>
+   <div class="dgrid"><div id="dres"></div><aside id="daside"></aside></div>`}
+function dFill(){const es=dFiltered(),shown=es.slice(0,dlimit),by=new Map();
+  shown.forEach(e=>{const k=dkey(e.start);if(!by.has(k))by.set(k,[]);by.get(k).push(e)});
+  const tot=es.reduce((s,e)=>s+edur(e),0);
+  $('#dcount').textContent=`${es.length} entry${tot?' · '+fdur(tot):''}`;
+  $('#dres').innerHTML=[...by].map(([k,list])=>`<section class="dday"><h3><span class="lk" data-a="dfday" data-d="${k}" title="Solo questo giorno">${esc(fday(fromKey(k),{weekday:'long',day:'numeric',month:'long',year:'numeric'}))}</span></h3>
+     ${list.map(e=>`<article class="dent"><div class="small mute dt">${spanTxt(e,k).split(', ').join('<br>')}${(e.sessions||[]).length?'<br><b>'+fdur(edur(e))+'</b>':''}${e.planned?'<br>prev. '+fdur(e.planned*H):''}</div>
+      <div><div class="ti" data-a="edit" data-id="${esc(e.id)}">${isClose(e)?'<span class="amb">chiusura</span> ':''}${esc(e.title||(isClose(e)?'':'Senza titolo'))}</div>
+      <div>${e.project?pchip(proj(e.project)):''}${ambChip(e)}${tagChips(e)}</div>${e.note?`<div class="note">${rnote(e.note)}</div>`:''}</div></article>`).join('')}</section>`).join('')
+    +(es.length>dlimit?`<div class="row" style="margin:16px 0"><button type="button" class="ghost" data-a="dmore">Mostra altre ${Math.min(60,es.length-dlimit)}</button></div>`:'')
+    ||'<div class="empty">Nessuna entry con questi filtri.</div>';
+  // a lato: percorso del tema scelto, calendario del mese, ricordi
+  let side='';
+  if(df.themes.length===1){const k=df.themes[0],rel=new Map(),ps=new Set();es.forEach(e=>{ps.add(e.project);thOf(e).forEach((l,kk)=>{if(kk!==k)rel.set(kk,{l,n:(rel.get(kk)?.n||0)+1})})});
+    side+=`<div class="dbox"><div style="font-weight:700">Percorso #${esc((themeIndex().get(k)||{l:k}).l)}</div><p class="small mute" style="margin:2px 0 8px">${es.length} entry in ${[...ps].filter(Boolean).length} progetti${es.length?`, dal ${esc(fday(es[es.length-1].start,{day:'numeric',month:'short',year:'numeric'}))}`:''}</p>
+      ${rel.size?`<div class="small mute">Temi collegati</div><div>${[...rel].sort((a,b)=>b[1].n-a[1].n).slice(0,12).map(([kk,v])=>`<button type="button" class="tag" data-a="theme" data-k="${esc(kk)}">${esc(v.l)} <span class="mute">&nbsp;${v.n}</span></button>`).join('')}</div>`:''}</div>`}
+  const d=new Date(mon),y=d.getFullYear(),m=d.getMonth(),nd=new Date(y,m+1,0).getDate(),lead=(d.getDay()+6)%7,td=dkey(Date.now()),cnt={},hrs={};
+  notes().forEach(e=>{const k=dkey(e.start);cnt[k]=(cnt[k]||0)+1});segs().forEach(x=>{const k=dkey(x.start);hrs[k]=(hrs[k]||0)+dur(x)/H});
+  const mx=Math.max(1,...Object.values(hrs)),selDay=df.per==='custom'&&df.from&&df.from===df.to?df.from:'';
+  side+=`<div class="dbox"><div class="row" style="justify-content:space-between;margin-bottom:6px"><button type="button" class="ghost sm" data-a="mprev" aria-label="Mese precedente">‹</button><b style="text-transform:capitalize">${esc(d.toLocaleDateString('it-IT',{month:'long',year:'numeric'}))}</b><button type="button" class="ghost sm" data-a="mnext" aria-label="Mese successivo">›</button></div>
+    <div class="cal">${['L','M','M','G','V','S','D'].map(x=>`<span class="wd">${x}</span>`).join('')}${[...Array(lead)].map(()=>'<span></span>').join('')}${[...Array(nd)].map((_,i)=>{const k=y+'-'+pad(m+1)+'-'+pad(i+1),h=hrs[k]||0,pc=h?Math.round(18+h/mx*72):0;
+      return `<button type="button" data-a="dfday" data-d="${k}" class="${pc>55?'dk':''}${k===selDay?' sel':''}${k===td?' td':''}${cnt[k]?' has':''}" style="${pc?`background:color-mix(in srgb,var(--ink) ${pc}%,var(--bg))`:''}" aria-label="${esc(fday(fromKey(k),{weekday:'long',day:'numeric',month:'long'}))}: ${cnt[k]||0} entry, ${fdur(h*H)}">${i+1}</button>`}).join('')}</div>
+    <p class="small mute" style="margin:6px 0 0">Più scuro = più ore registrate; un punto = ci sono entry. Tocca un giorno per vederlo.</p></div>`;
+  if(!dActive())side+=`<div class="dbox">${echo('Un mese fa',shift(Date.now(),0,-1))}</div><div class="dbox">${echo('Un anno fa',shift(Date.now(),-1,0))}</div>`;
+  $('#daside').innerHTML=side}
+function setDf(ch){Object.assign(df,ch);dlimit=60;render()}
+function openView(name){const v=views().find(x=>slug(x.name)===name);if(!v)return false;df={...DF0(),...JSON.parse(JSON.stringify(v.f))};dview=name;return true}
+function saveView(){modal(`<h2>Salva vista</h2><label>Nome<input name="n" required placeholder="es. Corso Venezia · decisioni"></label><p class="small mute">La vista salva i filtri attuali e compare nel menu sotto Diario. Si sincronizza con gli altri dispositivi (è in aika.md).</p><div class="row"><button>Salva</button><button type="button" class="ghost" data-a="close">Annulla</button></div>`,
+  f=>{const n=f.n.trim();if(!n)return 'Serve un nome';if(views().some(v=>slug(v.name)===slug(n)))return 'Esiste già una vista con questo nome';const st=sett();put({...st,views:[...views(),{name:n,f:JSON.parse(JSON.stringify(df))}]});setTimeout(()=>{location.hash='diario-'+slug(n)},0)})}
+
+/* ---------- TRACK & PLAN: pianificato e registrato, ora per ora ---------- */
+let tpwk=monday(Date.now());
+function vTrackPlan(){const now=Date.now(),days=[...Array(7)].map((_,i)=>addDays(tpwk,i));
+  const ss=segs(),ps=plans();
+  let lo=7,hi=21;
+  for(const t of days){const d1=addDays(t,1);ss.filter(x=>x.start<d1&&(x.end||now)>t).forEach(x=>{lo=Math.min(lo,new Date(Math.max(x.start,t)).getHours());hi=Math.max(hi,Math.min(24,new Date(Math.min(x.end||now,d1-1)).getHours()+1))});
+    ps.filter(p=>p.date===dkey(t)).forEach(p=>{const h=new Date(p.e.at).getHours();lo=Math.min(lo,h);hi=Math.min(24,Math.max(hi,Math.ceil(h+new Date(p.e.at).getMinutes()/60+p.hours)))})}
+  const rows=days.map(t=>{const k=dkey(t),a=t+lo*H,b=t+hi*H,pos=(x,y)=>`left:${(Math.max(x,a)-a)/(b-a)*100}%;width:${ov(x,y,a,b)/(b-a)*100}%`;
+    const dp=ps.filter(p=>p.date===k),ds=ss.filter(x=>x.start<addDays(t,1)&&(x.end||now)>t);
+    const pl=dp.reduce((s,p)=>s+p.hours,0),ac=ds.reduce((s,x)=>s+ov(x.start,x.end||now,t,addDays(t,1)),0)/H;
+    return `<div class="tprow${k===dkey(now)?' today':''}"><div class="tpl"><b>${esc(fday(t,{weekday:'short',day:'numeric'}))}</b><span class="small mute">${fdur(pl*H)} → ${fdur(ac*H)}</span></div>
+     <div class="tptrack">${dp.map(p=>`<i class="pb" data-a="edit" data-id="${esc(p.id)}" style="${pos(p.e.at,p.e.at+p.hours*H)};border-color:${esc(proj(p.project).color)}" title="Pianificato: ${esc(p.title||proj(p.project).name)} · ${fdur(p.hours*H)}"><span>${esc(p.title||proj(p.project).name)}</span></i>`).join('')}
+      ${ds.map(x=>`<i class="sb" data-a="edit" data-id="${esc(x.id)}" style="${pos(x.start,x.end||now)};background:${esc(proj(x.project).color)}" title="Registrato: ${esc(x.title||proj(x.project).name)} · ${hm(x.start)}–${x.end?hm(x.end):'in corso'}"></i>`).join('')}
+      ${k===dkey(now)&&now>a&&now<b?`<i class="nowl" style="left:${(now-a)/(b-a)*100}%"></i>`:''}</div></div>`}).join('');
+  const byP=new Map(),g=id=>{if(!byP.has(id))byP.set(id,{p:proj(id),pl:0,ac:0});return byP.get(id)},w1=addDays(tpwk,7);
+  ps.filter(p=>{const t=fromKey(p.date);return t>=tpwk&&t<w1}).forEach(p=>g(p.project).pl+=p.hours);
+  ss.forEach(x=>{const h=ov(x.start,x.end||now,tpwk,w1)/H;if(h)g(x.project).ac+=h});
+  const tl=[...byP.values()].sort((a,b)=>b.ac+b.pl-a.ac-a.pl),cur=tpwk===monday(now);
+  const ticks=[...Array(hi-lo+1)].map((_,i)=>lo+i).filter(h=>h%3===0||h===lo||h===hi);
+  return `<div class="row" style="justify-content:space-between"><h1 style="margin:0">Track &amp; Plan</h1>
+   <div class="row"><button type="button" class="ghost" data-a="tpprev" aria-label="Settimana precedente">‹</button><button type="button" class="ghost" data-a="tpnow">${cur?'Questa settimana':'Settimana del '+esc(fday(tpwk,{day:'numeric',month:'short'}))}</button><button type="button" class="ghost" data-a="tpnext" aria-label="Settimana successiva">›</button></div></div>
+   <p class="small mute">Riquadro vuoto: pianificato (dall’ora prevista, per le ore previste). Barra piena: tempo registrato. Tocca un elemento per aprire la entry.</p>
+   <div class="tp"><div class="tprow axis"><div></div><div class="tpaxis">${ticks.map(h=>`<span style="left:${(h-lo)/(hi-lo)*100}%">${h}</span>`).join('')}</div></div>${rows}</div>
+   <h2>Pianificato e registrato per progetto</h2>
+   ${tl.map(r=>{const mx=Math.max(r.pl,r.ac,0.01);return `<div class="prow">${pchip(r.p)}<div class="dual"><div class="bar"><i style="width:${r.ac/mx*100}%;background:${esc(r.p.color)}"></i></div><div class="bar"><i class="p" style="width:${r.pl/mx*100}%"></i></div></div><div class="n">${fdur(r.ac*H)} <span class="mute">/ ${fdur(r.pl*H)}</span></div></div>`}).join('')||'<div class="empty">Niente in questa settimana.</div>'}`}
+
+/* ---------- PROGETTI E TAG ---------- */
+function vProgetti(){const ps=projects(),tot=id=>segs().filter(e=>e.project===id).reduce((s,e)=>s+dur(e),0),st=sett();
+  const tags=new Map();notes().forEach(e=>(e.tags||[]).forEach(t=>{const k=low(t);if(!tags.has(k))tags.set(k,{l:t,n:0});tags.get(k).n++}));
+  const inl=[...themeIndex().values()].filter(t=>!tags.has(t.k));
+  return `<h1>Progetti e tag</h1><form class="row" data-f="padd" style="margin-bottom:18px"><input class="grow" name="n" placeholder="Nome del progetto o cantiere" required aria-label="Nome"><input name="c" placeholder="Commessa" style="width:140px" aria-label="Commessa"><input name="s" list="ambiti" placeholder="Ambito (lavoro)" style="width:180px" aria-label="Ambito"><button>Aggiungi</button></form>
+  <datalist id="ambiti">${knownAmbiti().map(a=>`<option value="${esc(a)}">`).join('')}</datalist>
+  ${ps.map(p=>`<div class="entry" tabindex="0" data-a="projedit" data-id="${esc(p.id)}" style="grid-template-columns:minmax(0,1fr) auto"><div>${pchip(p)} <span class="small mute">· ${esc(ambitoOf({project:p.id,tags:[]}))}</span> ${p.code?`<span class="small mute">· ${esc(p.code)}</span>`:''}${p.archived?' <span class="small mute">· archiviato</span>':''}</div><div class="d"><span>${fdur(tot(p.id))}</span><button type="button" class="ghost sm" data-a="dfproj" data-id="${esc(p.id)}" title="Apri nel diario">Diario</button></div></div>`).join('')||'<div class="empty">Nessun progetto. Aggiungine uno qui sopra.</div>'}
+  <h2>Tag</h2><p class="small mute" style="max-width:68ch;margin-top:-4px">Tocca un tag per vedere il suo percorso nel diario; “Rinomina” lo cambia in tutte le entry (campo tag e #tag nel testo).</p>
+  <div>${[...tags].sort((a,b)=>b[1].n-a[1].n).map(([k,v])=>`<span class="tagg"><button type="button" class="tag" data-a="theme" data-k="${esc(k)}">#${esc(v.l)} <span class="mute">&nbsp;${v.n}</span></button><button type="button" class="link sm" data-a="tagren" data-k="${esc(k)}" aria-label="Rinomina ${esc(v.l)}">Rinomina</button></span>`).join('')||'<p class="small mute">Nessun tag ancora.</p>'}</div>
+  ${inl.length?`<p class="small mute" style="margin:14px 0 4px">Temi scritti solo nel testo ([[tema]] o #tag)</p><div>${inl.sort((a,b)=>b.es.length-a.es.length).map(t=>`<button type="button" class="tag" data-a="theme" data-k="${esc(t.k)}">${esc(t.l)} <span class="mute">&nbsp;${t.es.length}</span></button>`).join('')}</div>`:''}
+  <h2>Ambiti e regole</h2><p class="small mute" style="max-width:68ch;margin-top:-4px">Ogni entry ha un ambito (lavoro, privato, attivismo politico…). Se non lo scrivi nella entry lo decidono, in ordine, le regole qui sotto e poi l’ambito del progetto. Le regole valgono anche per le entry passate.</p>
+  ${(st.rules||[]).map((r,i)=>`<div class="entry" data-a="ruleedit" data-i="${i}" tabindex="0" style="grid-template-columns:minmax(0,1fr) auto"><div>Se ${r.project?`il progetto è <b>${esc(r.project)}</b>`:`ha il tag <b>#${esc(r.tag)}</b>`} → ambito <span class="amb">${esc(r.ambito)}</span></div><div class="d small mute">${i+1}</div></div>`).join('')||'<div class="empty">Nessuna regola.</div>'}
+  <div class="row" style="margin-top:10px"><button type="button" class="ghost" data-a="ruleadd">+ Regola</button></div>
+  <h2>Contesti di visualizzazione</h2><p class="small mute" style="max-width:68ch;margin-top:-4px">Un contesto nasconde alcuni ambiti da tutte le viste, report compresi: utile quando condividi lo schermo. Si cambia dal pulsante nel menu. Nascondere non protegge i file: restano leggibili nel vault.</p>
+  ${Object.entries(ctxs()).map(([k,v])=>`<div class="entry" data-a="ctxedit" data-k="${esc(k)}" tabindex="0" style="grid-template-columns:minmax(0,1fr) auto"><div><b>${esc(k)}</b>${k===ctx?' <span class="amb">attivo</span>':''}<br><span class="small mute">${(v.hide||[]).length?'nasconde: '+v.hide.map(esc).join(', '):'mostra tutto'}</span></div><div class="d"></div></div>`).join('')}
+  <div class="row" style="margin-top:10px"><button type="button" class="ghost" data-a="ctxadd">+ Contesto</button></div>`}
+function renameTag(k){const cur=[...notes()].flatMap(e=>e.tags||[]).find(t=>low(t)===k)||k;
+  modal(`<h2>Rinomina tag</h2><label>Nuovo nome per #${esc(cur)}<input name="n" value="${esc(cur)}" required></label><p class="small mute">Cambia il tag in tutte le entry (anche quelle nascoste dal contesto) e i #${esc(cur)} scritti nel testo.</p><div class="row"><button>Rinomina</button><button type="button" class="ghost" data-a="close">Annulla</button></div>`,
+  f=>{const n=f.n.trim().replace(/^#/,'').replace(/\s+/g,'-');if(!n)return 'Serve un nome';let c=0;
+    const re=new RegExp('(^|[\\s(,;])#'+cur.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')+'(?![\\p{L}\\p{N}_\\-])','giu');
+    for(const e of list('entry')){const has=(e.tags||[]).some(t=>low(t)===k),nn=(e.note||'').replace(re,(m,a)=>a+'#'+n);
+      if(has||nn!==e.note){c++;put({...e,tags:[...new Set((e.tags||[]).map(t=>low(t)===k?n:t))],note:nn})}}
+    status(`Tag rinominato in ${c} entry.`)})}
+
+/* ---------- IMPOSTAZIONI ---------- */
+function vImpostazioni(){return `<h1>Impostazioni</h1>
+  ${vault&&vault.conflicts.length?`<div class="echo" style="grid-template-columns:1fr"><div><b>${vault.conflicts.length} ${vault.conflicts.length===1?'copia':'copie'} in conflitto nel vault</b><p class="small" style="margin:4px 0">Il servizio di sincronizzazione ha trovato modifiche contemporanee da due dispositivi. Aika ignora queste copie: confrontale con l’originale (per esempio in Obsidian), tieni la versione giusta e cancella la copia.</p>${vault.conflicts.map(p=>`<div class="small mute" style="overflow-wrap:anywhere">${esc(p)}</div>`).join('')}</div></div>`:''}
+  <h2>Vault</h2><p class="small" style="max-width:68ch">${mode==='dropbox'?`Il vault è in <b>${DROPBOX_FOLDER}</b>; questo dispositivo ne tiene una copia per lavorare anche senza rete. ${dbxLine()}`:mode==='folder'?`I dati sono file di testo nella cartella <b>${esc(vault&&vault.root.name||'')}</b>: puoi aprirla anche con Obsidian o con qualsiasi editor.`:'I dati sono file di testo nell’archivio interno di questo browser. Per sincronizzarli tra dispositivi o aprirli con Obsidian, spostali in una cartella.'} Ogni entry è un file <code>AAMMGG-HHMMSS.md</code>; progetti, regole, contesti e viste salvate sono in <code>aika.md</code>.</p>
+  <div class="row"><button type="button" class="ghost" data-a="zip">Esporta vault (.zip)</button><button type="button" class="ghost" data-a="imp">Importa vault</button><button type="button" class="ghost" data-a="restore">Importa dalla prima versione</button>
+  ${'showDirectoryPicker' in window&&mode!=='dropbox'?`<button type="button" class="ghost" data-a="${mode==='folder'?'pick':'move'}">${mode==='folder'?'Cambia cartella':'Sposta in una cartella'}</button>`:''}${mode==='folder'?'<button type="button" class="ghost" data-a="rescan">Rileggi i file</button>':''}${mode==='dropbox'?'<button type="button" class="ghost" data-a="dbxSync">Sincronizza ora</button><button type="button" class="ghost" data-a="dbxOff">Scollega Dropbox</button>':`<button type="button" class="ghost" data-a="dbxConnect">Collega Dropbox</button>`}</div>
+  <h2>Contesto su questo dispositivo</h2><p class="small">Attivo: <b>${esc(ctx)}</b>. <button type="button" class="link" data-a="ctx">Cambia</button></p>`}
+
+/* ---------- menu laterale ---------- */
+const IC={
+  tracker:'<circle cx="12" cy="13.5" r="7"/><path d="M12 13.5V9.5M10 3.5h4M12 3.5v3M18 7l1.5-1.5"/>',
+  planner:'<rect x="3.5" y="5" width="17" height="15" rx="2"/><path d="M3.5 10h17M8 3v4M16 3v4M7.5 14h3M13.5 14h3M7.5 17h3"/>',
+  trackplan:'<rect x="3.5" y="5.5" width="13" height="4" rx="1" stroke-dasharray="2 2"/><rect x="3.5" y="14" width="9" height="4" rx="1"/><path d="M19.5 3v18"/>',
+  diario:'<rect x="5" y="3" width="14" height="18" rx="1.5"/><path d="M8.5 3v18M11.5 8h4.5M11.5 11.5h4.5M11.5 15h3"/>',
+  equilibrio:'<path d="M12 4v16M8 20h8M5 7h14M5 7l-2.5 6a2.5 2.5 0 0 0 5 0zM19 7l-2.5 6a2.5 2.5 0 0 0 5 0z"/>',
+  report:'<path d="M4 4v16h16"/><rect x="7" y="12" width="3" height="5"/><rect x="12" y="7" width="3" height="10"/><rect x="17" y="10" width="3" height="7"/>',
+  progetti:'<path d="M3.5 12.5V4.5h8l9 9-8 8z"/><circle cx="8" cy="9" r="1.5"/>',
+  impostazioni:'<path d="M4 7h16M4 17h16"/><circle cx="9" cy="7" r="2.2"/><circle cx="15" cy="17" r="2.2"/>',
+  vista:'<path d="M4 5h16l-6 7v6l-4 2v-8z"/>',
+  menu:'<path d="M4 7h16M4 12h16M4 17h16"/>',
+};
+const ico=(k,cls='')=>`<svg class="ic ${cls}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${IC[k]}</svg>`;
+const NAV=[['tracker','Tracker'],['planner','Planner'],['trackplan','Track & Plan'],['diario','Diario'],['equilibrio','Equilibrio'],['report','Report'],['progetti','Progetti e tag']];
+function renderNav(){const n=$('#nav');if(!n)return;const h=location.hash.slice(1);
+  n.innerHTML=NAV.map(([k,l])=>`<a href="#${k}" class="${view===k&&!(k==='diario'&&dview)?'on':''}">${ico(k)}<span>${esc(l)}</span></a>`+(k==='diario'?views().map(v=>`<a href="#diario-${slug(v.name)}" class="sub${view==='diario'&&dview===slug(v.name)?' on':''}">${ico('vista')}<span>${esc(v.name)}</span></a>`).join(''):'')).join('')
+   +`<div class="navsp"></div><a href="#impostazioni" class="${view==='impostazioni'?'on':''}">${ico('impostazioni')}<span>Impostazioni</span></a>`;
+  const t=$('#vtitle');if(t)t.textContent=view==='diario'&&dview?(views().find(v=>slug(v.name)===dview)||{}).name||'Diario':(NAV.find(x=>x[0]===view)||['','Impostazioni'])[1]}
 
 /* ---------- EQUILIBRIO ---------- */
 const slots=()=>list('slot').sort((a,b)=>String(a.from).localeCompare(String(b.from)));
@@ -264,7 +367,7 @@ async function preset(){for(const [n,d,f,t] of [['Mattina per me',[0,1,2,3,4],'0
 function stopRunning(t){const now=t||Date.now();for(const e of list('entry')){const i=(e.sessions||[]).findIndex(s=>!s[1]);if(i>=0){const ss=e.sessions.map((s,j)=>j===i?[s[0],Math.max(now,s[0]+1000)]:s);put({...e,sessions:ss})}}}
 // o: {project,title} per una entry nuova, oppure {id} per riprendere una entry esistente
 async function startTimer(o,force){const sl=inSlot(Date.now()),target=o.id?docs[o.id]:{project:o.project,tags:[]};
-  if(!force&&sl&&target&&sph({e:target})==='lavoro'){modal(`<h2>Sei nella fascia “${esc(sl.s.name)}”</h2><p>Dalle ${esc(sl.s.from)} alle ${esc(sl.s.to)} questo tempo è tuo. Vuoi davvero avviare un lavoro adesso?</p><div class="row"><button type="button" class="ghost" data-a="close">No, lascio stare</button><button>Avvia comunque</button></div>`,()=>{startTimer(o,true).then(ok=>{if(ok&&o.go)location.hash='oggi'})});return false}
+  if(!force&&sl&&target&&sph({e:target})==='lavoro'){modal(`<h2>Sei nella fascia “${esc(sl.s.name)}”</h2><p>Dalle ${esc(sl.s.from)} alle ${esc(sl.s.to)} questo tempo è tuo. Vuoi davvero avviare un lavoro adesso?</p><div class="row"><button type="button" class="ghost" data-a="close">No, lascio stare</button><button>Avvia comunque</button></div>`,()=>{startTimer(o,true).then(ok=>{if(ok&&o.go)location.hash='tracker'})});return false}
   const now=Date.now();stopRunning(now);
   if(o.id&&docs[o.id]){const e=docs[o.id];put({...e,sessions:[...(e.sessions||[]),[now,null]]})}
   else{const id=newId(now);put({id,kind:'entry',at:now,sessions:[[now,null]],title:o.title||'',project:o.project||'',tags:[],note:''})}
@@ -311,21 +414,6 @@ function reportMd(){const d=reportData();let s=`# Report ${fday(d.a,{day:'numeri
   s+='\n## Appunti\n';d.rows.forEach(r=>{if(!r.ns.length)return;s+=`\n### ${r.p.name}\n`;r.ns.forEach(e=>s+=`- ${fday(e.start)} — ${e.title||'Senza titolo'}: ${e.note.replace(/\s+/g,' ').trim()}\n`)});return s}
 function reportCsv(){const d=reportData();const c=v=>'"'+String(v).replace(/"/g,'""')+'"';return 'entry;data;inizio;fine;progetto;ambito;attivita;tag;ore;appunti\n'+d.es.map(e=>[e.id,dkey(e.start),hm(e.start),e.end?hm(e.end):'',proj(e.project).name,e.amb,e.title||'',(e.tags||[]).join(' '),(dur(e)/H).toFixed(2).replace('.',','),(e.note||'').replace(/\s+/g,' ')].map(c).join(';')).join('\n')}
 
-/* ---------- PROGETTI, AMBITI, REGOLE, CONTESTI ---------- */
-function vLavori(){const ps=projects(),tot=id=>segs().filter(e=>e.project===id).reduce((s,e)=>s+dur(e),0),st=sett();
-  return `<h1>Progetti</h1><form class="row" data-f="padd" style="margin-bottom:18px"><input class="grow" name="n" placeholder="Nome del progetto o cantiere" required aria-label="Nome"><input name="c" placeholder="Commessa" style="width:140px" aria-label="Commessa"><input name="s" list="ambiti" placeholder="Ambito (lavoro)" style="width:180px" aria-label="Ambito"><button>Aggiungi</button></form>
-  <datalist id="ambiti">${knownAmbiti().map(a=>`<option value="${esc(a)}">`).join('')}</datalist>
-  ${ps.map(p=>`<div class="entry" data-a="projedit" data-id="${esc(p.id)}" tabindex="0" style="grid-template-columns:minmax(0,1fr) auto"><div>${pchip(p)} <span class="small mute">· ${esc(ambitoOf({project:p.id,tags:[]}))}</span> ${p.code?`<span class="small mute">· ${esc(p.code)}</span>`:''}${p.archived?' <span class="small mute">· archiviato</span>':''}</div><div class="d">${fdur(tot(p.id))}</div></div>`).join('')||'<div class="empty">Nessun progetto. Aggiungine uno qui sopra.</div>'}
-  <h2>Ambiti e regole</h2><p class="small mute" style="max-width:68ch;margin-top:-4px">Ogni entry ha un ambito (lavoro, privato, attivismo politico…). Se non lo scrivi nella entry lo decidono, in ordine, le regole qui sotto e poi l’ambito del progetto. Le regole valgono anche per le entry passate.</p>
-  ${(st.rules||[]).map((r,i)=>`<div class="entry" data-a="ruleedit" data-i="${i}" tabindex="0" style="grid-template-columns:minmax(0,1fr) auto"><div>Se ${r.project?`il progetto è <b>${esc(r.project)}</b>`:`ha il tag <b>#${esc(r.tag)}</b>`} → ambito <span class="amb">${esc(r.ambito)}</span></div><div class="d small mute">${i+1}</div></div>`).join('')||'<div class="empty">Nessuna regola.</div>'}
-  <div class="row" style="margin-top:10px"><button type="button" class="ghost" data-a="ruleadd">+ Regola</button></div>
-  <h2>Contesti di visualizzazione</h2><p class="small mute" style="max-width:68ch;margin-top:-4px">Un contesto nasconde alcuni ambiti da tutte le viste, report compresi: utile quando condividi lo schermo. Si cambia dal pulsante in alto. Nascondere non protegge i file: restano leggibili nel vault.</p>
-  ${Object.entries(ctxs()).map(([k,v])=>`<div class="entry" data-a="ctxedit" data-k="${esc(k)}" tabindex="0" style="grid-template-columns:minmax(0,1fr) auto"><div><b>${esc(k)}</b>${k===ctx?' <span class="amb">attivo</span>':''}<br><span class="small mute">${(v.hide||[]).length?'nasconde: '+v.hide.map(esc).join(', '):'mostra tutto'}</span></div><div class="d"></div></div>`).join('')}
-  <div class="row" style="margin-top:10px"><button type="button" class="ghost" data-a="ctxadd">+ Contesto</button></div>
-  ${vault&&vault.conflicts.length?`<div class="echo" style="grid-template-columns:1fr"><div><b>${vault.conflicts.length} ${vault.conflicts.length===1?'copia':'copie'} in conflitto nel vault</b><p class="small" style="margin:4px 0">Il servizio di sincronizzazione ha trovato modifiche contemporanee da due dispositivi. Aika ignora queste copie: confrontale con l’originale (per esempio in Obsidian), tieni la versione giusta e cancella la copia.</p>${vault.conflicts.map(p=>`<div class="small mute" style="overflow-wrap:anywhere">${esc(p)}</div>`).join('')}</div></div>`:''}
-  <h2>Vault</h2><p class="small" style="max-width:68ch">${mode==='dropbox'?`Il vault è in <b>${DROPBOX_FOLDER}</b>; questo dispositivo ne tiene una copia per lavorare anche senza rete. ${dbxLine()}`:mode==='folder'?`I dati sono file di testo nella cartella <b>${esc(vault&&vault.root.name||'')}</b>: puoi aprirla anche con Obsidian o con qualsiasi editor.`:'I dati sono file di testo nell’archivio interno di questo browser. Per sincronizzarli tra dispositivi o aprirli con Obsidian, spostali in una cartella.'} Ogni entry è un file <code>AAMMGG-HHMMSS.md</code>; progetti, regole e contesti sono in <code>aika.md</code>.</p>
-  <div class="row"><button type="button" class="ghost" data-a="zip">Esporta vault (.zip)</button><button type="button" class="ghost" data-a="imp">Importa vault</button><button type="button" class="ghost" data-a="restore">Importa dalla prima versione</button>
-  ${'showDirectoryPicker' in window&&mode!=='dropbox'?`<button type="button" class="ghost" data-a="${mode==='folder'?'pick':'move'}">${mode==='folder'?'Cambia cartella':'Sposta in una cartella'}</button>`:''}${mode==='folder'?'<button type="button" class="ghost" data-a="rescan">Rileggi i file</button>':''}${mode==='dropbox'?'<button type="button" class="ghost" data-a="dbxSync">Sincronizza ora</button><button type="button" class="ghost" data-a="dbxOff">Scollega Dropbox</button>':`<button type="button" class="ghost" data-a="dbxConnect">Collega Dropbox</button>`}</div>`}
 function editRule(i){const st=sett(),r=i!=null?st.rules[i]:{project:'',tag:'',ambito:''};
   modal(`<h2>${i!=null?'Regola':'Nuova regola'}</h2>
    <div class="grid2"><label>Se il progetto è<select name="p"><option value="">—</option>${list('project').sort((a,b)=>a.name.localeCompare(b.name)).map(p=>`<option${low(p.name)===low(r.project)?' selected':''}>${esc(p.name)}</option>`).join('')}</select></label><label>oppure ha il tag<input name="t" value="${esc(r.tag)}" placeholder="es. ullarc"></label></div>
@@ -341,7 +429,7 @@ function editCtx(k){const st=sett(),c=k?ctxs()[k]:{hide:[]},am=knownAmbiti();
   f=>{const n=f.n.trim();if(!n)return 'Serve un nome';const hide=[...am.filter((a,i)=>f['h'+i]),...f.x.split(',').map(s=>s.trim()).filter(Boolean)];
     const contexts={...ctxs()};if(k&&k!==n)delete contexts[k];contexts[n]={hide};if(k===ctx&&k!==n)setCtx(n);put({...st,contexts})})}
 function setCtx(k){ctx=k;try{localStorage.setItem('aika-contesto',k)}catch(e){}ctxBadge();render()}
-function ctxBadge(){const b=$('#ctx');if(!b)return;b.hidden=!ready;const on=ctx!=='completo'&&(ctxs()[ctx]?.hide||[]).length;b.textContent=on?'Vista: '+ctx:'Contesto';b.classList.toggle('on',!!on);document.body.classList.toggle('ctxon',!!on)}
+function ctxBadge(){const on=ctx!=='completo'&&(ctxs()[ctx]?.hide||[]).length;document.querySelectorAll('.ctxb').forEach(b=>{b.hidden=!ready;b.textContent=on?'Vista: '+ctx:'Contesto: '+ctx;b.classList.toggle('on',!!on)});document.body.classList.toggle('ctxon',!!on)}
 function chooseCtx(){modal(`<h2>Contesto di visualizzazione</h2><p class="small mute">Vale solo su questo dispositivo.</p><div style="display:grid;gap:8px">${Object.entries(ctxs()).map(([k,v])=>`<button type="button" class="${k===ctx?'':'ghost'}" data-a="ctxset" data-k="${esc(k)}" style="justify-content:flex-start;text-align:left">${esc(k)}<span class="small" style="margin-left:auto;opacity:.75">${(v.hide||[]).length?'nasconde '+v.hide.map(esc).join(', '):'tutto visibile'}</span></button>`).join('')}</div><div class="row"><button type="button" class="ghost" data-a="close">Chiudi</button></div>`,null)}
 
 /* ---------- finestre ---------- */
@@ -382,11 +470,11 @@ function editEntry(e,withTime){const isNew=!e,now=Date.now();
     if(ph>0)ne.planned=ph;else delete ne.planned;
     put(ne)})}
 function editPlan(date){const t=at(fromKey(date),'09:00');
-  modal(`<h2>Pianifica</h2><div class="grid2"><label>Progetto<select name="p">${popts('')}</select></label><label>Data<input type="date" name="d" value="${esc(date)}" required></label><label>Ore previste<input name="h" inputmode="decimal" value="2" required></label></div>
+  modal(`<h2>Pianifica</h2><div class="grid2"><label>Progetto<select name="p">${popts('')}</select></label><label>Data<input type="date" name="d" value="${esc(date)}" required></label><label>Dalle<input type="time" name="o" value="09:00"></label><label>Ore previste<input name="h" inputmode="decimal" value="2" required></label></div>
    <label>Cosa<input name="t" placeholder="Es. revisione computo"></label>
    <p class="small mute" style="margin:0">Diventa una entry come le altre: quando la avvii dal planner, il tempo reale si registra nella stessa entry.</p>
    <div class="row"><button>Salva</button><button type="button" class="ghost" data-a="close">Annulla</button></div>`,
-  f=>{const h=parseFloat(String(f.h).replace(',','.'));if(!(h>0))return 'Indica le ore previste';const a=at(fromKey(f.d),'09:00');
+  f=>{const h=parseFloat(String(f.h).replace(',','.'));if(!(h>0))return 'Indica le ore previste';const a=at(fromKey(f.d),f.o||'09:00');
     put({id:newId(Date.now()),kind:'entry',at:a,sessions:[],title:f.t.trim(),project:f.p,tags:[],note:'',planned:h})})}
 function editProj(p){modal(`<h2>Progetto</h2><label>Nome<input name="n" value="${esc(p.name)}" required></label><label>Commessa<input name="c" value="${esc(p.code||'')}"></label>
    <label>Ambito<input name="s" list="ambiti4" value="${esc(p.ambito||'lavoro')}"></label><datalist id="ambiti4">${knownAmbiti().map(a=>`<option value="${esc(a)}">`).join('')}</datalist>
@@ -399,18 +487,23 @@ function copyText(t,label){const ok=()=>status(label+' copiato negli appunti.');
   try{navigator.clipboard.writeText(t).then(ok,fb)}catch(e){fb()}}
 
 /* ---------- render ---------- */
-const V={oggi:vOggi,planner:vPlanner,memoria:vMemoria,equilibrio:vEquilibrio,percorsi:vPercorsi,report:vReport,lavori:vLavori};
-function render(){if(!ready){$('#view').innerHTML=vWelcome();return}ctxBadge();document.querySelectorAll('.tabs a').forEach(a=>a.classList.toggle('on',a.dataset.v===view));
-  if(view==='percorsi'&&$('#pbody')&&document.activeElement&&document.activeElement.id==='q'){pathsFill();return}
-  const ae=document.activeElement;if(ae&&$('#view').contains(ae)&&ae.matches('textarea,input:not([type=date]):not([type=search]):not([type=checkbox]):not([type=radio])')&&ae.value){pend=true;return}
-  $('#view').innerHTML=V[view]();if(view==='percorsi')pathsFill();tick();hydrate()}
+const V={tracker:vOggi,planner:vPlanner,trackplan:vTrackPlan,diario:vDiario,equilibrio:vEquilibrio,report:vReport,progetti:vProgetti,impostazioni:vImpostazioni};
+function render(){if(!ready){$('#view').innerHTML=vWelcome();return}ctxBadge();renderNav();
+  const ae=document.activeElement;
+  if(view==='diario'&&$('#dres')&&ae&&ae.id==='dq'){dFill();return}
+  if(ae&&$('#view').contains(ae)&&ae.matches('textarea,input:not([type=date]):not([type=search]):not([type=checkbox]):not([type=radio])')&&ae.value){pend=true;return}
+  $('#view').innerHTML=V[view]();if(view==='diario')dFill();tick();hydrate()}
 function tick(){const r=running();if(!r)return;const s=Math.floor(dur(r)/1000),el=$('#elapsed');
   if(el)el.textContent=Math.floor(s/3600)+':'+pad(Math.floor(s/60)%60)+':'+pad(s%60);
   document.querySelectorAll('[data-run]').forEach(x=>x.textContent=fdur(dur(r)))}
 setInterval(tick,1000);let pend=false;
 document.addEventListener('focusout',()=>{if(pend){pend=false;setTimeout(render,0)}});
-setInterval(()=>{if(view==='oggi'&&running()&&!$('#ov').classList.contains('on'))render()},60000);
-const route=()=>{const h=location.hash.slice(1);view=V[h]?h:'oggi';render();window.scrollTo(0,0)};
+setInterval(()=>{if(view==='tracker'&&running()&&!$('#ov').classList.contains('on'))render()},60000);
+const ALIAS={oggi:'tracker',memoria:'diario',percorsi:'diario',lavori:'progetti'};
+const route=()=>{let h=location.hash.slice(1);h=ALIAS[h]||h;document.body.classList.remove('navopen');
+  if(h.startsWith('diario-')){if(openView(h.slice(7))){view='diario'}else{view='diario';dview='';}}
+  else{if(h==='diario'&&dview){dview='';df=DF0()}view=V[h]?h:'tracker'}
+  render();window.scrollTo(0,0)};
 window.addEventListener('hashchange',route);
 
 /* ---------- eventi ---------- */
@@ -419,7 +512,7 @@ document.addEventListener('click',ev=>{const b=ev.target.closest('[data-a]');if(
   const act={
    stop:()=>stopRunning(),
    edit:()=>{close();if(docs[id])editEntry(docs[id])},new:()=>editEntry(null,true),newnote:()=>editEntry(null,false),
-   resume:()=>{close();startTimer({id,go:view!=='oggi'}).then(ok=>{if(ok&&view!=='oggi')location.hash='oggi'})},
+   resume:()=>{close();startTimer({id,go:view!=='tracker'}).then(ok=>{if(ok&&view!=='tracker')location.hash='tracker'})},
    sesadd:()=>{const l=$('#seslist'),i=Math.max(-1,...[...l.querySelectorAll('.ses')].map(x=>+x.dataset.i))+1,f=$('#box'),d=f.querySelector('[name=d]').value||day,n=Date.now(),s=d===dkey(n)?n-H:at(fromKey(d),'09:00');l.insertAdjacentHTML('beforeend',sesRow(i,s,s+H))},
    sesdel:()=>{b.closest('.ses').remove()},
    ctx:chooseCtx,ctxset:()=>{close();setCtx(b.dataset.k)},ctxadd:()=>editCtx(null),ctxedit:()=>editCtx(b.dataset.k),
@@ -430,15 +523,24 @@ document.addEventListener('click',ev=>{const b=ev.target.closest('[data-a]');if(
    dprev:()=>{day=dkey(addDays(fromKey(day),-1));render()},dnext:()=>{day=dkey(addDays(fromKey(day),1));render()},dtoday:()=>{day=dkey(Date.now());render()},
    wprev:()=>{wk=addDays(wk,-7);render()},wnext:()=>{wk=addDays(wk,7);render()},wnow:()=>{wk=monday(Date.now());render()},
    padd:()=>editPlan(b.dataset.d),
-   pstart:async()=>{if(await startTimer({id,go:1}))location.hash='oggi'},
+   pstart:async()=>{if(await startTimer({id,go:1}))location.hash='tracker'},
    eqprev:()=>{eqwk=addDays(eqwk,-7);render()},eqnext:()=>{eqwk=addDays(eqwk,7);render()},eqnow:()=>{eqwk=monday(Date.now());render()},
    slotadd:()=>editSlot(null),slotedit:()=>editSlot(docs[id]),slotdel:()=>{del(id);close()},budget:editBudget,preset,
    wcopy:async()=>{const prev=plans().filter(p=>{const t=fromKey(p.date);return t>=addDays(wk,-7)&&t<wk});if(!prev.length){status('Nessuna pianificazione nella settimana precedente.');return}
      for(const p of prev){const e=p.e;put({id:newId(Date.now()),kind:'entry',at:addDays(e.at,7),sessions:[],title:e.title,project:e.project,tags:[...(e.tags||[])],note:'',planned:e.planned,...(e.ambito?{ambito:e.ambito}:{})})}status(prev.length+' pianificazioni copiate.')},
-   theme:()=>{close();theme=b.dataset.k;q='';if(view!=='percorsi')location.hash='percorsi';else{const i=$('#q');if(i)i.value='';pathsFill();window.scrollTo(0,0)}},
-   tday:()=>{close();sel=b.dataset.d;const t=new Date(fromKey(sel));mon=new Date(t.getFullYear(),t.getMonth(),1).getTime();if(view!=='memoria')location.hash='memoria';else render()},
-   gday:()=>{day=b.dataset.d;location.hash='oggi'},
-   mprev:()=>{mon=shift(mon,0,-1);render()},mnext:()=>{mon=shift(mon,0,1);render()},myprev:()=>{mon=shift(mon,-1,0);render()},mynext:()=>{mon=shift(mon,1,0);render()},
+   theme:()=>{close();df={...DF0(),themes:[b.dataset.k]};dview='';dlimit=60;if(view!=='diario'||location.hash!=='#diario')location.hash='diario';else{render();window.scrollTo(0,0)}},
+   tday:()=>{close();df={...DF0(),per:'custom',from:b.dataset.d,to:b.dataset.d};dview='';if(location.hash!=='#diario')location.hash='diario';else render()},
+   dfday:()=>{const k=b.dataset.d;if(df.per==='custom'&&df.from===k&&df.to===k)setDf({per:'tutto',from:'',to:''});else setDf({per:'custom',from:k,to:k})},
+   gday:()=>{day=b.dataset.d;location.hash='tracker'},
+   mprev:()=>{mon=shift(mon,0,-1);dFill()},mnext:()=>{mon=shift(mon,0,1);dFill()},
+   dfrmp:()=>setDf({projects:df.projects.filter(x=>x!==b.dataset.v)}),dfrmt:()=>setDf({themes:df.themes.filter(x=>x!==b.dataset.v)}),
+   dfrma:()=>setDf({ambito:''}),dfrmd:()=>setDf({per:'tutto',from:'',to:''}),dfrms:()=>setDf({solo:''}),
+   dfreset:()=>{if(dview){dview='';location.hash='diario'}setDf(DF0())},dfsave:saveView,dmore:()=>{dlimit+=60;dFill()},
+   dfupd:()=>{const st=sett();put({...st,views:views().map(v=>slug(v.name)===dview?{...v,f:JSON.parse(JSON.stringify(df))}:v)});status('Vista aggiornata.')},
+   dfdel:()=>{const st=sett();put({...st,views:views().filter(v=>slug(v.name)!==dview)});dview='';location.hash='diario';status('Vista eliminata.')},
+   dfproj:()=>{df={...DF0(),projects:[id]};dview='';location.hash='diario'},tagren:()=>renameTag(b.dataset.k),
+   tpprev:()=>{tpwk=addDays(tpwk,-7);render()},tpnext:()=>{tpwk=addDays(tpwk,7);render()},tpnow:()=>{tpwk=monday(Date.now());render()},
+   menu:()=>document.body.classList.toggle('navopen'),
    rprev:()=>{rp.off--;render()},rnext:()=>{rp.off++;render()},
    cmd:()=>copyText(reportMd(),'Report'),ccsv:()=>copyText(reportCsv(),'CSV'),
    projedit:()=>editProj(docs[id]),projdel:()=>{const n=list('entry').filter(e=>e.project===id).length;if(n&&b.dataset.sure!=='1'){b.dataset.sure='1';b.textContent=n+' entry restano senza progetto: conferma';return}del(id);close()},
@@ -459,9 +561,11 @@ document.addEventListener('submit',async ev=>{ev.preventDefault();const f=ev.tar
   if(f.dataset.f==='close'){const k=day,c=closeOf(k),txt=(o.c||'').trim(),now=Date.now();
     if(c)put({...c,note:txt});else if(txt){const t=k===dkey(now)?now:at(fromKey(k),'20:00');put({id:newId(t),kind:'entry',at:t,sessions:[],title:'Chiusura della giornata',project:'',tags:[],note:txt,tipo:'chiusura'})}}
   if(f.dataset.f==='padd'){const n=o.n.trim();if(list('project').some(p=>low(p.name)===low(n))){status('Esiste già un progetto con questo nome.');return}put({id:uid('p'),kind:'project',name:n,code:(o.c||'').trim(),ambito:(o.s||'').trim()||'lavoro',color:PAL[list('project').length%PAL.length]})}});
-document.addEventListener('input',ev=>{if(ev.target.id==='q'){q=ev.target.value;pathsFill()}});
+document.addEventListener('input',ev=>{if(ev.target.id==='dq'){df.q=ev.target.value;dlimit=60;dFill()}});
 document.addEventListener('change',ev=>{const t=ev.target;
   if(t.id==='dpick'&&t.value){day=t.value;render()}
+  if(t.id==='dfp'&&t.value)setDf({projects:[...df.projects,t.value]});if(t.id==='dft'&&t.value)setDf({themes:[...df.themes,t.value]});
+  if(t.id==='dfa')setDf({ambito:t.value});if(t.id==='dfd')setDf({per:t.value});if(t.id==='dff')setDf({from:t.value});if(t.id==='dfu')setDf({to:t.value});if(t.id==='dfs')setDf({solo:t.value});
   if(t.id==='rper'){rp.per=t.value;rp.off=0;render()}if(t.id==='rproj'){rp.proj=t.value;render()}
   if(t.id==='rfrom'){rp.from=t.value;render()}if(t.id==='rto'){rp.to=t.value;render()}});
 
@@ -538,13 +642,13 @@ async function runSync(manual){
   const changed=await sync.sync();
   if(changed&&vault)await vault.rescan();
   if(manual)status(sync.status==='ok'?'Sincronizzato con Dropbox.':sync.error||'');
-  if(view==='lavori'&&!$('#ov').classList.contains('on'))render();
+  if(view==='impostazioni'&&!$('#ov').classList.contains('on'))render();
 }
 function scheduleSync(){clearTimeout(syncTimer);syncTimer=setTimeout(runSync,2500)}
 function dbxLine(){if(!sync)return '';const s=sync;return s.status==='ok'?`Ultima sincronizzazione: ${hm(s.last)}.`:s.status==='offline'?`Senza rete: ${s.pending||'le'} modifiche in attesa, partiranno appena torna la connessione.`:s.status==='auth'?'Accesso scaduto: ricollega Dropbox.':s.status==='error'?'Errore: '+esc(s.error):'Sincronizzazione in corso…'}
-function badge(s){const b=$('#sync');if(!b)return;b.hidden=false;
+function badge(s){document.querySelectorAll('.syncb').forEach(b=>{b.hidden=false;
   b.textContent=s.status==='sync'?'Sincronizzo…':s.status==='ok'?'Dropbox ✓ '+hm(s.last):s.status==='offline'?(s.pending?`Offline · ${s.pending} in attesa`:'Offline'):s.status==='auth'?'Ricollega Dropbox':'Errore di sincronizzazione';
-  b.className='syncb '+s.status;b.title=s.error||'';b.dataset.a=s.status==='auth'?'dbxConnect':'dbxSync'}
+  b.className='syncb '+s.status;b.title=s.error||'';b.dataset.a=s.status==='auth'?'dbxConnect':'dbxSync'})}
 async function disconnectDropbox(){if(!window.confirm('Scollegare Dropbox? I file restano su Dropbox; la copia su questo dispositivo viene tolta.'))return;
   await runSync();await dbxAuth().revoke();try{localStorage.removeItem('aika-mode');const r=await navigator.storage.getDirectory();await r.removeEntry('Aika-Dropbox',{recursive:true})}catch(e){}location.reload()}
 window.addEventListener('online',()=>{if(sync)runSync()});
