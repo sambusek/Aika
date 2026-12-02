@@ -23,7 +23,7 @@ Al primo avvio Aika chiede dove tenere il vault:
 - **Una cartella** del computer (Chrome e Edge): Aika lavora direttamente nei file e rilegge da sola quelli modificati fuori.
 - **L'archivio del browser**: solo su questo dispositivo, con esportazione e importazione in .zip.
 
-Quando lo stesso file cambia su due dispositivi prima di sincronizzarsi, Aika tiene entrambe le versioni: quella del dispositivo diventa una *copia in conflitto*, segnalata in Lavori → Vault.
+Quando lo stesso file cambia su due dispositivi prima di sincronizzarsi, Aika tiene entrambe le versioni: quella del dispositivo diventa una *copia in conflitto*, segnalata in Progetti → Vault.
 
 ### Configurare l'app Dropbox (una volta sola)
 
@@ -55,4 +55,4 @@ Una volta aperta, si installa come app: Chrome/Edge → menu → *Installa Aika*
 
 ## Importare i dati dalla prima versione
 
-Nella prima versione (la pagina su claude.ai): Lavori → *Copia backup (JSON)*. In Aika: Lavori → *Importa dalla prima versione*, incolla, fatto: ogni elemento diventa un file.
+Nella prima versione (la pagina su claude.ai): Lavori → *Copia backup (JSON)*. In Aika: Progetti → *Importa dalla prima versione*, incolla, fatto: ogni elemento diventa un file.

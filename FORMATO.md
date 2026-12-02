@@ -1,136 +1,132 @@
 # Il formato del vault di Aika
 
-Il vault è una cartella di file di testo. È la fonte di verità: Aika li legge e li scrive, ma puoi aprirli e modificarli anche con Obsidian, con un editor qualsiasi o con uno script. Le proprietà stanno nel frontmatter YAML, come le proprietà di Obsidian.
+Il vault è una **cartella piatta di file di testo** ed è la fonte di verità. Aika li legge e li scrive, ma si possono aprire e modificare anche con Obsidian, con un editor qualsiasi o con uno script.
 
 ```
 Aika/
-├── Impostazioni.md               budget delle ore, obiettivi, fasce protette
-├── Lavori/
-│   └── Uffici Corso Venezia.md   un file per lavoro (il nome del file è il nome del lavoro)
-├── Voci/
-│   └── 2026/11/
-│       └── 2026-11-24 0900 Verifica esecutivi.md
-├── Diario/
-│   └── 2026-11-24.md             chiusura della giornata (compatibile con le note giornaliere)
-├── Planner/
-│   └── Settimana 2026-11-23.md   pianificazioni della settimana (dal lunedì)
-└── Schizzi/
-    └── 2026/11/
-        ├── Schizzo 2026-11-24 0900 k3f.svg
-        └── Schizzo 2026-11-24 0900 k3f sfondo.webp
+├── 261202-083541.md                 una entry
+├── 261202-083541 schizzo 1.svg      uno schizzo della entry (accanto, stesso prefisso)
+├── 261202-101500.md
+├── …
+└── aika.md                          configurazione: progetti, regole, contesti, fasce, budget
 ```
 
-I file "copia in conflitto" creati da Dropbox (o da altri servizi di sincronizzazione) non vengono letti come dati: Aika li elenca in Lavori → Vault, così puoi confrontarli e tenere la versione giusta.
+Il mattone di base è la **entry**: un appunto iniziato in un certo giorno e ora. Tutte le viste (tempo, diario, agenda, appunti di un progetto, percorsi per tema) sono modi diversi di leggere le stesse entry. Non ci sono sottocartelle: un'eventuale divisione per anno o progetto si farà in esportazione.
 
-Le cartelle che iniziano con un punto (`.obsidian`, `.git`, `.trash`) e le note che non appartengono a nessuna di queste categorie vengono ignorate: puoi tenere nel vault anche note tue.
+Le note libere nella cartella (file con altri nomi) e le cartelle che iniziano con un punto (`.obsidian`, `.git`) vengono ignorate. Le "copie in conflitto" create da Dropbox o da altri servizi di sincronizzazione non vengono lette come dati: Aika le elenca in Progetti → Vault.
 
-## Voce
+## Entry: `AAMMGG-HHMMSS.md`
+
+Il nome del file è la data e l'ora di creazione ed è l'identità della entry: non cambia se cambiano titolo, progetto o orari. Due entry create nello stesso secondo diventano `…-2`, `…-3`.
 
 ```markdown
 ---
-tipo: voce
-id: e_mx0nriqmdci7f
-lavoro: "[[Uffici Corso Venezia]]"
-inizio: 2026-11-24T09:00:00
-fine: 2026-11-24T11:30:00
-durata: 2h30
+inizio: 2026-12-02T08:35:41
+sessioni:
+  - [2026-12-02T08:35:41, 2026-12-02T10:10:03]
+  - [2026-12-02T14:00:00, 2026-12-02T15:12:40]
+durata: 2h47
+titolo: Verifica esecutivi controsoffitti
+progetto: Uffici Corso Venezia
+tag: [controsoffitto, VMC, sopralluogo]
+ambito: lavoro
+pianificata: 3h
 ---
-# Verifica esecutivi controsoffitti
+Interferenza tra pendinatura del controsoffitto e canali VMC al piano 2.
 
-Interferenza tra pendinatura del [[controsoffitto]] e canali [[VMC]] al piano 2. #sopralluogo
-
-![[Schizzo 2026-11-24 0900 k3f.svg]]
+![[261202-083541 schizzo 1.svg]]
 ```
 
-- `inizio` e `fine` sono date e ore locali. Una voce col timer acceso ha `in_corso: true` e nessuna `fine`.
-- `durata` è solo per chi legge: Aika la ricalcola.
-- `pianificazione` (facoltativa) è l'id della pianificazione da cui è partito il timer.
-- La prima riga `# …` è il titolo; il resto è l'appunto. `[[tema]]` e `#tag` creano i Percorsi.
-- Il nome del file segue data, ora e titolo: se cambi il titolo in Aika, il file si rinomina.
-- Proprietà aggiunte da te (per esempio `tags`) vengono conservate.
+Tutti i campi sono facoltativi.
 
-## Lavoro
+| campo | significato |
+|---|---|
+| `inizio` | il momento della entry (data e ora). Se manca vale il nome del file. Per una pianificazione è il giorno previsto. |
+| `sessioni` | il tempo registrato: una riga `[inizio, fine]` per ogni sessione. Pausa e ripresa aggiungono una sessione. Una sessione in corso ha solo l'inizio: `[2026-12-02T14:00:00]`. |
+| `durata` | totale delle sessioni, solo per chi legge: Aika lo ricalcola. |
+| `titolo` | titolo della entry. |
+| `progetto` | nome del progetto (vedi `aika.md`). Se il progetto non esiste ancora, viene creato. |
+| `tag` | lista di tag. Anche `#tag` e `[[tema]]` scritti nel testo diventano temi dei Percorsi. |
+| `ambito` | classificazione (lavoro, privato, attivismo politico…). Se manca la decidono le regole. |
+| `pianificata` | ore previste: `3h`, `2h30`, `90m` o un numero. Una entry con `pianificata` compare nell'agenda; avviandola dal Planner, il tempo reale si registra nella stessa entry. |
+| `tipo` | `chiusura` per la chiusura della giornata. |
+
+Per scrivere a mano una entry con una sola sessione basta anche `inizio` + `fine`. Le proprietà aggiunte da altri programmi (per esempio `stato` o `aliases`) vengono conservate.
+
+## Configurazione: `aika.md`
 
 ```markdown
 ---
-tipo: lavoro
-id: p_mx0nq1a8k2l0c
-commessa: 24-118
-colore: "#2f6fde"
-sfera: lavoro        # oppure: personale
-archiviato: true     # solo se archiviato
----
-Qui puoi scrivere quello che vuoi sul cantiere: Aika non tocca il testo.
-```
-
-## Giornata (Diario)
-
-```markdown
----
-tipo: giornata
-data: 2026-11-24
-chiusa_alle: "19:05"
----
-Domani riprendo il nodo [[VMC]] con l'impiantista.
-```
-
-## Planner
-
-```markdown
----
-tipo: planner
-settimana: 2026-11-23
-voci:
-  - id: pl_mx0n…
-    data: 2026-11-24
-    lavoro: "[[Uffici Corso Venezia]]"
-    ore: 3
-    cosa: Esecutivi
----
-# Settimana del 23 novembre 2026
-…
-```
-
-Aika legge solo il frontmatter; il testo sotto è un'agenda leggibile che viene rigenerata.
-
-## Impostazioni
-
-```markdown
----
-tipo: impostazioni
+tipo: configurazione
+progetti:
+  - nome: Uffici Corso Venezia
+    commessa: 24-118
+    colore: "#2f6fde"
+  - nome: Casa nuova
+    ambito: privato
+  - nome: Ullarc
+regole:
+  - se:
+      progetto: Ullarc
+    allora:
+      ambito: attivismo politico
+  - se:
+      tag: famiglia
+    allora:
+      ambito: privato
+contesti:
+  completo: {}
+  lavoro:
+    nascondi: [privato, attivismo politico]
 budget:
   tetto_lavoro: 35
   ore_sveglie_giorno: 17
 obiettivi:
-  - lavoro: "[[Casa nuova]]"
+  - progetto: Casa nuova
     ore: 10
-    tipo: minimo      # oppure: tetto
+    tipo: minimo        # oppure: tetto
 fasce_protette:
   - nome: Sera
     giorni: [lun, mar, mer, gio, ven, dom]
     dalle: 19:30
-    alle: 06:00       # prima dell'inizio: la fascia passa la mezzanotte
+    alle: 06:00         # prima dell'inizio: la fascia passa la mezzanotte
   - nome: Weekend
     giorni: [sab, dom]
     tutto_il_giorno: true
 ---
-# Impostazioni di Aika
+# Configurazione di Aika
 
-Le tue note sulle regole che hai scelto: Aika non tocca questo testo.
+Note libere: Aika non tocca questo testo.
 ```
+
+### Ambito di una entry
+
+In ordine, vince il primo che c'è:
+
+1. il campo `ambito` scritto nella entry;
+2. la prima regola che vale (per progetto o per tag);
+3. l'`ambito` del progetto;
+4. `lavoro`.
+
+Le regole si applicano a ogni lettura e non vengono scritte nelle entry, quindi una regola nuova vale anche per il passato. Nel budget delle ore conta come lavoro ciò che ha ambito `lavoro`.
+
+### Contesti
+
+Un contesto nasconde alcuni ambiti da tutte le viste, report compresi, per esempio quando si condivide lo schermo. Il contesto attivo si sceglie dall'app e vale solo su quel dispositivo. Nascondere non protegge i file: restano leggibili nel vault.
 
 ## Schizzi
 
-SVG standard, leggibili da qualsiasi programma. Ogni tratto è un `<path>` col contorno già calcolato (lo spessore variabile della pressione è nella forma), semplificato e con coordinate intere o a un decimale.
+Sono SVG standard, salvati nella radice accanto alla entry con lo stesso prefisso (`261202-083541 schizzo 1.svg`) e richiamati nel testo con `![[…]]`. Ogni tratto è un `<path>` con il contorno già calcolato: lo spessore variabile della pressione è nella forma. Il contorno è semplificato e le coordinate sono intere o a un decimale.
 
-```xml
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 1200" width="1600" height="1200" data-aika="1">
-<rect width="1600" height="1200" fill="#fff"/>
-<image href="Schizzo … sfondo.webp" width="1600" height="1200"/>
-<path fill="#111111" d="M182 233l3 -1 4 2 …z"/>
-<path fill="#ffd43b" fill-opacity="0.4" d="…z"/>
-</svg>
-```
+L'eventuale immagine di sfondo è un file a parte compresso (WebP, lato lungo 1600 px). Obsidian mostra lo schizzo ma non lo sfondo.
 
-- Uno schizzo fitto pesa qualche decina di KB.
-- L'immagine di sfondo, se c'è, è un file a parte compresso (WebP, lato lungo 1600 px): l'originale non viene copiato. Obsidian mostra lo schizzo ma non lo sfondo, perché non carica immagini collegate dentro un SVG.
+## Formato precedente
+
+I vault del formato precedente (cartelle `Voci/`, `Lavori/`, `Diario/`, `Planner/` e `Impostazioni.md`) vengono convertiti in automatico all'apertura:
+
+- le voci diventano entry;
+- le pianificazioni diventano entry con `pianificata`, unite alla entry del tempo reale se erano state avviate dal Planner;
+- le chiusure della giornata diventano entry con `tipo: chiusura`;
+- lavori e impostazioni passano in `aika.md`, e la "sfera personale" diventa ambito `privato`.
+
+Gli originali vengono spostati, non cancellati, nella cartella `Archivio formato precedente/`.
