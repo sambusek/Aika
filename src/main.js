@@ -8,6 +8,7 @@ import { DropboxAuth, DropboxSync, dropboxApi } from './dropbox.js';
 import { DROPBOX_APP_KEY, DROPBOX_FOLDER } from './config.js';
 
 
+
 const $=s=>document.querySelector(s);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const uid=p=>p+'_'+Date.now().toString(36)+Math.random().toString(36).slice(2,7);
@@ -21,65 +22,109 @@ const fdur=ms=>{const m=Math.max(0,Math.round(ms/60000));return Math.floor(m/60)
 const fday=(t,o)=>new Date(t).toLocaleDateString('it-IT',o||{weekday:'short',day:'numeric',month:'short'});
 const PAL=['#2f6fde','#d9480f','#2b8a3e','#ae3ec9','#0c8599','#c92a2a','#5c940d','#1864ab','#e67700','#495057'];
 const H=36e5;
+const at=(t,s,plus)=>{const d=new Date(t),[h,m]=String(s||'0:0').split(':').map(Number);return new Date(d.getFullYear(),d.getMonth(),d.getDate()+(plus||0),h||0,m||0).getTime()};
 
 const docs={};let vault=null,mode='',ready=false,view='oggi',day=dkey(Date.now()),wk=monday(Date.now()),theme='',q='',rp={per:'week',off:0,proj:'',from:'',to:''};
 const list=k=>Object.values(docs).filter(o=>o&&o.kind===k);
-const projects=()=>list('project').sort((a,b)=>String(a.name).localeCompare(String(b.name)));
-const entries=()=>list('entry').sort((a,b)=>a.start-b.start);
-const plans=()=>list('plan');
-const NOP={id:'',name:'Senza lavoro',color:'#8a8a84'};
-const proj=id=>(docs[id]&&docs[id].kind==='project')?docs[id]:NOP;
-const dur=e=>(e.end||Date.now())-e.start;
-const running=()=>entries().find(e=>!e.end);
 const status=t=>{$('#status').textContent=t};
+const sett=()=>{const s=docs.settings;return s&&s.kind==='settings'?s:{id:'settings',kind:'settings',cap:35,awake:17,goals:{},rules:[],contexts:{completo:{hide:[]},lavoro:{hide:['privato']}}}};
+
+/* ---------- ambiti, regole e contesti ---------- */
+let ctx=(()=>{try{return localStorage.getItem('aika-contesto')||'completo'}catch(e){return 'completo'}})();
+const low=s=>String(s||'').trim().toLowerCase();
+const ctxs=()=>{const c=sett().contexts||{};return Object.keys(c).length?c:{completo:{hide:[]}}};
+const hidden=()=>new Set(((ctxs()[ctx]||{}).hide||[]).map(low));
+// ambito di una entry: scritto a mano > prima regola che vale > ambito del progetto > lavoro
+function ambitoInfo(e){
+  if(e.ambito)return {a:e.ambito,why:'scritto nella entry'};
+  const p=docs[e.project];
+  for(const r of sett().rules||[]){
+    if(r.project&&p&&low(p.name)===low(r.project))return {a:r.ambito,why:'regola: progetto '+r.project};
+    if(r.tag&&(e.tags||[]).some(t=>low(t)===low(r.tag)))return {a:r.ambito,why:'regola: tag #'+r.tag};
+  }
+  if(p&&p.kind==='project'&&p.ambito&&p.ambito!=='lavoro')return {a:p.ambito,why:'ambito del progetto'};
+  return {a:'lavoro',why:'predefinito'};
+}
+const ambitoOf=e=>ambitoInfo(e).a;
+const visible=e=>!hidden().has(low(ambitoOf(e)));
+const projVisible=p=>!hidden().has(low(p.ambito||'lavoro'))&&!(sett().rules||[]).some(r=>r.project&&low(r.project)===low(p.name)&&hidden().has(low(r.ambito)));
+const knownAmbiti=()=>{const s=new Set(['lavoro','privato']);list('project').forEach(p=>p.ambito&&s.add(p.ambito));(sett().rules||[]).forEach(r=>s.add(r.ambito));Object.values(ctxs()).forEach(c=>(c.hide||[]).forEach(a=>s.add(a)));list('entry').forEach(e=>e.ambito&&s.add(e.ambito));return [...s]};
+const sphereOfAmbito=a=>low(a)==='lavoro'?'lavoro':'personale';
+
+/* ---------- entry e loro letture: appunti, sessioni di tempo, pianificazioni ---------- */
+const projects=()=>list('project').filter(projVisible).sort((a,b)=>String(a.name).localeCompare(String(b.name)));
+const NOP={id:'',name:'Senza progetto',color:'#8a8a84'};
+const proj=id=>(docs[id]&&docs[id].kind==='project')?docs[id]:NOP;
+// una per entry, con start = momento della entry
+const notes=()=>list('entry').filter(visible).map(e=>({...e,start:e.at})).sort((a,b)=>a.start-b.start);
+// una per sessione di tempo
+const segs=()=>{const out=[];for(const e of list('entry'))if(visible(e)){const a=ambitoOf(e);(e.sessions||[]).forEach(([s,f],i)=>out.push({id:e.id,i,e,project:e.project,title:e.title,note:e.note,tags:e.tags,start:s,end:f,amb:a}))}return out.sort((x,y)=>x.start-y.start)};
+// entries() = sessioni di tempo (nome storico usato dalle viste)
+const entries=segs;
+const plans=()=>list('entry').filter(e=>e.planned>0&&visible(e)).map(e=>({id:e.id,e,date:dkey(e.at),project:e.project,hours:e.planned,title:e.title}));
+const dur=x=>(x.end||Date.now())-x.start;
+const edur=e=>(e.sessions||[]).reduce((s,[a,b])=>s+((b||Date.now())-a),0);
+const running=()=>segs().find(x=>!x.end)||(()=>{for(const e of list('entry')){const s=(e.sessions||[]).find(x=>!x[1]);if(s)return {id:e.id,e,project:e.project,title:e.title,start:s[0],end:null,amb:ambitoOf(e)}}return null})();
+const sph=x=>sphereOfAmbito(x.amb||ambitoOf(x.e||x));
+const projSphere=id=>sphereOfAmbito(docs[id]?ambitoOf({project:id,tags:[]}):'lavoro');
+const spanTxt=(e,k)=>{const ss=(e.sessions||[]).filter(([a,b])=>!k||dkey(a)===k||(b&&dkey(b)===k));return ss.length?ss.map(([a,b])=>hm(a)+'–'+(b?hm(b):'…')).join(', '):hm(e.at||e.start)};
+const isClose=e=>e.tipo==='chiusura';
+const closeOf=k=>list('entry').find(e=>isClose(e)&&dkey(e.at)===k);
 
 /* ---------- archivio: i file del vault ---------- */
 function put(o){docs[o.id]=o;render();if(vault)vault.save(o)}
 function del(id){const o=docs[id];if(!o)return;delete docs[id];render();if(vault)vault.remove(o)}
+const newId=t=>vault?vault.newEntryId(t):uid('e');
 
-/* ---------- temi: [[link]] e #tag ---------- */
-function themesOf(t){const m=new Map();t=(t||'').replace(/!\[\[[^\]\n]*\]\]/g,' ');
-  t.replace(/\[\[([^\]\n]{1,80})\]\]/g,(_,x)=>{x=x.trim();if(x)m.set(x.toLowerCase(),x);return _});
+/* ---------- temi: tag, [[link]] e #tag nel testo ---------- */
+function themesOf(t,tags){const m=new Map();(tags||[]).forEach(x=>{x=String(x).trim();if(x)m.set(x.toLowerCase(),x)});t=(t||'').replace(/!\[\[[^\]\n]*\]\]/g,' ');
+  t.replace(/\[\[([^\]\n]{1,80})\]\]/g,(_,x)=>{x=x.trim();if(x&&!m.has(x.toLowerCase()))m.set(x.toLowerCase(),x);return _});
   t.replace(/(^|[\s(,;])#([\p{L}\p{N}_\-]{2,40})/gu,(_,a,x)=>{if(!/^\d+$/.test(x)&&!m.has(x.toLowerCase()))m.set(x.toLowerCase(),x);return _});
   return m}
+const thOf=e=>themesOf((e.title||'')+'\n'+(e.note||''),e.tags);
 function themeIndex(){const idx=new Map();
-  for(const e of entries())for(const [k,l] of themesOf((e.title||'')+'\n'+(e.note||''))){if(!idx.has(k))idx.set(k,{k,l,es:[]});idx.get(k).es.push(e)}
+  for(const e of notes())for(const [k,l] of thOf(e)){if(!idx.has(k))idx.set(k,{k,l,es:[]});idx.get(k).es.push(e)}
   return idx}
 function rnote(t){return esc(t).replace(/!\[\[([^\]\n]+?)\]\]/g,(m,x)=>/\.(svg|webp|png|jpe?g|gif)$/i.test(x)?`<img class="sk" data-a="sk-edit" data-file="${x}" alt="Schizzo">`:m).replace(/\[\[([^\]\n]{1,80})\]\]/g,(m,x)=>`<a class="lk" data-a="theme" data-k="${x.trim().toLowerCase()}">${x}</a>`)
   .replace(/(^|[\s(,;])#([\p{L}\p{N}_\-]{2,40})/gu,(m,a,x)=>/^\d+$/.test(x)?m:`${a}<a class="lk" data-a="theme" data-k="${x.toLowerCase()}">#${x}</a>`).replace(/\n/g,'<br>')}
+const tagChips=e=>(e.tags||[]).length?' '+e.tags.map(t=>`<a class="lk" data-a="theme" data-k="${esc(low(t))}">#${esc(t)}</a>`).join(' '):'';
+const ambChip=e=>{const a=ambitoOf(e);return a==='lavoro'?'':` <span class="amb">${esc(a)}</span>`};
 const pchip=p=>`<span class="chip"><span class="sw" style="background:${esc(p.color)}"></span>${esc(p.name)}</span>`;
-const popts=(sel,all)=>[NOP,...projects().filter(p=>all||!p.archived||p.id===sel)].map(p=>`<option value="${esc(p.id)}"${p.id===sel?' selected':''}>${esc(p.name)}</option>`).join('');
+const popts=(sel,all)=>[NOP,...list('project').filter(p=>(all||!p.archived||p.id===sel)&&(projVisible(p)||p.id===sel)).sort((a,b)=>a.name.localeCompare(b.name))].map(p=>`<option value="${esc(p.id)}"${p.id===sel?' selected':''}>${esc(p.name)}</option>`).join('');
 
 /* ---------- OGGI ---------- */
 function vOggi(){
-  const r=running(),es=entries().filter(e=>dkey(e.start)===day),tot=es.reduce((s,e)=>s+dur(e),0);
+  const r=running(),dayEntries=notes().filter(e=>!isClose(e)&&(dkey(e.at)===day||(e.sessions||[]).some(([a,b])=>dkey(a)===day||(b&&dkey(b)===day)))&&!(e.planned&&!(e.sessions||[]).length&&e.at>Date.now()&&dkey(e.at)!==day));
+  const daySegs=segs().filter(x=>dkey(x.start)===day),tot=daySegs.reduce((s,x)=>s+dur(x),0);
   const pl=plans().filter(p=>p.date===day).reduce((s,p)=>s+(+p.hours||0),0);
   const timer=r?`<section class="timer on"><div class="lab"><span class="dot"></span>In corso · ${esc(proj(r.project).name)}${r.title?' — '+esc(r.title):''}</div>
-    <div class="big" id="elapsed">0:00:00</div>${sphere(r.project)==='lavoro'&&inSlot(Date.now())?`<div class="warn">Stai lavorando nella fascia protetta “${esc(inSlot(Date.now()).s.name)}”.</div>`:''}<div class="row" style="margin-top:12px"><button type="button" data-a="stop">Ferma</button><button type="button" class="ghost" data-a="edit" data-id="${esc(r.id)}">Appunti</button></div></section>`
+    <div class="big" id="elapsed">0:00:00</div>${sph(r)==='lavoro'&&inSlot(Date.now())?`<div class="warn">Stai lavorando nella fascia protetta “${esc(inSlot(Date.now()).s.name)}”.</div>`:''}<div class="row" style="margin-top:12px"><button type="button" data-a="stop">Pausa / Ferma</button><button type="button" class="ghost" data-a="edit" data-id="${esc(r.id)}">Appunti</button></div></section>`
    :`<section class="timer"><div class="lab">Nessun tempo in corso</div><div class="big mute">0:00:00</div>
-    <form class="row" data-f="start"><select name="p" aria-label="Lavoro">${popts('')}</select><input class="grow" name="t" placeholder="Cosa stai facendo?" aria-label="Attività"><button>Avvia</button></form>
-    ${projects().length?'':'<p class="small">Crea i tuoi lavori nella scheda <a href="#lavori">Lavori</a>.</p>'}</section>`;
-  const isT=day===dkey(Date.now());
+    <form class="row" data-f="start"><select name="p" aria-label="Progetto">${popts('')}</select><input class="grow" name="t" placeholder="Cosa stai facendo?" aria-label="Attività"><button>Avvia</button></form>
+    ${projects().length?'':'<p class="small">Crea i tuoi progetti nella scheda <a href="#lavori">Progetti</a>.</p>'}</section>`;
+  const isT=day===dkey(Date.now()),c=closeOf(day);
+  const row=e=>{const p=proj(e.project),run=(e.sessions||[]).some(s=>!s[1]),d=(e.sessions||[]).filter(([a])=>dkey(a)===day).reduce((s,[a,b])=>s+((b||Date.now())-a),0);
+    return `<div class="entry" data-a="edit" data-id="${esc(e.id)}" tabindex="0">
+     <div class="t">${spanTxt(e,day).split(', ').join('<br>')}</div>
+     <div><div class="ti">${esc(e.title||'Senza titolo')}${e.planned?` <span class="small mute">· previste ${fdur(e.planned*H)}</span>`:''}</div>${pchip(p)}${ambChip(e)}${tagChips(e)}${e.note?`<div class="note clip">${rnote(e.note)}</div>`:''}</div>
+     <div class="d"><span${run?' data-run="1"':''}>${(e.sessions||[]).length?fdur(d):''}</span>${run?'':`<button type="button" class="ghost res" data-a="resume" data-id="${esc(e.id)}" aria-label="Riprendi il tempo" title="Riprendi">▶</button>`}</div></div>`};
   return `${timer}<div class="row" style="justify-content:space-between"><h1 style="margin:0">${isT?'Oggi':esc(fday(fromKey(day),{weekday:'long',day:'numeric',month:'long'}))}</h1>
    <div class="row"><button type="button" class="ghost" data-a="dprev" aria-label="Giorno precedente">‹</button><input type="date" id="dpick" value="${day}" style="width:auto" aria-label="Data"><button type="button" class="ghost" data-a="dnext" aria-label="Giorno successivo">›</button>${isT?'':'<button type="button" class="ghost" data-a="dtoday">Oggi</button>'}</div></div>
-   <div class="sum"><span>Effettivo <b>${fdur(tot)}</b></span><span>Pianificato <b>${fdur(pl*H)}</b></span><span class="mute">${es.length} voci</span></div>
-   ${es.map(e=>{const p=proj(e.project);return `<div class="entry" data-a="edit" data-id="${esc(e.id)}" tabindex="0">
-     <div class="t">${hm(e.start)}–${e.end?hm(e.end):'…'}</div>
-     <div><div class="ti">${esc(e.title||'Senza titolo')}</div>${pchip(p)}${e.note?`<div class="note clip">${rnote(e.note)}</div>`:''}</div>
-     <div class="d"${e.end?'':' data-run="1"'}>${fdur(dur(e))}</div></div>`}).join('')||'<div class="empty">Nessuna voce in questo giorno.</div>'}
-   <div class="row" style="margin-top:16px"><button type="button" class="ghost" data-a="new">+ Voce manuale</button></div>
-   ${(()=>{const c=docs['c_'+day];return `<h2>Chiudi la giornata</h2><form data-f="close" style="display:grid;gap:8px;max-width:760px"><textarea name="c" style="min-height:120px" placeholder="Cosa lascio in sospeso, cosa riprendo domani, cosa è andato bene. Anche qui puoi usare [[temi]].">${esc(c&&c.text)}</textarea><div class="row"><button>${c?'Aggiorna':'Chiudi la giornata'}</button>${c?`<span class="small mute">Chiusa alle ${hm(c.at)}</span>`:''}</div></form>`})()}`}
+   <div class="sum"><span>Effettivo <b>${fdur(tot)}</b></span><span>Pianificato <b>${fdur(pl*H)}</b></span><span class="mute">${dayEntries.length} entry</span></div>
+   ${dayEntries.map(row).join('')||'<div class="empty">Nessuna entry in questo giorno.</div>'}
+   <div class="row" style="margin-top:16px"><button type="button" class="ghost" data-a="newnote">+ Appunto</button><button type="button" class="ghost" data-a="new">+ Tempo a posteriori</button></div>
+   <h2>Chiudi la giornata</h2><form data-f="close" style="display:grid;gap:8px;max-width:760px"><textarea name="c" style="min-height:120px" placeholder="Cosa lascio in sospeso, cosa riprendo domani, cosa è andato bene. Anche qui puoi usare [[temi]] e #tag.">${esc(c&&c.note)}</textarea><div class="row"><button>${c?'Aggiorna':'Chiudi la giornata'}</button>${c?`<span class="small mute">Chiusa alle ${hm(c.at)}</span>`:''}</div></form>`}
 
 /* ---------- PLANNER ---------- */
 function vPlanner(){
   const days=[...Array(7)].map((_,i)=>addDays(wk,i)),today=dkey(Date.now());
   let wp=0,wa=0;
-  const cards=days.map(t=>{const k=dkey(t),ps=plans().filter(p=>p.date===k),es=entries().filter(e=>dkey(e.start)===k);
+  const cards=days.map(t=>{const k=dkey(t),ps=plans().filter(p=>p.date===k),es=segs().filter(e=>dkey(e.start)===k);
     const ph=ps.reduce((s,p)=>s+(+p.hours||0),0),ah=es.reduce((s,e)=>s+dur(e),0)/H;wp+=ph;wa+=ah;const mx=Math.max(ph,ah,0.01);
     return `<div class="dayc${k===today?' today':''}"><div class="dh"><span>${esc(fday(t))}</span><span class="small mute" style="font-weight:400">pian. ${fdur(ph*H)} · eff. ${fdur(ah*H)}</span></div>
      <div class="dual"><div class="bar" title="Effettivo"><i style="width:${ah/mx*100}%"></i></div><div class="bar" title="Pianificato"><i class="p" style="width:${ph/mx*100}%"></i></div></div>
-     ${ps.map(p=>{const pr=proj(p.project),act=es.filter(e=>e.project===p.project).reduce((s,e)=>s+dur(e),0);return `<div class="plan"><div><div>${esc(p.title||pr.name)}</div>${pchip(pr)} <span class="small mute">${fdur((+p.hours||0)*H)} · fatte ${fdur(act)}</span></div>
-       <div class="acts"><button type="button" class="ghost" data-a="pstart" data-id="${esc(p.id)}" aria-label="Avvia">▶</button><button type="button" class="ghost" data-a="pedit" data-id="${esc(p.id)}" aria-label="Modifica">✎</button></div></div>`}).join('')}
+     ${ps.map(p=>{const pr=proj(p.project),act=edur(p.e);return `<div class="plan"><div><div>${esc(p.title||pr.name)}</div>${pchip(pr)} <span class="small mute">${fdur((+p.hours||0)*H)} · fatte ${fdur(act)}</span></div>
+       <div class="acts"><button type="button" class="ghost" data-a="pstart" data-id="${esc(p.id)}" aria-label="Avvia il tempo su questa entry">▶</button><button type="button" class="ghost" data-a="edit" data-id="${esc(p.id)}" aria-label="Apri">✎</button></div></div>`}).join('')}
      ${(()=>{const sl=slotIv(t,addDays(t,1)).filter(x=>x.x>=t);return sl.length?`<div class="small mute">Protette: ${sl.map(x=>esc(x.s.name)+' '+esc(x.s.from)+'–'+esc(x.s.to)).join(' · ')}</div>`:''})()}
      <button type="button" class="ghost" data-a="padd" data-d="${k}">+ Pianifica</button></div>`}).join('');
   return `<div class="row" style="justify-content:space-between"><h1 style="margin:0">Settimana del ${esc(fday(wk,{day:'numeric',month:'long'}))}</h1>
@@ -89,34 +134,33 @@ function vPlanner(){
    <div class="week">${cards}</div>`}
 
 /* ---------- PERCORSI ---------- */
-function vPercorsi(){return `<h1>Percorsi tra i lavori</h1><p class="mute" style="max-width:68ch;margin-top:-8px">Scrivi <b>[[tema]]</b> o <b>#tag</b> negli appunti: ogni tema diventa un percorso che attraversa i lavori, in ordine di tempo.</p>
-  <div class="paths"><div><input id="q" type="search" placeholder="Cerca in tutti gli appunti" value="${esc(q)}" aria-label="Cerca"><div id="tl" style="margin-top:12px"></div></div><div id="pbody"></div></div>`}
+function vPercorsi(){return `<h1>Percorsi tra i progetti</h1><p class="mute" style="max-width:68ch;margin-top:-8px">I <b>tag</b> delle entry, e <b>[[tema]]</b> o <b>#tag</b> scritti negli appunti, diventano percorsi che attraversano i progetti, in ordine di tempo.</p>
+  <div class="paths"><div><input id="q" type="search" placeholder="Cerca in tutte le entry" value="${esc(q)}" aria-label="Cerca"><div id="tl" style="margin-top:12px"></div></div><div id="pbody"></div></div>`}
 function pathsFill(){
   const idx=[...themeIndex().values()].sort((a,b)=>b.es.length-a.es.length||a.l.localeCompare(b.l));
-  $('#tl').innerHTML=idx.length?`<div class="tlist">${idx.map(t=>{const n=new Set(t.es.map(e=>e.project)).size;return `<button type="button" data-a="theme" data-k="${esc(t.k)}" class="${t.k===theme?'on':''}"><span>${esc(t.l)}</span><span class="mute small">${t.es.length} · ${n} lav.</span></button>`}).join('')}</div>`:'<p class="mute small">Ancora nessun tema.</p>';
+  $('#tl').innerHTML=idx.length?`<div class="tlist">${idx.map(t=>{const n=new Set(t.es.map(e=>e.project)).size;return `<button type="button" data-a="theme" data-k="${esc(t.k)}" class="${t.k===theme?'on':''}"><span>${esc(t.l)}</span><span class="mute small">${t.es.length} · ${n} prog.</span></button>`}).join('')}</div>`:'<p class="mute small">Ancora nessun tema.</p>';
   let es,head;
-  if(q.trim()){const s=q.trim().toLowerCase();es=entries().filter(e=>((e.title||'')+' '+(e.note||'')+' '+proj(e.project).name).toLowerCase().includes(s));head=`<h2 style="margin-top:0">Risultati per “${esc(q)}”</h2>`}
-  else{const t=idx.find(x=>x.k===theme)||idx[0];if(!t){$('#pbody').innerHTML='<div class="empty">Quando gli appunti conterranno temi, qui comparirà il percorso.</div>';return}
+  if(q.trim()){const s=q.trim().toLowerCase();es=notes().filter(e=>((e.title||'')+' '+(e.note||'')+' '+(e.tags||[]).join(' ')+' '+proj(e.project).name).toLowerCase().includes(s));head=`<h2 style="margin-top:0">Risultati per “${esc(q)}”</h2>`}
+  else{const t=idx.find(x=>x.k===theme)||idx[0];if(!t){$('#pbody').innerHTML='<div class="empty">Quando le entry avranno tag o temi, qui comparirà il percorso.</div>';return}
     theme=t.k;es=t.es;$('#tl').querySelectorAll('button').forEach(b=>b.classList.toggle('on',b.dataset.k===theme));
-    const rel=new Map();es.forEach(e=>themesOf((e.title||'')+'\n'+(e.note||'')).forEach((l,k)=>{if(k!==t.k)rel.set(k,{l,n:(rel.get(k)?.n||0)+1})}));
+    const rel=new Map();es.forEach(e=>thOf(e).forEach((l,k)=>{if(k!==t.k)rel.set(k,{l,n:(rel.get(k)?.n||0)+1})}));
     const ps=[...new Set(es.map(e=>e.project))].map(proj);
-    head=`<h2 style="margin-top:0;font-size:30px">${esc(t.l)}</h2><p class="mute small">${es.length} appunti · ${ps.length} lavori · dal ${esc(fday(es[0].start,{day:'numeric',month:'short',year:'numeric'}))} al ${esc(fday(es[es.length-1].start,{day:'numeric',month:'short',year:'numeric'}))}</p>
+    head=`<h2 style="margin-top:0;font-size:30px">${esc(t.l)}</h2><p class="mute small">${es.length} entry · ${ps.length} progetti · dal ${esc(fday(es[0].start,{day:'numeric',month:'short',year:'numeric'}))} al ${esc(fday(es[es.length-1].start,{day:'numeric',month:'short',year:'numeric'}))}</p>
      <div class="row" style="gap:4px 14px;margin-bottom:8px">${ps.map(pchip).join('')}</div>
      ${rel.size?`<p class="small mute" style="margin:10px 0 4px">Temi collegati</p><div>${[...rel].sort((a,b)=>b[1].n-a[1].n).slice(0,12).map(([k,v])=>`<button type="button" class="tag" data-a="theme" data-k="${esc(k)}">${esc(v.l)} <span class="mute">&nbsp;${v.n}</span></button>`).join('')}</div>`:''}`}
   $('#pbody').innerHTML=head+(es.map(e=>`<div class="step"><div class="small"><b class="lk" data-a="tday" data-d="${dkey(e.start)}">${esc(fday(e.start,{day:'numeric',month:'short',year:'2-digit'}))}</b><br>${pchip(proj(e.project))}</div>
-    <div><div class="ti" style="font-weight:500;cursor:pointer" data-a="edit" data-id="${esc(e.id)}">${esc(e.title||'Senza titolo')}</div><div class="note">${rnote(e.note||'')}</div></div></div>`).join('')||'<div class="empty">Nessun appunto trovato.</div>')}
+    <div><div class="ti" style="font-weight:500;cursor:pointer" data-a="edit" data-id="${esc(e.id)}">${esc(e.title||'Senza titolo')}</div>${tagChips(e)}<div class="note">${rnote(e.note||'')}</div></div></div>`).join('')||'<div class="empty">Nessuna entry trovata.</div>')}
 
 /* ---------- CONTESTO DEL MOMENTO ---------- */
-const thOf=e=>themesOf((e.title||'')+'\n'+(e.note||''));
 const mini=(e,lbl)=>`<div class="mini" data-a="edit" data-id="${esc(e.id)}"><span class="small mute">${lbl}</span><span><span style="font-weight:500">${esc(e.title||'Senza titolo')}</span> ${pchip(proj(e.project))}</span></div>`;
-function ctxHtml(k,e){const t0=e?e.start:fromKey(k)+864e5-1,w=monday(t0),all=entries();
+function ctxHtml(k,e){const t0=e?e.start:fromKey(k)+864e5-1,w=monday(t0),all=notes().filter(x=>!isClose(x));
   const same=all.filter(x=>dkey(x.start)===k&&(!e||x.id!==e.id));
   const wth=new Map();all.filter(x=>x.start>=w&&x.start<addDays(w,7)).forEach(x=>thOf(x).forEach((l,kk)=>wth.set(kk,{l,n:(wth.get(kk)?.n||0)+1})));
   const mine=new Map();(e?[e]:all.filter(x=>dkey(x.start)===k)).forEach(x=>thOf(x).forEach((l,kk)=>mine.set(kk,l)));
   const prev=[...mine].map(([kk,l])=>{const p=all.filter(x=>x.start<fromKey(k)&&thOf(x).has(kk)).pop();return p&&{l,p}}).filter(Boolean);
   const near=all.filter(x=>Math.abs(x.start-t0)<3*864e5&&dkey(x.start)!==k&&(!e||x.id!==e.id)).slice(-6);
   return `<div class="ctx"><div style="font-weight:700">Intorno a questo momento</div>
-   ${e?`<h3>Lo stesso giorno</h3>${same.map(x=>mini(x,hm(x.start)+'–'+(x.end?hm(x.end):'…'))).join('')||'<p class="small mute">Nessun’altra voce.</p>'}`:''}
+   ${e?`<h3>Lo stesso giorno</h3>${same.map(x=>mini(x,spanTxt(x,k))).join('')||'<p class="small mute">Nessun’altra entry.</p>'}`:''}
    ${prev.length?`<h3>L’ultima volta che ne avevi scritto</h3>${prev.map(o=>mini(o.p,esc(o.l)+' · '+esc(fday(o.p.start,{day:'numeric',month:'short',year:'2-digit'})))).join('')}`:''}
    <h3>Temi di quella settimana</h3>${wth.size?`<div>${[...wth].sort((a,b)=>b[1].n-a[1].n).slice(0,14).map(([kk,v])=>`<button type="button" class="tag" data-a="theme" data-k="${esc(kk)}">${esc(v.l)} <span class="mute">&nbsp;${v.n}</span></button>`).join('')}</div>`:'<p class="small mute">Nessun tema.</p>'}
    ${near.length?`<h3>Nei giorni vicini</h3>${near.map(x=>mini(x,esc(fday(x.start)))).join('')}`:''}</div>`}
@@ -124,37 +168,35 @@ function ctxHtml(k,e){const t0=e?e.start:fromKey(k)+864e5-1,w=monday(t0),all=ent
 /* ---------- MEMORIA ---------- */
 let mon=(()=>{const d=new Date();return new Date(d.getFullYear(),d.getMonth(),1).getTime()})(),sel=dkey(Date.now());
 const shift=(t,y,m)=>{const d=new Date(t);return new Date(d.getFullYear()+y,d.getMonth()+m,d.getDate()).getTime()};
-function echo(lbl,c){const es=entries().filter(e=>Math.abs(e.start-c)<3.5*864e5);
+function echo(lbl,c){const es=notes().filter(e=>!isClose(e)&&Math.abs(e.start-c)<3.5*864e5);
   return `<div><div style="font-weight:700">${lbl}</div><div class="small mute" style="margin-bottom:4px">intorno al ${esc(fday(c,{day:'numeric',month:'long',year:'numeric'}))}</div>${es.slice(0,5).map(e=>mini(e,esc(fday(e.start)))).join('')||'<p class="small mute" style="margin:0">Ancora niente registrato.</p>'}</div>`}
 function vMemoria(){const d=new Date(mon),y=d.getFullYear(),m=d.getMonth(),nd=new Date(y,m+1,0).getDate(),lead=(d.getDay()+6)%7,now=Date.now(),td=dkey(now);
   const hrs={};let tot=0;const pj=new Map(),th=new Map();
-  entries().forEach(e=>{const t=new Date(e.start);if(t.getFullYear()!==y||t.getMonth()!==m)return;const k=dkey(e.start),h=dur(e)/H;hrs[k]=(hrs[k]||0)+h;tot+=h;pj.set(e.project,(pj.get(e.project)||0)+h);thOf(e).forEach((l,kk)=>th.set(kk,{l,n:(th.get(kk)?.n||0)+1}))});
+  segs().forEach(e=>{const t=new Date(e.start);if(t.getFullYear()!==y||t.getMonth()!==m)return;const k=dkey(e.start),h=dur(e)/H;hrs[k]=(hrs[k]||0)+h;tot+=h;pj.set(e.project,(pj.get(e.project)||0)+h)});
+  notes().forEach(e=>{const t=new Date(e.start);if(t.getFullYear()===y&&t.getMonth()===m)thOf(e).forEach((l,kk)=>th.set(kk,{l,n:(th.get(kk)?.n||0)+1}))});
   const mx=Math.max(1,...Object.values(hrs));
   const cells=[...Array(lead)].map(()=>'<span></span>').join('')+[...Array(nd)].map((_,i)=>{const k=y+'-'+pad(m+1)+'-'+pad(i+1),h=hrs[k]||0,pc=h?Math.round(18+h/mx*72):0;
     return `<button type="button" data-a="tday" data-d="${k}" class="${pc>55?'dk':''}${k===sel?' sel':''}${k===td?' td':''}" style="${pc?`background:color-mix(in srgb,var(--ink) ${pc}%,var(--bg))`:''}" aria-label="${esc(fday(fromKey(k),{weekday:'long',day:'numeric',month:'long'}))}, ${fdur(h*H)}">${i+1}${h?`<small>${fdur(h*H)}</small>`:''}</button>`}).join('');
-  const se=entries().filter(e=>dkey(e.start)===sel),st=fromKey(sel);
+  const se=notes().filter(e=>!isClose(e)&&(dkey(e.start)===sel||(e.sessions||[]).some(([a])=>dkey(a)===sel))),st=fromKey(sel),c=closeOf(sel);
   return `<h1>Memoria</h1><div class="echo">${echo('Un mese fa',shift(now,0,-1))}${echo('Un anno fa',shift(now,-1,0))}</div>
    <div class="mem"><div>
     <div class="row" style="justify-content:space-between;margin-bottom:10px"><div class="row" style="gap:4px"><button type="button" class="ghost" data-a="myprev" aria-label="Anno precedente">«</button><button type="button" class="ghost" data-a="mprev" aria-label="Mese precedente">‹</button></div>
      <b style="font-size:20px;text-transform:capitalize">${esc(d.toLocaleDateString('it-IT',{month:'long',year:'numeric'}))}</b>
      <div class="row" style="gap:4px"><button type="button" class="ghost" data-a="mnext" aria-label="Mese successivo">›</button><button type="button" class="ghost" data-a="mynext" aria-label="Anno successivo">»</button></div></div>
     <div class="cal">${['L','M','M','G','V','S','D'].map(x=>`<span class="wd">${x}</span>`).join('')}${cells}</div>
-    <div class="sum" style="margin-top:14px"><span>Nel mese <b>${fdur(tot*H)}</b></span><span class="mute">${pj.size} lavori · ${th.size} temi</span></div>
+    <div class="sum" style="margin-top:14px"><span>Nel mese <b>${fdur(tot*H)}</b></span><span class="mute">${pj.size} progetti · ${th.size} temi</span></div>
     <div class="row" style="gap:4px 14px">${[...pj].sort((a,b)=>b[1]-a[1]).map(([id,h])=>pchip(proj(id))+`<span class="small mute">${fdur(h*H)}</span>`).join('')}</div>
     ${th.size?`<div style="margin-top:10px">${[...th].sort((a,b)=>b[1].n-a[1].n).slice(0,12).map(([kk,v])=>`<button type="button" class="tag" data-a="theme" data-k="${esc(kk)}">${esc(v.l)}</button>`).join('')}</div>`:''}
    </div><div>
     <div class="row" style="justify-content:space-between"><h2 style="margin:0;text-transform:capitalize">${esc(fday(st,{weekday:'long',day:'numeric',month:'long',year:'numeric'}))}</h2><button type="button" class="ghost" data-a="gday" data-d="${sel}">Apri il giorno</button></div>
-    <p class="small mute">${se.length} voci · ${fdur(se.reduce((s,e)=>s+dur(e),0))}</p>
-    ${se.map(e=>`<div class="step"><div class="small"><b>${hm(e.start)}–${e.end?hm(e.end):'…'}</b><br>${pchip(proj(e.project))}</div><div><div style="font-weight:500;cursor:pointer" data-a="edit" data-id="${esc(e.id)}">${esc(e.title||'Senza titolo')}</div><div class="note">${rnote(e.note||'')}</div></div></div>`).join('')||'<div class="empty">Nessuna voce in questo giorno.</div>'}
-    ${docs['c_'+sel]&&docs['c_'+sel].text?`<div class="echo" style="grid-template-columns:1fr;margin:16px 0"><div><div style="font-weight:700">Chiusura della giornata</div><div class="note">${rnote(docs['c_'+sel].text)}</div></div></div>`:''}
+    <p class="small mute">${se.length} entry · ${fdur(segs().filter(x=>dkey(x.start)===sel).reduce((s,x)=>s+dur(x),0))}</p>
+    ${se.map(e=>`<div class="step"><div class="small"><b>${spanTxt(e,sel)}</b><br>${pchip(proj(e.project))}</div><div><div style="font-weight:500;cursor:pointer" data-a="edit" data-id="${esc(e.id)}">${esc(e.title||'Senza titolo')}</div>${tagChips(e)}<div class="note">${rnote(e.note||'')}</div></div></div>`).join('')||'<div class="empty">Nessuna entry in questo giorno.</div>'}
+    ${c&&c.note&&visible(c)?`<div class="echo" style="grid-template-columns:1fr;margin:16px 0"><div><div style="font-weight:700">Chiusura della giornata</div><div class="note">${rnote(c.note)}</div></div></div>`:''}
     ${ctxHtml(sel,null)}
    </div></div>`}
 
 /* ---------- EQUILIBRIO ---------- */
-const at=(t,s,plus)=>{const d=new Date(t),[h,m]=String(s||'0:0').split(':').map(Number);return new Date(d.getFullYear(),d.getMonth(),d.getDate()+(plus||0),h||0,m||0).getTime()};
 const slots=()=>list('slot').sort((a,b)=>String(a.from).localeCompare(String(b.from)));
-const sett=()=>{const s=docs.settings;return s&&s.kind==='settings'?s:{id:'settings',kind:'settings',cap:35,awake:17,goals:{}}};
-const sphere=id=>proj(id).sphere==='personale'?'personale':'lavoro';
 const ov=(a1,b1,a2,b2)=>Math.max(0,Math.min(b1,b2)-Math.max(a1,a2));
 const WD=['L','M','M','G','V','S','D'];
 function slotIv(a,b){const out=[];let d=new Date(a);d=new Date(d.getFullYear(),d.getMonth(),d.getDate()-1).getTime();
@@ -162,9 +204,9 @@ function slotIv(a,b){const out=[];let d=new Date(a);d=new Date(d.getFullYear(),d
     for(const s of slots()){if(!(s.days||[]).includes(wd))continue;const x=at(d,s.from),y=at(d,s.to,String(s.to)<=String(s.from)?1:0);if(y>a&&x<b)out.push({s,x,y})}}
   return out}
 const inSlot=t=>slotIv(t,t+1).find(i=>i.x<=t&&i.y>t);
-function wstats(w){const b=addDays(w,7),now=Date.now(),es=entries().filter(e=>e.start<b&&(e.end||now)>w);let work=0,pers=0;const byP=new Map();
-  es.forEach(e=>{const h=ov(e.start,e.end||now,w,b)/H;if(sphere(e.project)==='lavoro')work+=h;else pers+=h;byP.set(e.project,(byP.get(e.project)||0)+h)});
-  const we=es.filter(e=>sphere(e.project)==='lavoro'),iv=slotIv(w,Math.min(b,now)).filter(i=>i.x>=w&&i.x<now);
+function wstats(w){const b=addDays(w,7),now=Date.now(),es=segs().filter(e=>e.start<b&&(e.end||now)>w);let work=0,pers=0;const byP=new Map();
+  es.forEach(e=>{const h=ov(e.start,e.end||now,w,b)/H;if(sph(e)==='lavoro')work+=h;else pers+=h;byP.set(e.project,(byP.get(e.project)||0)+h)});
+  const we=es.filter(e=>sph(e)==='lavoro'),iv=slotIv(w,Math.min(b,now)).filter(i=>i.x>=w&&i.x<now);
   const broken=iv.filter(i=>we.some(e=>ov(e.start,e.end||now,i.x,i.y)>5*6e4)).length,eve=new Set(),wkd=new Set();
   we.forEach(e=>{const s=new Date(e.start),f=new Date(e.end||now);if((s.getDay()+6)%7>=5)wkd.add(dkey(e.start));if(f.getHours()>=20||s.getHours()>=20||dkey(f)!==dkey(s))eve.add(dkey(e.start))});
   return {work,pers,byP,n:iv.length,broken,eve:eve.size,wkd:wkd.size}}
@@ -173,34 +215,34 @@ const brow=(lbl,act,goal,type,col)=>{const over=act>goal,pc=goal?Math.min(100,ac
   const txt=type==='min'?(rest>0?`mancano ${fdur(rest*H)}`:'obiettivo raggiunto'):(rest>=0?`restano ${fdur(rest*H)}`:`<b>oltre di ${fdur(-rest*H)}</b>`);
   return `<div class="prow">${lbl}<div class="bar" style="height:12px"><i style="width:${pc}%;background:${type!=='min'&&over?'#e03131':col}"></i></div><div class="n">${fdur(act*H)} <span class="mute">/ ${fdur(goal*H)}</span><br><span class="small mute">${type==='min'?'minimo':'tetto'} · ${txt}</span></div></div>`};
 function vEquilibrio(){const st=sett(),w=wstats(eqwk),cap=+st.cap||0,awake=7*(+st.awake||17),now=Date.now();
-  const goals=Object.entries(st.goals||{}).filter(([id,g])=>docs[id]&&+g.h>0);
-  const pg=goals.filter(([id])=>sphere(id)==='personale'),assigned=cap+pg.reduce((s,[,g])=>s+(+g.h),0),free=Math.max(0,awake-assigned);
+  const goals=Object.entries(st.goals||{}).filter(([id,g])=>docs[id]&&projVisible(docs[id])&&+g.h>0);
+  const pg=goals.filter(([id])=>projSphere(id)==='personale'),assigned=cap+pg.reduce((s,[,g])=>s+(+g.h),0),free=Math.max(0,awake-assigned);
   const cur=eqwk===monday(now);
   const title=`Lavoro ${fdur(w.work*H)}${cap?' su '+cap+'h':''}, tempo per te ${fdur(w.pers*H)}`;
   const seg=(h,c,l)=>h>0?`<div style="flex:${h};background:${c};min-width:2px" title="${esc(l)}: ${fdur(h*H)}"></div>`:'';
   const days=[...Array(7)].map((_,i)=>{const d0=addDays(eqwk,i),d1=addDays(d0,1),pos=(a,b)=>`left:${(Math.max(a,d0)-d0)/(d1-d0)*100}%;width:${ov(a,b,d0,d1)/(d1-d0)*100}%`;
-    const sl=slotIv(d0,d1).map(x=>`<i class="sl" style="${pos(x.y>d1?x.x:x.x,x.y)}" title="${esc(x.s.name)}"></i>`).join('');
-    const es=entries().filter(e=>e.start<d1&&(e.end||now)>d0);
-    const eb=es.map(e=>`<i class="en" style="${pos(e.start,e.end||now)};background:${sphere(e.project)==='lavoro'?'var(--ink)':esc(proj(e.project).color)}" title="${esc(e.title||proj(e.project).name)}"></i>`).join('');
-    const vb=es.filter(e=>sphere(e.project)==='lavoro').flatMap(e=>slotIv(Math.max(e.start,d0),Math.min(e.end||now,d1)).map(x=>[Math.max(e.start,x.x),Math.min(e.end||now,x.y)])).filter(([a,b])=>b>a).map(([a,b])=>`<i class="vi" style="${pos(a,b)}"></i>`).join('');
+    const sl=slotIv(d0,d1).map(x=>`<i class="sl" style="${pos(x.x,x.y)}" title="${esc(x.s.name)}"></i>`).join('');
+    const es=segs().filter(e=>e.start<d1&&(e.end||now)>d0);
+    const eb=es.map(e=>`<i class="en" style="${pos(e.start,e.end||now)};background:${sph(e)==='lavoro'?'var(--ink)':esc(proj(e.project).color)}" title="${esc(e.title||proj(e.project).name)}"></i>`).join('');
+    const vb=es.filter(e=>sph(e)==='lavoro').flatMap(e=>slotIv(Math.max(e.start,d0),Math.min(e.end||now,d1)).map(x=>[Math.max(e.start,x.x),Math.min(e.end||now,x.y)])).filter(([a,b])=>b>a).map(([a,b])=>`<i class="vi" style="${pos(a,b)}"></i>`).join('');
     return `<div class="hr"><span class="small">${esc(fday(d0,{weekday:'short',day:'numeric'}))}</span><div class="track">${sl}${eb}${vb}</div></div>`}).join('');
   const hist=[...Array(6)].map((_,i)=>{const m=addDays(monday(now),-7*i),s=wstats(m);return `<tr><td>${esc(fday(m,{day:'numeric',month:'short'}))}</td><td class="r">${cap&&s.work>cap?'<b>▲ '+fdur(s.work*H)+'</b>':fdur(s.work*H)}</td><td class="r">${fdur(s.pers*H)}</td><td class="r">${s.eve}</td><td class="r">${s.wkd}</td><td class="r">${s.n?Math.round((s.n-s.broken)/s.n*100)+'%':'–'}</td></tr>`}).join('');
   return `<div class="row" style="justify-content:space-between;margin-bottom:10px"><span class="mute">${cur?'Questa settimana':'Settimana del '+esc(fday(eqwk,{day:'numeric',month:'long'}))}</span>
     <div class="row"><button type="button" class="ghost" data-a="eqprev" aria-label="Settimana precedente">‹</button>${cur?'':'<button type="button" class="ghost" data-a="eqnow">Oggi</button>'}<button type="button" class="ghost" data-a="eqnext" aria-label="Settimana successiva">›</button></div></div>
    <h1>${esc(title)}</h1>
    <div class="kpis"><div class="kpi"><span class="small mute">Fasce protette rispettate</span><b>${w.n?w.n-w.broken+' su '+w.n:'–'}</b></div><div class="kpi"><span class="small mute">Sere con lavoro</span><b>${w.eve}</b></div><div class="kpi"><span class="small mute">Giorni di weekend con lavoro</span><b>${w.wkd}</b></div><div class="kpi"><span class="small mute">Ore sveglie ancora libere</span><b>${fdur(free*H)}</b></div></div>
-   <h2>Budget delle ore</h2><p class="mute small" style="margin-top:-4px">Come in YNAB: ogni ora sveglia della settimana (${fdur(awake*H)}) riceve un compito. Tetto al lavoro, minimi per ciò che conta.</p>
+   <h2>Budget delle ore</h2><p class="mute small" style="margin-top:-4px">Come in YNAB: ogni ora sveglia della settimana (${fdur(awake*H)}) riceve un compito. Tetto al lavoro, minimi per ciò che conta. Conta come lavoro tutto ciò che ha ambito “lavoro”.</p>
    <div style="display:flex;height:28px;border-radius:3px;overflow:hidden;background:var(--plane);margin:8px 0 4px">${seg(cap,'var(--ink)','Lavoro')}${pg.map(([id,g])=>seg(+g.h,esc(proj(id).color),proj(id).name)).join('')}${seg(free,'var(--plane)','Da assegnare')}</div>
    <div class="row small mute" style="gap:4px 16px;margin-bottom:10px"><span><span class="sw" style="background:var(--ink)"></span> Lavoro ${fdur(cap*H)}</span>${pg.map(([id,g])=>`<span>${pchip(proj(id))} ${fdur(+g.h*H)}</span>`).join('')}<span>Da assegnare ${fdur(free*H)}</span></div>
    ${cap?brow('<span class="chip"><b style="color:var(--ink)">Tutto il lavoro</b></span>',w.work,cap,'max','var(--ink)'):''}
    ${goals.map(([id,g])=>brow(pchip(proj(id)),w.byP.get(id)||0,+g.h,g.t==='max'?'max':'min',esc(proj(id).color))).join('')}
    <div class="row" style="margin-top:12px"><button type="button" class="ghost" data-a="budget">Assegna le ore</button></div>
-   <h2>La settimana ora per ora</h2><p class="mute small" style="margin-top:-4px"><span class="sw" style="background:var(--ink)"></span> lavoro &nbsp; <span class="sw" style="background:#7aa2e3"></span> personale (colore del lavoro) &nbsp; <span class="sw sl0"></span> fascia protetta &nbsp; <span class="sw" style="background:#e03131"></span> lavoro dentro una fascia</p>
+   <h2>La settimana ora per ora</h2><p class="mute small" style="margin-top:-4px"><span class="sw" style="background:var(--ink)"></span> lavoro &nbsp; <span class="sw" style="background:#7aa2e3"></span> altro (colore del progetto) &nbsp; <span class="sw sl0"></span> fascia protetta &nbsp; <span class="sw" style="background:#e03131"></span> lavoro dentro una fascia</p>
    <div class="hours">${days}<div class="hr"><span></span><div class="row small mute" style="justify-content:space-between"><span>0</span><span>6</span><span>12</span><span>18</span><span>24</span></div></div></div>
    <h2>Fasce protette</h2>
    ${slots().map(s=>`<div class="entry" data-a="slotedit" data-id="${esc(s.id)}" tabindex="0" style="grid-template-columns:minmax(0,1fr) auto"><div><div class="ti">${esc(s.name)}</div><span class="small mute">${WD.map((l,i)=>(s.days||[]).includes(i)?`<b style="color:var(--ink)">${l}</b>`:l).join(' ')}</span></div><div class="d">${esc(s.from)}–${esc(s.to)}</div></div>`).join('')||'<div class="empty">Nessuna fascia protetta.</div>'}
    <div class="row" style="margin-top:12px"><button type="button" class="ghost" data-a="slotadd">+ Fascia protetta</button>${slots().length?'':'<button type="button" class="ghost" data-a="preset">Proponi la mia settimana tipo</button>'}</div>
-   <h2>Segnali delle ultime settimane</h2><div class="scroll"><table class="tb"><thead><tr><th>Settimana</th><th class="r">Lavoro</th><th class="r">Personale</th><th class="r">Sere</th><th class="r">Weekend</th><th class="r">Fasce rispettate</th></tr></thead><tbody>${hist}</tbody></table></div>`}
+   <h2>Segnali delle ultime settimane</h2><div class="scroll"><table class="tb"><thead><tr><th>Settimana</th><th class="r">Lavoro</th><th class="r">Altro</th><th class="r">Sere</th><th class="r">Weekend</th><th class="r">Fasce rispettate</th></tr></thead><tbody>${hist}</tbody></table></div>`}
 function editSlot(s){const isNew=!s;s=s||{id:uid('sl'),kind:'slot',name:'',days:[0,1,2,3,4],from:'20:00',to:'07:00'};
   modal(`<h2>${isNew?'Nuova fascia protetta':'Fascia protetta'}</h2><label>Nome<input name="n" value="${esc(s.name)}" placeholder="Es. Sera, Pranzo, Pilates" required></label>
    <div class="small mute">Giorni</div><div class="row">${['lun','mar','mer','gio','ven','sab','dom'].map((l,i)=>`<label style="display:flex;align-items:center;gap:6px;color:var(--ink)"><input type="checkbox" name="d${i}" ${(s.days||[]).includes(i)?'checked':''} style="width:20px;min-height:20px">${l}</label>`).join('')}</div>
@@ -210,101 +252,155 @@ function editSlot(s){const isNew=!s;s=s||{id:uid('sl'),kind:'slot',name:'',days:
   f=>{const days=[0,1,2,3,4,5,6].filter(i=>f['d'+i]);if(!f.n.trim())return 'Serve un nome';if(!days.length)return 'Scegli almeno un giorno';put({...s,name:f.n.trim(),days,from:f.f,to:f.t})})}
 function editBudget(){const st=sett(),ps=projects().filter(p=>!p.archived);
   modal(`<h2>Assegna le ore della settimana</h2><div class="grid2"><label>Tetto al lavoro (ore/settimana)<input type="number" name="cap" min="0" max="120" step="0.5" value="${esc(st.cap)}"></label><label>Ore sveglie al giorno<input type="number" name="aw" min="8" max="24" step="0.5" value="${esc(st.awake||17)}"></label></div>
-   <div class="small mute">Per ogni lavoro: ore a settimana e tipo (minimo da raggiungere o tetto da non superare). Lascia vuoto per nessun obiettivo.</div>
-   ${ps.map(p=>{const g=(st.goals||{})[p.id]||{};return `<div class="row">${pchip(p)}<span class="small mute">${sphere(p.id)}</span><span style="flex:1"></span><input type="number" name="h_${esc(p.id)}" min="0" max="120" step="0.5" value="${g.h?esc(g.h):''}" style="width:90px" aria-label="Ore ${esc(p.name)}"><select name="t_${esc(p.id)}" style="width:auto"><option value="min"${g.t!=='max'?' selected':''}>minimo</option><option value="max"${g.t==='max'?' selected':''}>tetto</option></select></div>`}).join('')||'<p class="small mute">Crea prima i lavori, anche quelli personali.</p>'}
+   <div class="small mute">Per ogni progetto: ore a settimana e tipo (minimo da raggiungere o tetto da non superare). Lascia vuoto per nessun obiettivo.</div>
+   ${ps.map(p=>{const g=(st.goals||{})[p.id]||{};return `<div class="row">${pchip(p)}<span class="small mute">${esc(ambitoOf({project:p.id,tags:[]}))}</span><span style="flex:1"></span><input type="number" name="h_${esc(p.id)}" min="0" max="120" step="0.5" value="${g.h?esc(g.h):''}" style="width:90px" aria-label="Ore ${esc(p.name)}"><select name="t_${esc(p.id)}" style="width:auto"><option value="min"${g.t!=='max'?' selected':''}>minimo</option><option value="max"${g.t==='max'?' selected':''}>tetto</option></select></div>`}).join('')||'<p class="small mute">Crea prima i progetti, anche quelli personali.</p>'}
    <div class="row"><button>Salva</button><button type="button" class="ghost" data-a="close">Annulla</button></div>`,
-  f=>{const goals={};ps.forEach(p=>{const h=+f['h_'+p.id];if(h>0)goals[p.id]={h,t:f['t_'+p.id]==='max'?'max':'min'}});put({...sett(),cap:Math.max(0,+f.cap||0),awake:Math.min(24,Math.max(8,+f.aw||17)),goals})})}
+  f=>{const goals={...(st.goals||{})};ps.forEach(p=>{const h=+f['h_'+p.id];if(h>0)goals[p.id]={h,t:f['t_'+p.id]==='max'?'max':'min'};else delete goals[p.id]});put({...sett(),cap:Math.max(0,+f.cap||0),awake:Math.min(24,Math.max(8,+f.aw||17)),goals})})}
 async function preset(){for(const [n,d,f,t] of [['Mattina per me',[0,1,2,3,4],'06:00','08:00'],['Pausa pranzo',[0,1,2,3,4],'13:00','14:00'],['Pilates',[1],'18:30','20:30'],['Sera',[0,1,2,3,4,6],'19:30','06:00'],['Weekend',[5,6],'00:00','00:00']])await put({id:uid('sl'),kind:'slot',name:n,days:d,from:f,to:t});
-  let casa=projects().find(p=>/casa nuova/i.test(p.name));if(!casa){casa={id:uid('p'),kind:'project',name:'Casa nuova',code:'',color:PAL[4],sphere:'personale'};await put(casa)}
+  let casa=list('project').find(p=>/casa nuova/i.test(p.name));if(!casa){casa={id:uid('p'),kind:'project',name:'Casa nuova',code:'',color:PAL[4],ambito:'privato'};await put(casa)}
   const st=sett();await put({...st,cap:st.cap||35,goals:{...(st.goals||{}),[casa.id]:{h:10,t:'min'}}});status('Settimana tipo proposta: modifica pure ogni fascia.')}
-async function startTimer(o,force){const sl=inSlot(Date.now());
-  if(!force&&sl&&sphere(o.project)==='lavoro'){modal(`<h2>Sei nella fascia “${esc(sl.s.name)}”</h2><p>Dalle ${esc(sl.s.from)} alle ${esc(sl.s.to)} questo tempo è tuo. Vuoi davvero avviare un lavoro adesso?</p><div class="row"><button type="button" class="ghost" data-a="close">No, lascio stare</button><button>Avvia comunque</button></div>`,()=>{startTimer(o,true);if(o.go)location.hash='oggi'});return false}
-  const r=running();if(r)await put({...r,end:Date.now()});const e={id:uid('e'),kind:'entry',project:o.project,title:o.title||'',start:Date.now(),end:null,note:''};if(o.plan)e.plan=o.plan;await put(e);day=dkey(Date.now());return true}
+
+/* ---------- timer: sessioni, pause e ripresa ---------- */
+function stopRunning(t){const now=t||Date.now();for(const e of list('entry')){const i=(e.sessions||[]).findIndex(s=>!s[1]);if(i>=0){const ss=e.sessions.map((s,j)=>j===i?[s[0],Math.max(now,s[0]+1000)]:s);put({...e,sessions:ss})}}}
+// o: {project,title} per una entry nuova, oppure {id} per riprendere una entry esistente
+async function startTimer(o,force){const sl=inSlot(Date.now()),target=o.id?docs[o.id]:{project:o.project,tags:[]};
+  if(!force&&sl&&target&&sph({e:target})==='lavoro'){modal(`<h2>Sei nella fascia “${esc(sl.s.name)}”</h2><p>Dalle ${esc(sl.s.from)} alle ${esc(sl.s.to)} questo tempo è tuo. Vuoi davvero avviare un lavoro adesso?</p><div class="row"><button type="button" class="ghost" data-a="close">No, lascio stare</button><button>Avvia comunque</button></div>`,()=>{startTimer(o,true).then(ok=>{if(ok&&o.go)location.hash='oggi'})});return false}
+  const now=Date.now();stopRunning(now);
+  if(o.id&&docs[o.id]){const e=docs[o.id];put({...e,sessions:[...(e.sessions||[]),[now,null]]})}
+  else{const id=newId(now);put({id,kind:'entry',at:now,sessions:[[now,null]],title:o.title||'',project:o.project||'',tags:[],note:''})}
+  day=dkey(now);return true}
 
 /* ---------- REPORT ---------- */
 function range(){const now=Date.now();
   if(rp.per==='week'){const a=addDays(monday(now),7*rp.off);return [a,addDays(a,7)]}
   if(rp.per==='month'){const d=new Date(now);const a=new Date(d.getFullYear(),d.getMonth()+rp.off,1).getTime();const b=new Date(d.getFullYear(),d.getMonth()+rp.off+1,1).getTime();return [a,b]}
   const a=rp.from?fromKey(rp.from):addDays(monday(now),-28),b=rp.to?addDays(fromKey(rp.to),1):addDays(monday(now),7);return [a,Math.max(b,a+864e5)]}
+const uniq=es=>{const m=new Map();es.forEach(x=>{if(!m.has(x.id))m.set(x.id,docs[x.id]?{...docs[x.id],start:docs[x.id].at,secs:0}:x);m.get(x.id).secs+=dur(x)});return [...m.values()]};
 function reportData(){const [a,b]=range();
-  const es=entries().filter(e=>e.start>=a&&e.start<b&&(!rp.proj||e.project===rp.proj)),ps=plans().filter(p=>{const t=fromKey(p.date);return t>=a&&t<b&&(!rp.proj||p.project===rp.proj)});
-  const by=new Map();const g=id=>{if(!by.has(id))by.set(id,{p:proj(id),a:0,pl:0,es:[]});return by.get(id)};
-  es.forEach(e=>{const r=g(e.project);r.a+=dur(e)/H;r.es.push(e)});ps.forEach(p=>{g(p.project).pl+=(+p.hours||0)});
+  const es=segs().filter(e=>e.start>=a&&e.start<b&&(!rp.proj||e.project===rp.proj)),ps=plans().filter(p=>{const t=fromKey(p.date);return t>=a&&t<b&&(!rp.proj||p.project===rp.proj)});
+  const ns=notes().filter(e=>!isClose(e)&&e.note&&e.start>=a&&e.start<b&&(!rp.proj||e.project===rp.proj));
+  const by=new Map();const g=id=>{if(!by.has(id))by.set(id,{p:proj(id),a:0,pl:0,es:[],ns:[]});return by.get(id)};
+  es.forEach(e=>{const r=g(e.project);r.a+=dur(e)/H;r.es.push(e)});ps.forEach(p=>{g(p.project).pl+=(+p.hours||0)});ns.forEach(e=>g(e.project).ns.push(e));
   const rows=[...by.values()].sort((x,y)=>y.a-x.a);const A=rows.reduce((s,r)=>s+r.a,0),P=rows.reduce((s,r)=>s+r.pl,0);
-  const th=new Map();es.forEach(e=>themesOf((e.title||'')+'\n'+(e.note||'')).forEach((l,k)=>th.set(k,{l,n:(th.get(k)?.n||0)+1})));
+  const th=new Map();ns.forEach(e=>thOf(e).forEach((l,k)=>th.set(k,{l,n:(th.get(k)?.n||0)+1})));
   const td=dkey(Date.now()),Pd=ps.filter(p=>p.date<=td).reduce((s,p)=>s+(+p.hours||0),0);
-  return {a,b,es,rows,A,P,th,Pd:b>Date.now()?Pd:P,cur:b>Date.now()&&a<=Date.now()}}
+  return {a,b,es,ns,rows,A,P,th,Pd:b>Date.now()?Pd:P,cur:b>Date.now()&&a<=Date.now()}}
 function vReport(){const d=reportData();
   const lbl=rp.per==='week'?'Settimana del '+fday(d.a,{day:'numeric',month:'long'}):rp.per==='month'?new Date(d.a).toLocaleDateString('it-IT',{month:'long',year:'numeric'}):fday(d.a,{day:'numeric',month:'short'})+' – '+fday(d.b-1,{day:'numeric',month:'short'});
   const dv=d.Pd?Math.round((d.A-d.Pd)/d.Pd*100):null;
-  const title=d.es.length?`${fdur(d.A*H)} su ${d.rows.length} ${d.rows.length===1?'lavoro':'lavori'}${dv===null?'':dv===0?', in linea con il pianificato':`, ${Math.abs(dv)}% ${dv>0?'sopra':'sotto'} il pianificato${d.cur?' a oggi':''}`}`:'Nessun tempo registrato nel periodo';
+  const nr=d.rows.filter(r=>r.a>0).length;
+  const title=d.es.length?`${fdur(d.A*H)} su ${nr} ${nr===1?'progetto':'progetti'}${dv===null?'':dv===0?', in linea con il pianificato':`, ${Math.abs(dv)}% ${dv>0?'sopra':'sotto'} il pianificato${d.cur?' a oggi':''}`}`:'Nessun tempo registrato nel periodo';
   const mx=Math.max(0.01,...d.rows.map(r=>Math.max(r.a,r.pl)));
   const nd=Math.round((d.b-d.a)/864e5),dh=[...Array(nd)].map((_,i)=>{const k=dkey(addDays(d.a,i));return d.es.filter(e=>dkey(e.start)===k).reduce((s,e)=>s+dur(e),0)/H}),dm=Math.max(0.01,...dh);
   return `<div class="row" style="margin-bottom:14px"><select id="rper" style="width:auto" aria-label="Periodo"><option value="week"${rp.per==='week'?' selected':''}>Settimana</option><option value="month"${rp.per==='month'?' selected':''}>Mese</option><option value="custom"${rp.per==='custom'?' selected':''}>Intervallo</option></select>
    ${rp.per==='custom'?`<input type="date" id="rfrom" value="${rp.from}" style="width:auto" aria-label="Dal"><input type="date" id="rto" value="${rp.to}" style="width:auto" aria-label="Al">`:`<button type="button" class="ghost" data-a="rprev" aria-label="Precedente">‹</button><span>${esc(lbl)}</span><button type="button" class="ghost" data-a="rnext" aria-label="Successivo">›</button>`}
-   <select id="rproj" style="width:auto" aria-label="Lavoro"><option value="">Tutti i lavori</option>${projects().map(p=>`<option value="${esc(p.id)}"${p.id===rp.proj?' selected':''}>${esc(p.name)}</option>`).join('')}</select></div>
+   <select id="rproj" style="width:auto" aria-label="Progetto"><option value="">Tutti i progetti</option>${projects().map(p=>`<option value="${esc(p.id)}"${p.id===rp.proj?' selected':''}>${esc(p.name)}</option>`).join('')}</select></div>
    <h1>${esc(title)}</h1>
-   <div class="kpis"><div class="kpi"><span class="small mute">Effettivo</span><b>${fdur(d.A*H)}</b></div><div class="kpi"><span class="small mute">Pianificato</span><b>${fdur(d.P*H)}</b></div><div class="kpi"><span class="small mute">Scarto</span><b>${d.A>=d.P?'+':'−'}${fdur(Math.abs(d.A-d.P)*H)}</b></div><div class="kpi"><span class="small mute">Appunti · temi</span><b>${d.es.filter(e=>e.note).length} · ${d.th.size}</b></div></div>
-   <h2>Ore per lavoro, pianificato contro effettivo</h2>
-   ${d.rows.map(r=>`<div class="prow">${pchip(r.p)}<div class="dual"><div class="bar"><i style="width:${r.a/mx*100}%;background:${esc(r.p.color)}"></i></div><div class="bar"><i class="p" style="width:${r.pl/mx*100}%"></i></div></div><div class="n">${fdur(r.a*H)} <span class="mute">/ ${fdur(r.pl*H)}</span></div></div>`).join('')||'<div class="empty">Niente da mostrare.</div>'}
+   <div class="kpis"><div class="kpi"><span class="small mute">Effettivo</span><b>${fdur(d.A*H)}</b></div><div class="kpi"><span class="small mute">Pianificato</span><b>${fdur(d.P*H)}</b></div><div class="kpi"><span class="small mute">Scarto</span><b>${d.A>=d.P?'+':'−'}${fdur(Math.abs(d.A-d.P)*H)}</b></div><div class="kpi"><span class="small mute">Appunti · temi</span><b>${d.ns.length} · ${d.th.size}</b></div></div>
+   <h2>Ore per progetto, pianificato contro effettivo</h2>
+   ${d.rows.filter(r=>r.a||r.pl).map(r=>`<div class="prow">${pchip(r.p)}<div class="dual"><div class="bar"><i style="width:${r.a/mx*100}%;background:${esc(r.p.color)}"></i></div><div class="bar"><i class="p" style="width:${r.pl/mx*100}%"></i></div></div><div class="n">${fdur(r.a*H)} <span class="mute">/ ${fdur(r.pl*H)}</span></div></div>`).join('')||'<div class="empty">Niente da mostrare.</div>'}
    <h2>Ore per giorno</h2><div class="days" aria-label="Ore per giorno">${dh.map((h,i)=>`<div class="${h?'':'z'}" style="height:${Math.max(1,h/dm*100)}%" title="${esc(fday(addDays(d.a,i)))}: ${fdur(h*H)}"></div>`).join('')}</div>
    <div class="row small mute" style="justify-content:space-between"><span>${esc(fday(d.a,{day:'numeric',month:'short'}))}</span><span>max ${fdur(dm*H)}</span><span>${esc(fday(d.b-1,{day:'numeric',month:'short'}))}</span></div>
    <h2>Sintesi degli appunti</h2>
    ${d.th.size?`<div style="margin-bottom:8px">${[...d.th].sort((a,b)=>b[1].n-a[1].n).map(([k,v])=>`<button type="button" class="tag" data-a="theme" data-k="${esc(k)}">${esc(v.l)} <span class="mute">&nbsp;${v.n}</span></button>`).join('')}</div>`:''}
-   ${d.rows.filter(r=>r.es.some(e=>e.note)).map(r=>`<h3 style="margin:22px 0 4px">${pchip(r.p)}</h3>${r.es.filter(e=>e.note).map(e=>`<div class="step"><div class="small"><b>${esc(fday(e.start))}</b> · ${fdur(dur(e))}</div><div><div style="font-weight:500">${esc(e.title||'Senza titolo')}</div><div class="note clip">${rnote(e.note)}</div></div></div>`).join('')}`).join('')||'<div class="empty">Nessun appunto nel periodo.</div>'}
+   ${d.rows.filter(r=>r.ns.length).map(r=>`<h3 style="margin:22px 0 4px">${pchip(r.p)}</h3>${r.ns.map(e=>`<div class="step"><div class="small"><b>${esc(fday(e.start))}</b>${(e.sessions||[]).length?' · '+fdur(edur(e)):''}</div><div><div style="font-weight:500;cursor:pointer" data-a="edit" data-id="${esc(e.id)}">${esc(e.title||'Senza titolo')}</div><div class="note clip">${rnote(e.note)}</div></div></div>`).join('')}`).join('')||'<div class="empty">Nessun appunto nel periodo.</div>'}
    <div class="row" style="margin-top:24px"><button type="button" data-a="cmd">Copia report (testo)</button><button type="button" class="ghost" data-a="ccsv">Copia ore (CSV)</button></div>`}
-function reportMd(){const d=reportData();let s=`# Report ${fday(d.a,{day:'numeric',month:'long',year:'numeric'})} – ${fday(d.b-1,{day:'numeric',month:'long',year:'numeric'})}\n\nEffettivo ${fdur(d.A*H)} · Pianificato ${fdur(d.P*H)}\n\n## Ore per lavoro\n`;
-  d.rows.forEach(r=>s+=`- ${r.p.name}: ${fdur(r.a*H)} (pianificato ${fdur(r.pl*H)})\n`);
+function reportMd(){const d=reportData();let s=`# Report ${fday(d.a,{day:'numeric',month:'long',year:'numeric'})} – ${fday(d.b-1,{day:'numeric',month:'long',year:'numeric'})}\n\nEffettivo ${fdur(d.A*H)} · Pianificato ${fdur(d.P*H)}${ctx!=='completo'?` · contesto: ${ctx}`:''}\n\n## Ore per progetto\n`;
+  d.rows.filter(r=>r.a||r.pl).forEach(r=>s+=`- ${r.p.name}: ${fdur(r.a*H)} (pianificato ${fdur(r.pl*H)})\n`);
   if(d.th.size)s+=`\n## Temi\n${[...d.th.values()].map(v=>`${v.l} (${v.n})`).join(', ')}\n`;
-  s+='\n## Appunti\n';d.rows.forEach(r=>{const n=r.es.filter(e=>e.note);if(!n.length)return;s+=`\n### ${r.p.name}\n`;n.forEach(e=>s+=`- ${fday(e.start)} — ${e.title||'Senza titolo'}: ${e.note.replace(/\s+/g,' ').trim()}\n`)});return s}
-function reportCsv(){const d=reportData();const c=v=>'"'+String(v).replace(/"/g,'""')+'"';return 'data;inizio;fine;lavoro;attivita;ore;appunti\n'+d.es.map(e=>[dkey(e.start),hm(e.start),e.end?hm(e.end):'',proj(e.project).name,e.title||'',(dur(e)/H).toFixed(2).replace('.',','),(e.note||'').replace(/\s+/g,' ')].map(c).join(';')).join('\n')}
+  s+='\n## Appunti\n';d.rows.forEach(r=>{if(!r.ns.length)return;s+=`\n### ${r.p.name}\n`;r.ns.forEach(e=>s+=`- ${fday(e.start)} — ${e.title||'Senza titolo'}: ${e.note.replace(/\s+/g,' ').trim()}\n`)});return s}
+function reportCsv(){const d=reportData();const c=v=>'"'+String(v).replace(/"/g,'""')+'"';return 'entry;data;inizio;fine;progetto;ambito;attivita;tag;ore;appunti\n'+d.es.map(e=>[e.id,dkey(e.start),hm(e.start),e.end?hm(e.end):'',proj(e.project).name,e.amb,e.title||'',(e.tags||[]).join(' '),(dur(e)/H).toFixed(2).replace('.',','),(e.note||'').replace(/\s+/g,' ')].map(c).join(';')).join('\n')}
 
-/* ---------- LAVORI ---------- */
-function vLavori(){const ps=projects(),tot=id=>entries().filter(e=>e.project===id).reduce((s,e)=>s+dur(e),0);
-  return `<h1>Lavori</h1><form class="row" data-f="padd" style="margin-bottom:18px"><input class="grow" name="n" placeholder="Nome del lavoro o cantiere" required aria-label="Nome"><input name="c" placeholder="Commessa" style="width:140px" aria-label="Commessa"><select name="s" aria-label="Sfera"><option value="lavoro">Lavoro</option><option value="personale">Personale</option></select><button>Aggiungi</button></form>
-  ${ps.map(p=>`<div class="entry" data-a="projedit" data-id="${esc(p.id)}" tabindex="0" style="grid-template-columns:minmax(0,1fr) auto"><div>${pchip(p)} <span class="small mute">· ${sphere(p.id)}</span> ${p.code?`<span class="small mute">· ${esc(p.code)}</span>`:''}${p.archived?' <span class="small mute">· archiviato</span>':''}</div><div class="d">${fdur(tot(p.id))}</div></div>`).join('')||'<div class="empty">Nessun lavoro. Aggiungine uno qui sopra.</div>'}
+/* ---------- PROGETTI, AMBITI, REGOLE, CONTESTI ---------- */
+function vLavori(){const ps=projects(),tot=id=>segs().filter(e=>e.project===id).reduce((s,e)=>s+dur(e),0),st=sett();
+  return `<h1>Progetti</h1><form class="row" data-f="padd" style="margin-bottom:18px"><input class="grow" name="n" placeholder="Nome del progetto o cantiere" required aria-label="Nome"><input name="c" placeholder="Commessa" style="width:140px" aria-label="Commessa"><input name="s" list="ambiti" placeholder="Ambito (lavoro)" style="width:180px" aria-label="Ambito"><button>Aggiungi</button></form>
+  <datalist id="ambiti">${knownAmbiti().map(a=>`<option value="${esc(a)}">`).join('')}</datalist>
+  ${ps.map(p=>`<div class="entry" data-a="projedit" data-id="${esc(p.id)}" tabindex="0" style="grid-template-columns:minmax(0,1fr) auto"><div>${pchip(p)} <span class="small mute">· ${esc(ambitoOf({project:p.id,tags:[]}))}</span> ${p.code?`<span class="small mute">· ${esc(p.code)}</span>`:''}${p.archived?' <span class="small mute">· archiviato</span>':''}</div><div class="d">${fdur(tot(p.id))}</div></div>`).join('')||'<div class="empty">Nessun progetto. Aggiungine uno qui sopra.</div>'}
+  <h2>Ambiti e regole</h2><p class="small mute" style="max-width:68ch;margin-top:-4px">Ogni entry ha un ambito (lavoro, privato, attivismo politico…). Se non lo scrivi nella entry lo decidono, in ordine, le regole qui sotto e poi l’ambito del progetto. Le regole valgono anche per le entry passate.</p>
+  ${(st.rules||[]).map((r,i)=>`<div class="entry" data-a="ruleedit" data-i="${i}" tabindex="0" style="grid-template-columns:minmax(0,1fr) auto"><div>Se ${r.project?`il progetto è <b>${esc(r.project)}</b>`:`ha il tag <b>#${esc(r.tag)}</b>`} → ambito <span class="amb">${esc(r.ambito)}</span></div><div class="d small mute">${i+1}</div></div>`).join('')||'<div class="empty">Nessuna regola.</div>'}
+  <div class="row" style="margin-top:10px"><button type="button" class="ghost" data-a="ruleadd">+ Regola</button></div>
+  <h2>Contesti di visualizzazione</h2><p class="small mute" style="max-width:68ch;margin-top:-4px">Un contesto nasconde alcuni ambiti da tutte le viste, report compresi: utile quando condividi lo schermo. Si cambia dal pulsante in alto. Nascondere non protegge i file: restano leggibili nel vault.</p>
+  ${Object.entries(ctxs()).map(([k,v])=>`<div class="entry" data-a="ctxedit" data-k="${esc(k)}" tabindex="0" style="grid-template-columns:minmax(0,1fr) auto"><div><b>${esc(k)}</b>${k===ctx?' <span class="amb">attivo</span>':''}<br><span class="small mute">${(v.hide||[]).length?'nasconde: '+v.hide.map(esc).join(', '):'mostra tutto'}</span></div><div class="d"></div></div>`).join('')}
+  <div class="row" style="margin-top:10px"><button type="button" class="ghost" data-a="ctxadd">+ Contesto</button></div>
   ${vault&&vault.conflicts.length?`<div class="echo" style="grid-template-columns:1fr"><div><b>${vault.conflicts.length} ${vault.conflicts.length===1?'copia':'copie'} in conflitto nel vault</b><p class="small" style="margin:4px 0">Il servizio di sincronizzazione ha trovato modifiche contemporanee da due dispositivi. Aika ignora queste copie: confrontale con l’originale (per esempio in Obsidian), tieni la versione giusta e cancella la copia.</p>${vault.conflicts.map(p=>`<div class="small mute" style="overflow-wrap:anywhere">${esc(p)}</div>`).join('')}</div></div>`:''}
-  <h2>Vault</h2><p class="small" style="max-width:68ch">${mode==='dropbox'?`Il vault è in <b>${DROPBOX_FOLDER}</b>; questo dispositivo ne tiene una copia per lavorare anche senza rete. ${dbxLine()}`:mode==='folder'?`I dati sono file di testo nella cartella <b>${esc(vault&&vault.root.name||'')}</b>: puoi aprirla anche con Obsidian o con qualsiasi editor.`:'I dati sono file di testo nell’archivio interno di questo browser. Per sincronizzarli tra dispositivi o aprirli con Obsidian, spostali in una cartella.'}</p>
+  <h2>Vault</h2><p class="small" style="max-width:68ch">${mode==='dropbox'?`Il vault è in <b>${DROPBOX_FOLDER}</b>; questo dispositivo ne tiene una copia per lavorare anche senza rete. ${dbxLine()}`:mode==='folder'?`I dati sono file di testo nella cartella <b>${esc(vault&&vault.root.name||'')}</b>: puoi aprirla anche con Obsidian o con qualsiasi editor.`:'I dati sono file di testo nell’archivio interno di questo browser. Per sincronizzarli tra dispositivi o aprirli con Obsidian, spostali in una cartella.'} Ogni entry è un file <code>AAMMGG-HHMMSS.md</code>; progetti, regole e contesti sono in <code>aika.md</code>.</p>
   <div class="row"><button type="button" class="ghost" data-a="zip">Esporta vault (.zip)</button><button type="button" class="ghost" data-a="imp">Importa vault</button><button type="button" class="ghost" data-a="restore">Importa dalla prima versione</button>
   ${'showDirectoryPicker' in window&&mode!=='dropbox'?`<button type="button" class="ghost" data-a="${mode==='folder'?'pick':'move'}">${mode==='folder'?'Cambia cartella':'Sposta in una cartella'}</button>`:''}${mode==='folder'?'<button type="button" class="ghost" data-a="rescan">Rileggi i file</button>':''}${mode==='dropbox'?'<button type="button" class="ghost" data-a="dbxSync">Sincronizza ora</button><button type="button" class="ghost" data-a="dbxOff">Scollega Dropbox</button>':`<button type="button" class="ghost" data-a="dbxConnect">Collega Dropbox</button>`}</div>`}
+function editRule(i){const st=sett(),r=i!=null?st.rules[i]:{project:'',tag:'',ambito:''};
+  modal(`<h2>${i!=null?'Regola':'Nuova regola'}</h2>
+   <div class="grid2"><label>Se il progetto è<select name="p"><option value="">—</option>${list('project').sort((a,b)=>a.name.localeCompare(b.name)).map(p=>`<option${low(p.name)===low(r.project)?' selected':''}>${esc(p.name)}</option>`).join('')}</select></label><label>oppure ha il tag<input name="t" value="${esc(r.tag)}" placeholder="es. ullarc"></label></div>
+   <label>allora l’ambito è<input name="a" list="ambiti2" value="${esc(r.ambito)}" required placeholder="es. attivismo politico"></label><datalist id="ambiti2">${knownAmbiti().map(a=>`<option value="${esc(a)}">`).join('')}</datalist>
+   <div class="row" style="justify-content:space-between"><div class="row"><button>Salva</button><button type="button" class="ghost" data-a="close">Annulla</button></div>${i!=null?`<button type="button" class="ghost" data-a="ruledel" data-i="${i}">Elimina</button>`:''}</div>`,
+  f=>{const p=f.p.trim(),t=f.t.trim().replace(/^#/,''),a=f.a.trim();if(!p&&!t)return 'Scegli un progetto o scrivi un tag';if(!a)return 'Scrivi l’ambito';
+    const rules=[...(st.rules||[])],nr={project:p,tag:p?'':t,ambito:a};if(i!=null)rules[i]=nr;else rules.push(nr);put({...st,rules})})}
+function editCtx(k){const st=sett(),c=k?ctxs()[k]:{hide:[]},am=knownAmbiti();
+  modal(`<h2>${k?'Contesto':'Nuovo contesto'}</h2><label>Nome<input name="n" value="${esc(k||'')}" required placeholder="es. lavoro, presentazione"></label>
+   <div class="small mute">Ambiti da nascondere</div><div class="row">${am.map((a,i)=>`<label style="display:flex;align-items:center;gap:6px;color:var(--ink)"><input type="checkbox" name="h${i}" value="${esc(a)}" ${(c.hide||[]).map(low).includes(low(a))?'checked':''} style="width:20px;min-height:20px">${esc(a)}</label>`).join('')}</div>
+   <label>Altri ambiti (separati da virgola)<input name="x" value=""></label>
+   <div class="row" style="justify-content:space-between"><div class="row"><button>Salva</button><button type="button" class="ghost" data-a="close">Annulla</button></div>${k&&k!=='completo'?`<button type="button" class="ghost" data-a="ctxdel" data-k="${esc(k)}">Elimina</button>`:''}</div>`,
+  f=>{const n=f.n.trim();if(!n)return 'Serve un nome';const hide=[...am.filter((a,i)=>f['h'+i]),...f.x.split(',').map(s=>s.trim()).filter(Boolean)];
+    const contexts={...ctxs()};if(k&&k!==n)delete contexts[k];contexts[n]={hide};if(k===ctx&&k!==n)setCtx(n);put({...st,contexts})})}
+function setCtx(k){ctx=k;try{localStorage.setItem('aika-contesto',k)}catch(e){}ctxBadge();render()}
+function ctxBadge(){const b=$('#ctx');if(!b)return;b.hidden=!ready;const on=ctx!=='completo'&&(ctxs()[ctx]?.hide||[]).length;b.textContent=on?'Vista: '+ctx:'Contesto';b.classList.toggle('on',!!on);document.body.classList.toggle('ctxon',!!on)}
+function chooseCtx(){modal(`<h2>Contesto di visualizzazione</h2><p class="small mute">Vale solo su questo dispositivo.</p><div style="display:grid;gap:8px">${Object.entries(ctxs()).map(([k,v])=>`<button type="button" class="${k===ctx?'':'ghost'}" data-a="ctxset" data-k="${esc(k)}" style="justify-content:flex-start;text-align:left">${esc(k)}<span class="small" style="margin-left:auto;opacity:.75">${(v.hide||[]).length?'nasconde '+v.hide.map(esc).join(', '):'tutto visibile'}</span></button>`).join('')}</div><div class="row"><button type="button" class="ghost" data-a="close">Chiudi</button></div>`,null)}
 
 /* ---------- finestre ---------- */
 let onSub=null;
-function modal(html,fn){$('#box').innerHTML=html;onSub=fn;$('#ov').classList.add('on');setTimeout(()=>{const f=$('#box').querySelector('[autofocus],input,textarea');f&&f.focus()},30)}
+function modal(html,fn){$('#box').innerHTML=html;onSub=fn;$('#ov').classList.add('on');setTimeout(()=>{const f=$('#box').querySelector('[autofocus],input:not([type=hidden]),textarea');f&&f.focus()},30)}
 function close(){$('#ov').classList.remove('on');onSub=null}
-function editEntry(e){const isNew=!e;e=e||{id:uid('e'),kind:'entry',project:'',title:'',start:Date.now()-H,end:Date.now(),note:''};
-  const ths=[...themeIndex().values()].sort((a,b)=>b.es.length-a.es.length).slice(0,24);
-  modal(`<h2>${isNew?'Nuova voce':e.end?'Voce':'Voce in corso'}</h2>
-   <label>Attività<input name="t" value="${esc(e.title)}" placeholder="Es. verifica esecutivi controsoffitti"></label>
-   <div class="grid2"><label>Lavoro<select name="p">${popts(e.project,1)}</select></label><label>Data<input type="date" name="d" value="${dkey(e.start)}" required></label>
-   <label>Inizio<input type="time" name="s" value="${hm(e.start)}" required></label><label>Fine<input type="time" name="f" value="${e.end?hm(e.end):''}" ${e.end?'required':'placeholder="in corso"'}></label></div>
-   <label>Appunti<textarea name="n" id="nt" placeholder="Annota decisioni, problemi, riferimenti. Usa [[tema]] o #tag per collegare questo appunto ad altri lavori.">${esc(e.note)}</textarea></label>
-   <div class="row"><button type="button" class="ghost" data-a="sk-new">✎ Schizzo a pennino</button><span class="small mute">Diventa un file SVG leggero collegato a questa voce.</span></div>
+const sesRow=(i,s,e)=>`<div class="row ses" data-i="${i}"><input type="date" name="sd${i}" value="${dkey(s)}" style="width:auto" aria-label="Data"><input type="time" name="ss${i}" value="${hm(s)}" style="width:auto" required aria-label="Inizio"><span>–</span><input type="time" name="se${i}" value="${e?hm(e):''}" style="width:auto" aria-label="Fine"${e?'':' placeholder="in corso"'}><button type="button" class="ghost" data-a="sesdel" aria-label="Togli sessione">×</button></div>`;
+// e: entry esistente, oppure null per una nuova (withTime: con una sessione già pronta)
+function editEntry(e,withTime){const isNew=!e,now=Date.now();
+  if(isNew){const t=day===dkey(now)?now:at(fromKey(day),'09:00');e={id:newId(t),kind:'entry',at:t,sessions:withTime?[[t-H,t]]:[],title:'',project:'',tags:[],note:''}}
+  const ths=[...themeIndex().values()].sort((a,b)=>b.es.length-a.es.length).slice(0,24),ai=ambitoInfo(e),run=(e.sessions||[]).some(s=>!s[1]);
+  modal(`<h2>${isNew?(withTime?'Tempo a posteriori':'Nuovo appunto'):run?'Entry in corso':'Entry'} <span class="small mute" style="font-weight:400">${esc(e.id)}</span></h2>
+   <label>Titolo<input name="t" value="${esc(e.title)}" placeholder="Es. verifica esecutivi controsoffitti"></label>
+   <div class="grid2"><label>Progetto<select name="p">${popts(e.project,1)}</select></label><label>Data<input type="date" name="d" value="${dkey(e.at)}" required></label><label>Ora<input type="time" name="h" value="${hm(e.at)}" required></label>
+   <label>Tag<input name="g" value="${esc((e.tags||[]).join(', '))}" placeholder="controsoffitto, VMC"></label>
+   <label>Ambito<input name="a" list="ambiti3" value="${esc(e.ambito||'')}" placeholder="automatico: ${esc(ai.a)}"></label><datalist id="ambiti3">${knownAmbiti().map(a=>`<option value="${esc(a)}">`).join('')}</datalist>
+   <label>Ore previste<input name="pl" inputmode="decimal" value="${e.planned?esc(String(e.planned).replace('.',',')):''}" placeholder="es. 3 o 2,5"></label></div>
+   ${!e.ambito?`<p class="small mute" style="margin:-4px 0 0">Ambito automatico: <b>${esc(ai.a)}</b> (${esc(ai.why)}).</p>`:''}
+   <div><div class="small mute">Tempo (sessioni)</div><div id="seslist">${(e.sessions||[]).map((s,i)=>sesRow(i,s[0],s[1])).join('')}</div>
+   <div class="row" style="margin-top:6px"><button type="button" class="ghost" data-a="sesadd">+ Sessione</button>${!isNew&&!run?`<button type="button" class="ghost" data-a="resume" data-id="${esc(e.id)}">▶ Riprendi ora</button>`:''}</div></div>
+   <label>Appunti<textarea name="n" id="nt" placeholder="Annota decisioni, problemi, riferimenti. Usa [[tema]] o #tag per collegare questo appunto ad altri progetti.">${esc(e.note)}</textarea></label>
+   <div class="row"><button type="button" class="ghost" data-a="sk-new" data-id="${esc(e.id)}">✎ Schizzo a pennino</button><span class="small mute">Diventa un file SVG leggero accanto alla entry.</span></div>
    <div id="sklist" class="sklist">${skThumbs(e.note)}</div>
    ${ths.length?`<div class="small mute">Inserisci un tema esistente</div><div>${ths.map(t=>`<button type="button" class="tag" data-a="ins" data-l="${esc(t.l)}">${esc(t.l)}</button>`).join('')}</div>`:''}
-   <div class="row" style="justify-content:space-between"><div class="row"><button>Salva</button><button type="button" class="ghost" data-a="close">Annulla</button></div>${isNew?'':`<button type="button" class="ghost" data-a="edel" data-id="${esc(e.id)}">Elimina</button>`}</div>${isNew?'':ctxHtml(dkey(e.start),e)}`,
-  f=>{const st=new Date(f.d+'T'+f.s).getTime();let en=f.f?new Date(f.d+'T'+f.f).getTime():null;
-    if(isNaN(st))return 'Data o ora non valida';if(en!==null&&en<=st)en=addDays(en,1);
-    if(isNew&&en===null&&running())return 'C’è già un tempo in corso: indica l’ora di fine.';
-    put({...e,title:f.t.trim(),project:f.p,start:st,end:en,note:f.n})})}
-function editPlan(p,date){const isNew=!p;p=p||{id:uid('pl'),kind:'plan',date,project:'',title:'',hours:2};
-  modal(`<h2>${isNew?'Pianifica':'Modifica pianificazione'}</h2><div class="grid2"><label>Lavoro<select name="p">${popts(p.project)}</select></label><label>Data<input type="date" name="d" value="${esc(p.date)}" required></label><label>Ore<input type="number" name="h" min="0.25" max="24" step="0.25" value="${esc(p.hours)}" required></label></div>
-   <label>Cosa<input name="t" value="${esc(p.title)}" placeholder="Es. revisione computo"></label>
-   <div class="row" style="justify-content:space-between"><div class="row"><button>Salva</button><button type="button" class="ghost" data-a="close">Annulla</button></div>${isNew?'':`<button type="button" class="ghost" data-a="pdel" data-id="${esc(p.id)}">Elimina</button>`}</div>`,
-  f=>{put({...p,project:f.p,date:f.d,hours:Math.max(0,+f.h||0),title:f.t.trim()})})}
-function editProj(p){modal(`<h2>Lavoro</h2><label>Nome<input name="n" value="${esc(p.name)}" required></label><label>Commessa<input name="c" value="${esc(p.code||'')}"></label>
-   <div class="small mute">Sfera</div><div class="row">${['lavoro','personale'].map(v=>`<label style="display:flex;align-items:center;gap:6px;color:var(--ink)"><input type="radio" name="s" value="${v}" ${(p.sphere||'lavoro')===v?'checked':''} style="width:20px;min-height:20px">${v==='lavoro'?'Lavoro':'Personale'}</label>`).join('')}</div>
+   <div class="row" style="justify-content:space-between"><div class="row"><button>Salva</button><button type="button" class="ghost" data-a="close">Annulla</button></div>${isNew?'':`<button type="button" class="ghost" data-a="edel" data-id="${esc(e.id)}">Elimina</button>`}</div>${isNew?'':ctxHtml(dkey(e.at),{...e,start:e.at})}`,
+  f=>{const t0=f.d===dkey(e.at)&&f.h===hm(e.at)?e.at:new Date(f.d+'T'+f.h).getTime();if(isNaN(t0))return 'Data o ora non valida';
+    const rows=[...document.querySelectorAll('#seslist .ses')].map(r=>r.dataset.i),ss=[];
+    for(const i of rows){const d=f['sd'+i],a=new Date(d+'T'+f['ss'+i]).getTime();if(isNaN(a))return 'Sessione non valida';let b=f['se'+i]?new Date(d+'T'+f['se'+i]).getTime():null;if(b!==null&&b<=a)b=addDays(b,1);ss.push([a,b])}
+    ss.sort((x,y)=>x[0]-y[0]);
+    if(ss.slice(0,-1).some(s=>!s[1]))return 'Solo l’ultima sessione può essere ancora in corso';
+    const open=ss.length&&!ss[ss.length-1][1];const r=running();
+    if(open&&r&&r.id!==e.id)return 'C’è già un tempo in corso su un’altra entry: indica l’ora di fine.';
+    const ph=parseFloat(String(f.pl||'').replace(',','.'));
+    const tags=f.g.split(/[,\n]/).map(s=>s.trim().replace(/^#/,'')).filter(Boolean);
+    const cur=docs[e.id]||e;
+    const ne={...cur,at:t0,title:f.t.trim(),project:f.p,tags,note:f.n,sessions:ss};
+    if(f.a.trim())ne.ambito=f.a.trim();else delete ne.ambito;
+    if(ph>0)ne.planned=ph;else delete ne.planned;
+    put(ne)})}
+function editPlan(date){const t=at(fromKey(date),'09:00');
+  modal(`<h2>Pianifica</h2><div class="grid2"><label>Progetto<select name="p">${popts('')}</select></label><label>Data<input type="date" name="d" value="${esc(date)}" required></label><label>Ore previste<input name="h" inputmode="decimal" value="2" required></label></div>
+   <label>Cosa<input name="t" placeholder="Es. revisione computo"></label>
+   <p class="small mute" style="margin:0">Diventa una entry come le altre: quando la avvii dal planner, il tempo reale si registra nella stessa entry.</p>
+   <div class="row"><button>Salva</button><button type="button" class="ghost" data-a="close">Annulla</button></div>`,
+  f=>{const h=parseFloat(String(f.h).replace(',','.'));if(!(h>0))return 'Indica le ore previste';const a=at(fromKey(f.d),'09:00');
+    put({id:newId(Date.now()),kind:'entry',at:a,sessions:[],title:f.t.trim(),project:f.p,tags:[],note:'',planned:h})})}
+function editProj(p){modal(`<h2>Progetto</h2><label>Nome<input name="n" value="${esc(p.name)}" required></label><label>Commessa<input name="c" value="${esc(p.code||'')}"></label>
+   <label>Ambito<input name="s" list="ambiti4" value="${esc(p.ambito||'lavoro')}"></label><datalist id="ambiti4">${knownAmbiti().map(a=>`<option value="${esc(a)}">`).join('')}</datalist>
    <div class="small mute">Colore</div><div class="row">${PAL.map(c=>`<label style="display:flex;align-items:center;gap:6px"><input type="radio" name="k" value="${c}" ${c===p.color?'checked':''} style="width:20px;min-height:20px"><span class="sw" style="background:${c};width:22px;height:22px"></span></label>`).join('')}</div>
-   <label style="display:flex;align-items:center;gap:8px;color:var(--ink)"><input type="checkbox" name="a" ${p.archived?'checked':''} style="width:20px;min-height:20px"> Archiviato (non compare nelle nuove voci)</label>
+   <label style="display:flex;align-items:center;gap:8px;color:var(--ink)"><input type="checkbox" name="a" ${p.archived?'checked':''} style="width:20px;min-height:20px"> Archiviato (non compare nelle nuove entry)</label>
    <div class="row" style="justify-content:space-between"><div class="row"><button>Salva</button><button type="button" class="ghost" data-a="close">Annulla</button></div><button type="button" class="ghost" data-a="projdel" data-id="${esc(p.id)}">Elimina</button></div>`,
-  f=>{if(!f.n.trim())return 'Serve un nome';put({...p,name:f.n.trim(),code:f.c.trim(),color:f.k||p.color,archived:!!f.a,sphere:f.s==='personale'?'personale':'lavoro'})})}
+  f=>{if(!f.n.trim())return 'Serve un nome';const clash=list('project').find(o=>o.id!==p.id&&low(o.name)===low(f.n));if(clash)return 'Esiste già un progetto con questo nome';put({...p,name:f.n.trim(),code:f.c.trim(),color:f.k||p.color,archived:!!f.a,ambito:f.s.trim()||'lavoro'})})}
 function copyText(t,label){const ok=()=>status(label+' copiato negli appunti.');
   const fb=()=>modal(`<h2>${esc(label)}</h2><p class="small mute">Seleziona e copia il testo.</p><pre class="copy">${esc(t)}</pre><div class="row"><button type="button" data-a="close">Chiudi</button></div>`,null);
   try{navigator.clipboard.writeText(t).then(ok,fb)}catch(e){fb()}}
 
 /* ---------- render ---------- */
 const V={oggi:vOggi,planner:vPlanner,memoria:vMemoria,equilibrio:vEquilibrio,percorsi:vPercorsi,report:vReport,lavori:vLavori};
-function render(){if(!ready){$('#view').innerHTML=vWelcome();return}document.querySelectorAll('.tabs a').forEach(a=>a.classList.toggle('on',a.dataset.v===view));
+function render(){if(!ready){$('#view').innerHTML=vWelcome();return}ctxBadge();document.querySelectorAll('.tabs a').forEach(a=>a.classList.toggle('on',a.dataset.v===view));
   if(view==='percorsi'&&$('#pbody')&&document.activeElement&&document.activeElement.id==='q'){pathsFill();return}
   const ae=document.activeElement;if(ae&&$('#view').contains(ae)&&ae.matches('textarea,input:not([type=date]):not([type=search]):not([type=checkbox]):not([type=radio])')&&ae.value){pend=true;return}
   $('#view').innerHTML=V[view]();if(view==='percorsi')pathsFill();tick();hydrate()}
@@ -321,27 +417,33 @@ window.addEventListener('hashchange',route);
 document.addEventListener('click',ev=>{const b=ev.target.closest('[data-a]');if(!b)return;const a=b.dataset.a,id=b.dataset.id;
   if(b.tagName==='A'||b.tagName==='BUTTON')ev.preventDefault();
   const act={
-   stop:()=>{const r=running();r&&put({...r,end:Date.now()})},
-   edit:()=>{close();editEntry(docs[id])},new:()=>{editEntry(null);const f=$('#box');f.d.value=day;f.s.value='09:00';f.f.value='10:00'},
+   stop:()=>stopRunning(),
+   edit:()=>{close();if(docs[id])editEntry(docs[id])},new:()=>editEntry(null,true),newnote:()=>editEntry(null,false),
+   resume:()=>{close();startTimer({id,go:view!=='oggi'}).then(ok=>{if(ok&&view!=='oggi')location.hash='oggi'})},
+   sesadd:()=>{const l=$('#seslist'),i=Math.max(-1,...[...l.querySelectorAll('.ses')].map(x=>+x.dataset.i))+1,f=$('#box'),d=f.querySelector('[name=d]').value||day,n=Date.now(),s=d===dkey(n)?n-H:at(fromKey(d),'09:00');l.insertAdjacentHTML('beforeend',sesRow(i,s,s+H))},
+   sesdel:()=>{b.closest('.ses').remove()},
+   ctx:chooseCtx,ctxset:()=>{close();setCtx(b.dataset.k)},ctxadd:()=>editCtx(null),ctxedit:()=>editCtx(b.dataset.k),
+   ctxdel:()=>{const st=sett(),c={...ctxs()};delete c[b.dataset.k];if(ctx===b.dataset.k)setCtx('completo');put({...st,contexts:c});close()},
+   ruleadd:()=>editRule(null),ruleedit:()=>editRule(+b.dataset.i),ruledel:()=>{const st=sett(),rules=[...(st.rules||[])];rules.splice(+b.dataset.i,1);put({...st,rules});close()},
    edel:()=>{del(id);close()},close,
    ins:()=>{const t=$('#nt'),s='[['+b.dataset.l+']] ',p=t.selectionStart??t.value.length;t.value=t.value.slice(0,p)+s+t.value.slice(p);t.focus();t.selectionStart=t.selectionEnd=p+s.length},
    dprev:()=>{day=dkey(addDays(fromKey(day),-1));render()},dnext:()=>{day=dkey(addDays(fromKey(day),1));render()},dtoday:()=>{day=dkey(Date.now());render()},
    wprev:()=>{wk=addDays(wk,-7);render()},wnext:()=>{wk=addDays(wk,7);render()},wnow:()=>{wk=monday(Date.now());render()},
-   padd:()=>editPlan(null,b.dataset.d),pedit:()=>editPlan(docs[id]),pdel:()=>{del(id);close()},
-   pstart:async()=>{const p=docs[id];if(await startTimer({project:p.project,title:p.title||'',plan:p.id,go:1}))location.hash='oggi'},
+   padd:()=>editPlan(b.dataset.d),
+   pstart:async()=>{if(await startTimer({id,go:1}))location.hash='oggi'},
    eqprev:()=>{eqwk=addDays(eqwk,-7);render()},eqnext:()=>{eqwk=addDays(eqwk,7);render()},eqnow:()=>{eqwk=monday(Date.now());render()},
    slotadd:()=>editSlot(null),slotedit:()=>editSlot(docs[id]),slotdel:()=>{del(id);close()},budget:editBudget,preset,
    wcopy:async()=>{const prev=plans().filter(p=>{const t=fromKey(p.date);return t>=addDays(wk,-7)&&t<wk});if(!prev.length){status('Nessuna pianificazione nella settimana precedente.');return}
-     for(const p of prev)await put({...p,id:uid('pl'),date:dkey(addDays(fromKey(p.date),7)),sample:false});status(prev.length+' pianificazioni copiate.')},
+     for(const p of prev){const e=p.e;put({id:newId(Date.now()),kind:'entry',at:addDays(e.at,7),sessions:[],title:e.title,project:e.project,tags:[...(e.tags||[])],note:'',planned:e.planned,...(e.ambito?{ambito:e.ambito}:{})})}status(prev.length+' pianificazioni copiate.')},
    theme:()=>{close();theme=b.dataset.k;q='';if(view!=='percorsi')location.hash='percorsi';else{const i=$('#q');if(i)i.value='';pathsFill();window.scrollTo(0,0)}},
    tday:()=>{close();sel=b.dataset.d;const t=new Date(fromKey(sel));mon=new Date(t.getFullYear(),t.getMonth(),1).getTime();if(view!=='memoria')location.hash='memoria';else render()},
    gday:()=>{day=b.dataset.d;location.hash='oggi'},
    mprev:()=>{mon=shift(mon,0,-1);render()},mnext:()=>{mon=shift(mon,0,1);render()},myprev:()=>{mon=shift(mon,-1,0);render()},mynext:()=>{mon=shift(mon,1,0);render()},
    rprev:()=>{rp.off--;render()},rnext:()=>{rp.off++;render()},
    cmd:()=>copyText(reportMd(),'Report'),ccsv:()=>copyText(reportCsv(),'CSV'),
-   projedit:()=>editProj(docs[id]),projdel:()=>{const n=entries().filter(e=>e.project===id).length;if(n&&b.dataset.sure!=='1'){b.dataset.sure='1';b.textContent='Ha '+n+' voci: conferma';return}del(id);close()},
+   projedit:()=>editProj(docs[id]),projdel:()=>{const n=list('entry').filter(e=>e.project===id).length;if(n&&b.dataset.sure!=='1'){b.dataset.sure='1';b.textContent=n+' entry restano senza progetto: conferma';return}del(id);close()},
    zip:exportZip,imp:importDialog,pick:()=>pickFolder(false),move:()=>pickFolder(true),rescan:async()=>{await vault.rescan();render();status('File riletti.')},
-   'sk-new':()=>{const f=$('#box'),d=f.querySelector('[name=d]').value,t=(f.querySelector('[name=s]').value||'0000').replace(':','');openSketch({vault,baseName:`Schizzo ${d} ${t} ${Math.random().toString(36).slice(2,5)}`,onSaved:name=>insertEmbed(name)})},
+   'sk-new':()=>{let n=1;while(vault.assetPath(`${id} schizzo ${n}.svg`))n++;openSketch({vault,baseName:`${id} schizzo ${n}`,onSaved:name=>insertEmbed(name)})},
    'sk-edit':()=>{const name=b.dataset.file;if(!vault||!vault.assetPath(name)){status('File non trovato nel vault: '+name);return}openSketch({vault,file:name,onSaved:n=>{forgetAsset(n);document.querySelectorAll('img.sk').forEach(i=>{if(i.dataset.file===n){i.removeAttribute('src');delete i.dataset.l}});hydrate()}})},
    dbxConnect:connectDropbox,dbxSync:()=>runSync(true),dbxOff:disconnectDropbox,
    welcomePick:()=>pickFolder(false),welcomeReopen:reopenFolder,welcomeBrowser:openBrowserStore,
@@ -354,8 +456,9 @@ $('#ov').addEventListener('click',ev=>{if(ev.target.id==='ov')close()});
 document.addEventListener('submit',async ev=>{ev.preventDefault();const f=ev.target,o=Object.fromEntries(new FormData(f));
   if(f.id==='box'){if(!onSub){close();return}const err=await onSub(o);if(typeof err==='string'&&err!=='keep'){status(err);let m=f.querySelector('.err');if(!m){m=document.createElement('p');m.className='err small';f.prepend(m)}m.textContent=err;return}if(err!=='keep')close();return}
   if(f.dataset.f==='start')startTimer({project:o.p,title:(o.t||'').trim()});
-  if(f.dataset.f==='close'){const k=day,c=docs['c_'+k];if((o.c||'').trim()||c)put({id:'c_'+k,kind:'close',date:k,text:o.c||'',at:Date.now()})}
-  if(f.dataset.f==='padd'){put({id:uid('p'),kind:'project',name:o.n.trim(),code:(o.c||'').trim(),sphere:o.s==='personale'?'personale':'lavoro',color:PAL[projects().length%PAL.length]})}});
+  if(f.dataset.f==='close'){const k=day,c=closeOf(k),txt=(o.c||'').trim(),now=Date.now();
+    if(c)put({...c,note:txt});else if(txt){const t=k===dkey(now)?now:at(fromKey(k),'20:00');put({id:newId(t),kind:'entry',at:t,sessions:[],title:'Chiusura della giornata',project:'',tags:[],note:txt,tipo:'chiusura'})}}
+  if(f.dataset.f==='padd'){const n=o.n.trim();if(list('project').some(p=>low(p.name)===low(n))){status('Esiste già un progetto con questo nome.');return}put({id:uid('p'),kind:'project',name:n,code:(o.c||'').trim(),ambito:(o.s||'').trim()||'lavoro',color:PAL[list('project').length%PAL.length]})}});
 document.addEventListener('input',ev=>{if(ev.target.id==='q'){q=ev.target.value;pathsFill()}});
 document.addEventListener('change',ev=>{const t=ev.target;
   if(t.id==='dpick'&&t.value){day=t.value;render()}
@@ -378,7 +481,7 @@ function vWelcome(){const fsa='showDirectoryPicker' in window;
    ${fsa?`<button type="button" class="ghost" data-a="welcomePick">Scegli una cartella</button>`:''}
    <button type="button" class="ghost" data-a="welcomeBrowser">Usa l’archivio del browser</button></div>
   <p class="small" style="max-width:62ch"><b>Collega Dropbox</b>: il vault sta in ${DROPBOX_FOLDER} e Aika ne tiene una copia in questo dispositivo, così funziona anche senza rete e si sincronizza appena torna la connessione. Funziona in qualsiasi browser, anche su Android.</p>
-  <p class="small mute" style="max-width:62ch">${fsa?'In alternativa, su computer: una cartella qualsiasi del disco, per esempio quella di Dropbox ('+DROPBOX_FOLDER+') o di OneDrive. Aika ci scrive voci, lavori, diario, planner e impostazioni come file .md.':'Questo browser non permette di scegliere una cartella: i file restano nell’archivio interno, da cui puoi esportarli in .zip quando vuoi.'}</p></section>`}
+  <p class="small mute" style="max-width:62ch">${fsa?'In alternativa, su computer: una cartella qualsiasi del disco, per esempio quella di Dropbox ('+DROPBOX_FOLDER+') o di OneDrive. Aika ci scrive un file .md per ogni entry, più aika.md con progetti e regole.':'Questo browser non permette di scegliere una cartella: i file restano nell’archivio interno, da cui puoi esportarli in .zip quando vuoi.'}</p></section>`}
 async function openRoot(root,m){
   if(vault)await vault.flush();
   vault=new Vault(root,docs);
@@ -388,7 +491,7 @@ async function openRoot(root,m){
   status('Leggo i file…');
   try{await vault.load()}catch(e){status('Non riesco a leggere la cartella: '+e.message);ready=false;render();return}
   mode=m;try{localStorage.setItem('aika-mode',m)}catch(e){}
-  ready=true;document.body.classList.add('ready');status(vault.conflicts.length?`Ci sono ${vault.conflicts.length} copie in conflitto nel vault: vedi Lavori → Vault.`:'');route();
+  ready=true;document.body.classList.add('ready');ctxBadge();if(vault.converted)status(`Ho convertito ${vault.converted} file del formato precedente in entry; gli originali sono nella cartella “Archivio formato precedente”.`);else status(vault.conflicts.length?`Ci sono ${vault.conflicts.length} copie in conflitto nel vault: vedi Lavori → Vault.`:'');route();
 }
 async function pickFolder(move){
   let h;try{h=await window.showDirectoryPicker({id:'aika-vault',mode:'readwrite'})}catch(e){return}

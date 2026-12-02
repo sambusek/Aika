@@ -1,106 +1,176 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Vault } from '../src/vault.js';
+import { parseHours, fhours } from '../src/format.js';
 import { FakeDir, put, get, tree } from './fakefs.js';
 
-const t0 = new Date(2026, 10, 24, 9, 0, 0).getTime();
+const T = (d, h, m, s = 0) => new Date(2026, 11, d, h, m, s).getTime();
 
-test('scrive voci, lavori, planner, impostazioni e diario come file leggibili', async () => {
-  const root = new FakeDir(), docs = {};
-  const v = new Vault(root, docs); await v.load();
-  docs.p1 = { id: 'p1', kind: 'project', name: 'Uffici Corso Venezia', code: '24-118', color: '#2f6fde', sphere: 'lavoro' }; v.save(docs.p1);
-  docs.e1 = { id: 'e1', kind: 'entry', project: 'p1', title: 'Verifica esecutivi', start: t0, end: t0 + 2.5 * 36e5, note: 'Nodo [[controsoffitto]] e [[VMC]]. #sopralluogo\n\n![[Schizzo 1.svg]]' }; v.save(docs.e1);
-  docs.pl1 = { id: 'pl1', kind: 'plan', date: '2026-11-25', project: 'p1', hours: 3, title: 'Computo' }; v.save(docs.pl1);
-  docs.sl1 = { id: 'sl1', kind: 'slot', name: 'Sera', days: [0, 1, 2, 3, 4], from: '19:30', to: '06:00' }; v.save(docs.sl1);
-  docs.sl2 = { id: 'sl2', kind: 'slot', name: 'Weekend', days: [5, 6], from: '00:00', to: '00:00' }; v.save(docs.sl2);
-  docs.settings = { id: 'settings', kind: 'settings', cap: 35, awake: 17, goals: { p1: { h: 30, t: 'max' } } }; v.save(docs.settings);
-  docs['c_2026-11-24'] = { id: 'c_2026-11-24', kind: 'close', date: '2026-11-24', text: 'Domani riprendo [[VMC]]', at: t0 + 10 * 36e5 }; v.save(docs['c_2026-11-24']);
+test('una entry per file, nome = data e ora di creazione, vault piatto', async () => {
+  const root = new FakeDir(), docs = {}, v = new Vault(root, docs); await v.load();
+  docs.p1 = { id: 'p1', kind: 'project', name: 'Uffici Corso Venezia', code: '24-118', color: '#2f6fde', ambito: 'lavoro' }; v.save(docs.p1);
+  const id = v.newEntryId(T(2, 8, 35, 41));
+  assert.equal(id, '261202-083541');
+  docs[id] = { id, kind: 'entry', at: T(2, 8, 35, 41), sessions: [[T(2, 8, 35, 41), T(2, 10, 10, 3)], [T(2, 14, 0), T(2, 15, 0)]], title: 'Verifica esecutivi', project: 'p1', tags: ['controsoffitto', 'VMC'], note: 'Interferenza con i canali.', planned: 3 };
+  v.save(docs[id]);
   await v.flush();
-  const files = tree(root);
-  assert.deepEqual(files, ['Diario/2026-11-24.md', 'Impostazioni.md', 'Lavori/Uffici Corso Venezia.md', 'Planner/Settimana 2026-11-23.md', 'Voci/2026/11/2026-11-24 0900 Verifica esecutivi.md']);
-  const voce = await get(root, 'Voci/2026/11/2026-11-24 0900 Verifica esecutivi.md');
-  assert.match(voce, /lavoro: "\[\[Uffici Corso Venezia\]\]"/);
-  assert.match(voce, /inizio: 2026-11-24T09:00:00/);
-  assert.match(voce, /durata: 2h30/);
-  assert.match(voce, /# Verifica esecutivi\n\nNodo \[\[controsoffitto\]\]/);
-  const imp = await get(root, 'Impostazioni.md');
-  assert.match(imp, /tutto_il_giorno: true/);
-  assert.match(imp, /tipo: tetto/);
-  console.log('\n' + voce + '\n' + imp);
-
-  // rilettura da zero: stessi dati
-  const docs2 = {}, v2 = new Vault(root, docs2); await v2.load();
-  assert.equal(docs2.e1.title, 'Verifica esecutivi');
-  assert.equal(docs2.e1.project, 'p1');
-  assert.equal(docs2.e1.end - docs2.e1.start, 2.5 * 36e5);
-  assert.equal(docs2.e1.note, docs.e1.note);
-  assert.equal(docs2.pl1.hours, 3);
-  assert.equal(Object.values(docs2).filter(o => o.kind === 'slot').length, 2);
-  assert.deepEqual(docs2.settings.goals, { p1: { h: 30, t: 'max' } });
-  assert.equal(docs2['c_2026-11-24'].text, 'Domani riprendo [[VMC]]');
+  assert.deepEqual(tree(root), ['261202-083541.md', 'aika.md']);
+  const txt = await get(root, '261202-083541.md');
+  console.log('\n' + txt);
+  assert.match(txt, /inizio: 2026-12-02T08:35:41/);
+  assert.match(txt, /- \[2026-12-02T08:35:41, 2026-12-02T10:10:03\]/);
+  assert.match(txt, /durata: 2h34/);
+  assert.match(txt, /progetto: Uffici Corso Venezia/);
+  assert.match(txt, /tag: \[controsoffitto, VMC\]/);
+  assert.match(txt, /pianificata: 3h/);
+  assert.match(txt, /---\nInterferenza con i canali\.\n$/);
+  // rilettura identica
+  const d2 = {}, v2 = new Vault(root, d2); await v2.load();
+  const e = d2[id];
+  assert.equal(e.title, 'Verifica esecutivi');
+  assert.equal(d2[e.project].name, 'Uffici Corso Venezia');
+  assert.equal(e.sessions.length, 2);
+  assert.equal(e.sessions[1][1] - e.sessions[1][0], 36e5);
+  assert.deepEqual(e.tags, ['controsoffitto', 'VMC']);
+  assert.equal(e.planned, 3);
+  assert.equal(e.note, 'Interferenza con i canali.');
+  // due entry nello stesso secondo
+  docs[id] = e; assert.equal(v.newEntryId(T(2, 8, 35, 41)), '261202-083541-2');
 });
 
-test('rinominare un lavoro rinomina il file e aggiorna i link nelle voci', async () => {
+test('sessione in corso, appunto senza tempo, pianificata futura', async () => {
   const root = new FakeDir(), docs = {}, v = new Vault(root, docs); await v.load();
-  docs.p1 = { id: 'p1', kind: 'project', name: 'Bergognone', code: '', color: '#111111', sphere: 'lavoro' }; v.save(docs.p1);
-  docs.e1 = { id: 'e1', kind: 'entry', project: 'p1', title: 'Consuntivo', start: t0, end: t0 + 36e5, note: '' }; v.save(docs.e1);
+  const A = '261202-090000', B = '261202-110000', C = '261202-120000';
+  docs[A] = { id: A, kind: 'entry', at: T(2, 9, 0), sessions: [[T(2, 9, 0), null]], title: 'In corso', project: '', tags: [], note: '' };
+  docs[B] = { id: B, kind: 'entry', at: T(2, 11, 0), sessions: [], title: 'Solo appunto', project: '', tags: [], note: 'idea' };
+  docs[C] = { id: C, kind: 'entry', at: T(4, 9, 0), sessions: [], title: 'Computo', project: '', tags: [], note: '', planned: 2.5 };
+  [A, B, C].forEach(k => v.save(docs[k])); await v.flush();
+  assert.match(await get(root, A + '.md'), /- \[2026-12-02T09:00:00\]/);
+  assert.doesNotMatch(await get(root, A + '.md'), /durata/);
+  assert.doesNotMatch(await get(root, B + '.md'), /sessioni/);
+  assert.match(await get(root, C + '.md'), /pianificata: 2h30/);
+  const d2 = {}; await new Vault(root, d2).load();
+  assert.deepEqual(d2[A].sessions, [[T(2, 9, 0), null]]);
+  assert.equal(d2[C].planned, 2.5);
+});
+
+test('configurazione: progetti, regole, contesti, fasce, budget', async () => {
+  const root = new FakeDir(), docs = {}, v = new Vault(root, docs); await v.load();
+  docs.p1 = { id: 'p1', kind: 'project', name: 'Ullarc', code: '', color: '#ae3ec9', ambito: 'lavoro' };
+  docs.p2 = { id: 'p2', kind: 'project', name: 'Casa nuova', code: '', color: '#0c8599', ambito: 'privato' };
+  docs.s1 = { id: 's1', kind: 'slot', name: 'Weekend', days: [5, 6], from: '00:00', to: '00:00' };
+  docs.settings = { id: 'settings', kind: 'settings', cap: 35, awake: 17, goals: { p2: { h: 10, t: 'min' } }, rules: [{ project: 'Ullarc', tag: '', ambito: 'attivismo politico' }], contexts: { completo: { hide: [] }, lavoro: { hide: ['privato', 'attivismo politico'] } } };
+  v.save(docs.settings); await v.flush();
+  const cfg = await get(root, 'aika.md');
+  console.log('\n' + cfg);
+  assert.match(cfg, /regole:\n\s+- se:\n\s+progetto: Ullarc\n\s+allora:\n\s+ambito: attivismo politico/);
+  assert.match(cfg, /lavoro:\n\s+nascondi: \[privato, attivismo politico\]/);
+  assert.match(cfg, /completo: \{\}/);
+  const d2 = {}; await new Vault(root, d2).load();
+  const st = d2.settings, casa = Object.values(d2).find(o => o.name === 'Casa nuova');
+  assert.equal(casa.ambito, 'privato');
+  assert.deepEqual(st.rules, [{ project: 'Ullarc', tag: '', ambito: 'attivismo politico' }]);
+  assert.deepEqual(st.contexts.lavoro.hide, ['privato', 'attivismo politico']);
+  assert.deepEqual(st.goals[casa.id], { h: 10, t: 'min' });
+  assert.equal(Object.values(d2).filter(o => o.kind === 'slot').length, 1);
+});
+
+test('rinominare un progetto aggiorna le entry che lo citano', async () => {
+  const root = new FakeDir(), docs = {}, v = new Vault(root, docs); await v.load();
+  docs.p1 = { id: 'p1', kind: 'project', name: 'Bergognone', ambito: 'lavoro' }; v.save(docs.p1);
+  docs.e = { id: 'e', kind: 'entry', at: T(1, 9, 0), sessions: [], title: 'x', project: 'p1', tags: [], note: '' }; v.save(docs.e);
   await v.flush();
   docs.p1 = { ...docs.p1, name: 'Via Bergognone 31' }; v.save(docs.p1); await v.flush();
-  assert.ok(tree(root).includes('Lavori/Via Bergognone 31.md'));
-  assert.ok(!tree(root).includes('Lavori/Bergognone.md'));
-  assert.match(await get(root, 'Voci/2026/11/2026-11-24 0900 Consuntivo.md'), /\[\[Via Bergognone 31\]\]/);
-  // cambio titolo: il file della voce si rinomina
-  docs.e1 = { ...docs.e1, title: 'Consuntivo finale' }; v.save(docs.e1); await v.flush();
-  assert.deepEqual(tree(root).filter(p => p.startsWith('Voci')), ['Voci/2026/11/2026-11-24 0900 Consuntivo finale.md']);
+  assert.match(await get(root, 'e.md'), /progetto: Via Bergognone 31/);
 });
 
-test('legge file scritti a mano in Obsidian e conserva le proprietà extra', async () => {
+test('legge entry scritte a mano e conserva proprietà e note libere', async () => {
   const root = new FakeDir();
-  await put(root, 'Voci/2026/11/2026-11-20 1400 Sopralluogo.md', '---\nlavoro: "[[Showroom Brera]]"\ninizio: 2026-11-20T14:00\nfine: 2026-11-20T15:30\ntags: [cantiere]\n---\n# Sopralluogo vetrine\n\nTelai fuori squadra. [[serramenti]]\n');
-  await put(root, 'Lavori/Showroom Brera.md', '---\nsfera: lavoro\n---\nNote mie sul cantiere, da non toccare.\n');
+  await put(root, '261130-140000.md', '---\ninizio: 2026-11-30T14:00\nfine: 2026-11-30T15:30\ntitolo: Sopralluogo vetrine\nprogetto: Showroom Brera\ntag: sopralluogo, serramenti\nstato: da rivedere\n---\nTelai fuori squadra.\n');
   await put(root, 'Appunti liberi.md', 'una nota qualunque');
   const docs = {}, v = new Vault(root, docs); await v.load();
-  const e = Object.values(docs).find(o => o.kind === 'entry');
+  const e = docs['261130-140000'];
   assert.equal(e.title, 'Sopralluogo vetrine');
+  assert.deepEqual(e.tags, ['sopralluogo', 'serramenti']);
+  assert.equal(e.sessions[0][1] - e.sessions[0][0], 1.5 * 36e5);
   assert.equal(docs[e.project].name, 'Showroom Brera');
-  assert.equal(e.end - e.start, 1.5 * 36e5);
-  await v.flush(); // assegna gli id mancanti
-  const txt = await get(root, 'Voci/2026/11/2026-11-20 1400 Sopralluogo vetrine.md');
-  assert.match(txt, /tags: \[cantiere\]/);
-  assert.match(txt, /id: e_/);
-  assert.match(await get(root, 'Lavori/Showroom Brera.md'), /Note mie sul cantiere, da non toccare\./);
+  v.save(e); await v.flush();
+  const txt = await get(root, '261130-140000.md');
+  assert.match(txt, /stato: da rivedere/);
+  assert.match(await get(root, 'aika.md'), /nome: Showroom Brera/);
   assert.equal(await get(root, 'Appunti liberi.md'), 'una nota qualunque');
 });
 
-test('rilegge le modifiche esterne', async () => {
-  const root = new FakeDir(), docs = {}, v = new Vault(root, docs); await v.load();
-  docs.e1 = { id: 'e1', kind: 'entry', project: '', title: 'Prova', start: t0, end: t0 + 36e5, note: 'a' }; v.save(docs.e1); await v.flush();
-  await put(root, 'Voci/2026/11/2026-11-24 0900 Prova.md', '---\ntipo: voce\nid: e1\ninizio: 2026-11-24T09:00:00\nfine: 2026-11-24T11:00:00\n---\n# Prova\n\nmodificata in Obsidian\n');
-  let called = 0; v.onChange = () => called++;
-  assert.equal(await v.rescan(), true);
-  assert.equal(docs.e1.note, 'modificata in Obsidian');
-  assert.equal(docs.e1.end - docs.e1.start, 2 * 36e5);
-  assert.equal(called, 1);
-  await (await root.getDirectoryHandle('Voci')).getDirectoryHandle('2026').then(d => d.getDirectoryHandle('11')).then(d => d.removeEntry('2026-11-24 0900 Prova.md'));
-  await v.rescan();
-  assert.equal(docs.e1, undefined);
-});
-
-test('pianificazioni: spostare una voce di settimana riscrive entrambi i file', async () => {
-  const root = new FakeDir(), docs = {}, v = new Vault(root, docs); await v.load();
-  docs.pl = { id: 'pl', kind: 'plan', date: '2026-11-25', project: '', hours: 2, title: 'x' }; v.save(docs.pl); await v.flush();
-  docs.pl = { ...docs.pl, date: '2026-12-02' }; v.save(docs.pl); await v.flush();
-  assert.deepEqual(tree(root).filter(p => p.startsWith('Planner')), ['Planner/Settimana 2026-11-30.md']);
-});
-
-test('ignora le copie in conflitto di Dropbox e le segnala', async () => {
+test('converte il formato precedente e archivia i file vecchi', async () => {
   const root = new FakeDir();
-  const v1 = '---\ntipo: voce\nid: e1\ninizio: 2026-11-24T09:00:00\nfine: 2026-11-24T10:00:00\n---\n# Prova\n\noriginale\n';
-  await put(root, 'Voci/2026/11/2026-11-24 0900 Prova.md', v1);
-  await put(root, 'Voci/2026/11/2026-11-24 0900 Prova (copia in conflitto di Mauro 2026-11-28).md', v1.replace('originale', 'altra versione'));
-  await put(root, 'Voci/2026/11/2026-11-24 0900 Prova (Mauro\'s conflicted copy 2026-11-28).md', v1.replace('originale', 'terza'));
+  await put(root, 'Lavori/Uffici Corso Venezia.md', '---\ntipo: lavoro\nid: p_old\ncommessa: 24-118\ncolore: "#2f6fde"\nsfera: lavoro\n---\nnote\n');
+  await put(root, 'Lavori/Casa nuova.md', '---\ntipo: lavoro\nid: p_casa\nsfera: personale\n---\n');
+  await put(root, 'Voci/2026/11/2026-11-24 0900 Verifica.md', '---\ntipo: voce\nid: e_1\nlavoro: "[[Uffici Corso Venezia]]"\ninizio: 2026-11-24T09:00:00\nfine: 2026-11-24T11:30:00\npianificazione: pl_1\n---\n# Verifica\n\nNodo [[controsoffitto]].\n\n![[Schizzo 1.svg]]\n');
+  await put(root, 'Planner/Settimana 2026-11-23.md', '---\ntipo: planner\nsettimana: 2026-11-23\nvoci:\n  - id: pl_1\n    data: 2026-11-24\n    lavoro: "[[Uffici Corso Venezia]]"\n    ore: 3\n    cosa: Verifica\n  - id: pl_2\n    data: 2026-11-26\n    lavoro: "[[Casa nuova]]"\n    ore: 2\n---\n');
+  await put(root, 'Diario/2026-11-24.md', '---\ntipo: giornata\ndata: 2026-11-24\nchiusa_alle: "19:05"\n---\nDomani [[VMC]].\n');
+  await put(root, 'Impostazioni.md', '---\ntipo: impostazioni\nbudget:\n  tetto_lavoro: 32\nobiettivi:\n  - lavoro: "[[Casa nuova]]"\n    ore: 10\n    tipo: minimo\nfasce_protette:\n  - nome: Sera\n    giorni: [lun, mar]\n    dalle: "19:30"\n    alle: "06:00"\n---\nPerché 32 ore.\n');
+  await put(root, 'Schizzi/2026/11/Schizzo 1.svg', '<svg/>');
+  const docs = {}, v = new Vault(root, docs); await v.load();
+  const files = tree(root);
+  console.log(files.join('\n'));
+  assert.ok(files.includes('261124-090000.md'));
+  assert.ok(files.includes('261126-090000.md'), 'pianificazione senza tempo diventa entry');
+  assert.ok(files.includes('261124-190500.md'), 'chiusura della giornata diventa entry');
+  assert.ok(files.includes('aika.md'));
+  assert.ok(files.includes('Schizzo 1.svg'), 'lo schizzo va nella radice');
+  assert.ok(files.includes('Archivio formato precedente/Voci/2026/11/2026-11-24 0900 Verifica.md'));
+  assert.ok(!files.some(p => /^(Voci|Lavori|Diario|Planner)\//.test(p) || p === 'Impostazioni.md'));
+  const e = await get(root, '261124-090000.md');
+  assert.match(e, /pianificata: 3h/); // pianificato ed effettivo nella stessa entry
+  assert.match(e, /progetto: Uffici Corso Venezia/);
+  assert.match(await get(root, '261124-190500.md'), /tipo: chiusura/);
+  const cfg = await get(root, 'aika.md');
+  assert.match(cfg, /ambito: privato/);
+  assert.match(cfg, /tetto_lavoro: 32/);
+  assert.match(cfg, /progetto: Casa nuova/);
+  assert.match(cfg, /Perché 32 ore\./);
+  // al riavvio non riconverte nulla
+  const d2 = {}, v2 = new Vault(root, d2); await v2.load();
+  assert.equal(v2.converted, 0);
+  assert.equal(Object.values(d2).filter(o => o.kind === 'entry').length, 3);
+});
+
+test('importa il backup della prima versione', async () => {
+  const root = new FakeDir(), docs = {}, v = new Vault(root, docs); await v.load();
+  const n = v.importBackup([
+    { id: 'p1', kind: 'project', name: 'Bergognone', sphere: 'lavoro', color: '#111' },
+    { id: 'e1', kind: 'entry', project: 'p1', title: 'Consuntivo', start: T(1, 9, 0), end: T(1, 12, 0), note: 'ok' },
+    { id: 'c_2026-12-01', kind: 'close', date: '2026-12-01', text: 'fine', at: T(1, 19, 0) },
+  ]);
+  await v.flush();
+  assert.equal(n, 3);
+  assert.deepEqual(tree(root), ['261201-090000.md', '261201-190000.md', 'aika.md']);
+});
+
+test('rilegge modifiche esterne e cancellazioni', async () => {
+  const root = new FakeDir(), docs = {}, v = new Vault(root, docs); await v.load();
+  docs['261202-090000'] = { id: '261202-090000', kind: 'entry', at: T(2, 9, 0), sessions: [], title: 'Prova', project: '', tags: [], note: 'a' };
+  v.save(docs['261202-090000']); await v.flush();
+  await put(root, '261202-090000.md', '---\ninizio: 2026-12-02T09:00:00\ntitolo: Prova\n---\nmodificata in Obsidian\n');
+  await put(root, '261202-100000.md', '---\ntitolo: Nuova dal telefono\n---\n');
+  assert.equal(await v.rescan(), true);
+  assert.equal(docs['261202-090000'].note, 'modificata in Obsidian');
+  assert.equal(docs['261202-100000'].at, T(2, 10, 0), 'senza inizio vale il nome del file');
+  await root.removeEntry('261202-090000.md');
+  await v.rescan();
+  assert.equal(docs['261202-090000'], undefined);
+});
+
+test('ignora le copie in conflitto', async () => {
+  const root = new FakeDir();
+  await put(root, '261202-090000.md', '---\ntitolo: a\n---\noriginale\n');
+  await put(root, "261202-090000 (copia in conflitto di Mauro 2026-12-02).md", '---\ntitolo: a\n---\naltra\n');
   const docs = {}, v = new Vault(root, docs); await v.load();
   assert.equal(Object.values(docs).filter(o => o.kind === 'entry').length, 1);
-  assert.equal(docs.e1.note, 'originale');
-  assert.equal(v.conflicts.length, 2);
+  assert.equal(v.conflicts.length, 1);
+});
+
+test('ore pianificate in testo', () => {
+  assert.equal(parseHours('3h'), 3); assert.equal(parseHours('2h30'), 2.5); assert.equal(parseHours('90m'), 1.5); assert.equal(parseHours('1,5'), 1.5); assert.equal(parseHours(2), 2);
+  assert.equal(fhours(2.5), '2h30'); assert.equal(fhours(3), '3h');
 });

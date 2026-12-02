@@ -176,8 +176,7 @@ export function openSketch({ vault, file, baseName, onSaved }) {
   async function save() {
     const btn = ov.querySelector('[data-k=save]'); btn.disabled = true; btn.textContent = 'Salvo…';
     try {
-      const now = new Date();
-      const dir = file && vault.assetPath(file) ? vault.assetPath(file).replace(/[^/]+$/, '') : `Schizzi/${now.getFullYear()}/${pad(now.getMonth() + 1)}/`;
+      const dir = file && vault.assetPath(file) ? vault.assetPath(file).replace(/[^/]+$/, '') : ''; // accanto alle entry, nella radice del vault
       const name = file || `${baseName || 'Schizzo'}.svg`;
       let bgName = bg && bg.name;
       if (bg && bg.isNew) { bgName = name.replace(/\.svg$/, '') + ' sfondo.' + bg.ext; await vault.writeAsset(dir + bgName, bg.blob); bg.isNew = false; bg.name = bgName; }

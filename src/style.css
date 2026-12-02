@@ -130,3 +130,13 @@ img.sk.miss{min-height:44px;padding:10px;font-size:13px;color:var(--mute)}
 .syncb.offline{background:var(--acc);color:var(--accInk);border-color:var(--acc)}
 .syncb.error,.syncb.auth{background:#e03131;color:#fff;border-color:#e03131}
 @media(max-width:600px){.brand span{display:none}}
+
+/* ---------- ambiti e contesti ---------- */
+.amb{display:inline-block;font-size:12px;padding:1px 8px;border-radius:10px;background:var(--plane);color:var(--ink);border:1px solid var(--line);vertical-align:middle}
+.ctxb{min-height:30px;padding:0 10px;margin-left:8px;font-size:13px;font-weight:500;border-radius:15px;background:transparent;color:var(--mute);border:1px dashed var(--line);vertical-align:middle}
+.ctxb.on{background:#1864ab;color:#fff;border:1px solid #1864ab}
+body.ctxon .top{box-shadow:inset 0 -3px 0 #1864ab}
+.entry .d{display:flex;align-items:center;gap:6px;justify-content:flex-end}
+.entry .res{min-height:34px;padding:0 10px}
+.ses{gap:6px;margin:4px 0}.ses input{min-height:40px}
+code{font-size:.92em;background:var(--plane);padding:0 4px;border-radius:3px}

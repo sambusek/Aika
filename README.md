@@ -1,8 +1,8 @@
 # Aika
 
-Time tracker, planner e diario di bordo in un'unica app. Ogni voce è un momento di lavoro con orari, appunti e schizzi a pennino; con `[[temi]]` e `#tag` gli appunti diventano percorsi che attraversano i lavori.
+Time tracker, planner e diario di bordo in un'unica app. Il mattone di base è la **entry**: un appunto nato in un certo giorno e ora, che può avere sessioni di tempo (con pause e riprese), ore pianificate, progetto, tag, ambito e schizzi a pennino. Tempo, diario, agenda, appunti di progetto e percorsi per tema sono modi diversi di leggere le stesse entry.
 
-**I dati sono file di testo.** Aika lavora su una cartella (il vault) di file Markdown e SVG: puoi aprirla con Obsidian, sincronizzarla con OneDrive o Dropbox, versionarla con Git, o smettere di usare Aika senza perdere niente. Il formato è descritto in [FORMATO.md](FORMATO.md).
+**I dati sono file di testo.** Aika lavora su una cartella piatta (il vault): un file `AAMMGG-HHMMSS.md` per ogni entry più `aika.md` con progetti, regole e contesti. Si può aprire con Obsidian, sincronizzarla con OneDrive o Dropbox, versionarla con Git, o smettere di usare Aika senza perdere niente. Il formato è descritto in [FORMATO.md](FORMATO.md).
 
 ## Cosa fa
 
@@ -10,7 +10,8 @@ Time tracker, planner e diario di bordo in un'unica app. Ogni voce è un momento
 - **Planner**: ore pianificate per lavoro, giorno per giorno, contro quelle effettive.
 - **Memoria**: calendario del tempo vissuto, "un mese fa" e "un anno fa", contesto di ogni momento.
 - **Percorsi**: i temi `[[…]]` e `#…` attraverso tutti i lavori, in ordine di tempo.
-- **Equilibrio**: lavoro e vita personale, fasce protette, budget delle ore stile YNAB, segnali settimanali.
+- **Equilibrio**: lavoro e resto della vita, fasce protette, budget delle ore stile YNAB, segnali settimanali.
+- **Ambiti, regole e contesti**: ogni entry ha un ambito (lavoro, privato, attivismo politico…), anche assegnato da regole automatiche; un contesto come "lavoro" nasconde all'istante gli ambiti privati da tutte le viste, utile quando si condivide lo schermo.
 - **Report**: ore per lavoro, pianificato contro effettivo, sintesi degli appunti (copiabili in testo o CSV).
 - **Schizzi a pennino**: S Pen o Surface Pen con pressione, il dito sposta e ingrandisce il foglio; salvati come SVG leggeri, anche sopra una foto.
 

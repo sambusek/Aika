@@ -1,0 +1,159 @@
+// Aika — il formato dei file: entry (YYMMDD-HHMMSS.md) e configurazione (aika.md).
+import YAML from 'yaml';
+
+export const GIORNI = ['lun', 'mar', 'mer', 'gio', 'ven', 'sab', 'dom'];
+export const CONFIG = 'aika.md';
+export const ENTRY_RE = /^(\d{6}-\d{6})(-\d+)?\.md$/;
+const pad = n => String(n).padStart(2, '0');
+export const dkey = t => { const d = new Date(t); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`; };
+export const localIso = t => { const d = new Date(t); return `${dkey(t)}T${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`; };
+export const stampOf = t => { const d = new Date(t); return `${String(d.getFullYear()).slice(2)}${pad(d.getMonth() + 1)}${pad(d.getDate())}-${pad(d.getHours())}${pad(d.getMinutes())}${pad(d.getSeconds())}`; };
+export const timeOfStamp = s => { const m = String(s).match(/^(\d\d)(\d\d)(\d\d)-(\d\d)(\d\d)(\d\d)/); return m ? new Date(2000 + +m[1], m[2] - 1, +m[3], +m[4], +m[5], +m[6]).getTime() : null; };
+export const fdur = ms => { const m = Math.max(0, Math.round(ms / 60000)); return Math.floor(m / 60) + 'h' + pad(m % 60); };
+// ore come testo leggibile: 3 -> "3h", 2.5 -> "2h30"
+export const fhours = h => { const m = Math.round(h * 60); return Math.floor(m / 60) + 'h' + (m % 60 ? pad(m % 60) : ''); };
+// "3h", "2h30", "90m", "1.5", 2 -> ore
+export function parseHours(v) {
+  if (v == null || v === '') return null;
+  if (typeof v === 'number') return v > 0 ? v : null;
+  const s = String(v).trim().toLowerCase().replace(',', '.');
+  let m = s.match(/^(\d+(?:\.\d+)?)\s*h\s*(\d+)?\s*(?:m|min)?$/); if (m) return +m[1] + (m[2] ? +m[2] / 60 : 0) || null;
+  m = s.match(/^(\d+)\s*(?:m|min)$/); if (m) return +m[1] / 60 || null;
+  m = s.match(/^(\d+(?:\.\d+)?)$/); if (m) return +m[1] || null;
+  m = s.match(/^(\d{1,2}):(\d\d)$/); if (m) return +m[1] + +m[2] / 60 || null;
+  return null;
+}
+export const parseTime = v => {
+  if (v == null || v === '') return null;
+  if (v instanceof Date) return v.getTime();
+  const s = String(v).trim().replace(' ', 'T');
+  const t = new Date(/T\d\d:\d\d$/.test(s) ? s + ':00' : s).getTime();
+  return isNaN(t) ? null : t;
+};
+export const hhmm = v => { const m = String(v ?? '').match(/^(\d{1,2}):(\d{2})/); return m ? pad(+m[1]) + ':' + m[2] : null; };
+export const unlink = v => {
+  if (typeof v !== 'string') return v == null ? '' : String(v);
+  const m = v.match(/^\s*\[\[([^\]|#]+)(?:[|#][^\]]*)?\]\]\s*$/);
+  return (m ? m[1] : v).trim();
+};
+const list = v => (Array.isArray(v) ? v : v == null || v === '' ? [] : String(v).split(/\s*,\s*/)).map(x => String(x).replace(/^#/, '').trim()).filter(Boolean);
+const clean = o => {
+  if (Array.isArray(o)) return o.map(clean);
+  if (o && typeof o === 'object') { const r = {}; for (const [k, v] of Object.entries(o)) if (v !== undefined && v !== null && v !== '' && !(Array.isArray(v) && !v.length)) r[k] = clean(v); return r; }
+  return o;
+};
+
+const FM = /^---\r?\n([\s\S]*?)\r?\n---[ \t]*(?:\r?\n|$)/;
+export function parseMd(text) {
+  text = String(text || '').replace(/^\uFEFF/, '');
+  const m = text.match(FM);
+  if (!m) return { fm: {}, body: text };
+  let fm = {};
+  try { fm = YAML.parse(m[1]) || {}; } catch (e) { fm = {}; }
+  if (typeof fm !== 'object' || Array.isArray(fm)) fm = {};
+  return { fm, body: text.slice(m[0].length) };
+}
+const FLOW = ['giorni', 'tag', 'tags', 'nascondi'];
+export function writeMd(fm, body) {
+  const doc = new YAML.Document(clean(fm));
+  YAML.visit(doc, {
+    Pair(_, pair) {
+      if (!YAML.isScalar(pair.key) || !YAML.isSeq(pair.value)) return;
+      if (FLOW.includes(pair.key.value)) pair.value.flow = true;
+      if (pair.key.value === 'sessioni') pair.value.items.forEach(it => { if (YAML.isSeq(it)) it.flow = true; });
+    },
+  });
+  return `---\n${doc.toString({ lineWidth: 0, flowCollectionPadding: false }).trimEnd()}\n---\n${body || ''}`;
+}
+
+// ---------- entry ----------
+const ENTRY_KEYS = ['inizio', 'sessioni', 'fine', 'durata', 'titolo', 'progetto', 'tag', 'tags', 'ambito', 'pianificata', 'tipo'];
+// projectId(nome) -> id del progetto (creandolo se serve)
+export function parseEntry(id, fm, body, projectId) {
+  let note = String(body || '').replace(/^\s*\n/, '');
+  let title = fm.titolo != null ? String(fm.titolo) : '';
+  if (!title) { const h = note.match(/^#\s+(.+)\r?\n?/); if (h) { title = h[1].trim(); note = note.slice(h[0].length).replace(/^\s*\n/, ''); } }
+  let sessions = [];
+  if (Array.isArray(fm.sessioni)) {
+    for (const s of fm.sessioni) {
+      let a, b;
+      if (Array.isArray(s)) [a, b] = s;
+      else if (s && typeof s === 'object') { a = s.inizio; b = s.fine; }
+      else [a, b] = String(s ?? '').split(/\s*(?:\/|→|–)\s*/);
+      const x = parseTime(a); if (x == null) continue;
+      const y = parseTime(b);
+      sessions.push([x, y != null && y > x ? y : (b == null || b === '' ? null : x)]);
+    }
+  } else if (fm.fine != null && parseTime(fm.inizio) != null) {
+    const x = parseTime(fm.inizio), y = parseTime(fm.fine); if (y > x) sessions = [[x, y]];
+  }
+  sessions.sort((p, q) => p[0] - q[0]);
+  // al massimo una sessione aperta: l'ultima
+  sessions = sessions.map((s, i) => (s[1] == null && i < sessions.length - 1 ? [s[0], sessions[i + 1][0]] : s));
+  const at = parseTime(fm.inizio) ?? (sessions[0] && sessions[0][0]) ?? timeOfStamp(id) ?? Date.now();
+  const e = { id, kind: 'entry', at, sessions, title, project: projectId(unlink(fm.progetto)), tags: list(fm.tag ?? fm.tags), note: note.replace(/\s+$/, '') };
+  if (fm.ambito) e.ambito = String(fm.ambito).trim();
+  const ph = parseHours(fm.pianificata); if (ph) e.planned = ph;
+  if (fm.tipo) e.tipo = String(fm.tipo).trim();
+  const extra = {}; for (const [k, v] of Object.entries(fm)) if (!ENTRY_KEYS.includes(k)) extra[k] = v;
+  return { entry: e, extra };
+}
+export function renderEntry(e, projectName, extra = {}) {
+  const tot = e.sessions.reduce((s, [a, b]) => s + ((b ?? a) - a), 0);
+  const fm = {
+    inizio: localIso(e.at),
+    sessioni: e.sessions.length ? e.sessions.map(([a, b]) => (b == null ? [localIso(a)] : [localIso(a), localIso(b)])) : undefined,
+    durata: e.sessions.length && e.sessions.every(s => s[1] != null) ? fdur(tot) : undefined,
+    titolo: e.title || undefined,
+    progetto: projectName || undefined,
+    tag: e.tags && e.tags.length ? e.tags : undefined,
+    ambito: e.ambito || undefined,
+    pianificata: e.planned ? fhours(e.planned) : undefined,
+    tipo: e.tipo || undefined,
+    ...extra,
+  };
+  return writeMd(fm, e.note ? e.note + '\n' : '');
+}
+
+// ---------- configurazione (aika.md) ----------
+export const DEFAULT_CONTEXTS = { completo: { hide: [] }, lavoro: { hide: ['privato'] } };
+const CONFIG_BODY = '# Configurazione di Aika\n\nProgetti, regole, contesti, fasce protette e budget delle ore. Puoi modificare questo file anche a mano; qui sotto puoi annotare perché hai fatto certe scelte: Aika non tocca questo testo.\n';
+export function parseConfig(fm, body, newId) {
+  const projects = [], slots = [];
+  for (const p of Array.isArray(fm.progetti) ? fm.progetti : []) {
+    if (!p || !p.nome) continue;
+    projects.push({ id: newId('p'), kind: 'project', name: String(p.nome).trim(), code: p.commessa != null ? String(p.commessa) : '', color: /^#[0-9a-f]{3,8}$/i.test(p.colore) ? p.colore : '', ambito: p.ambito ? String(p.ambito).trim() : 'lavoro', archived: !!p.archiviato });
+  }
+  const byName = n => { const p = projects.find(x => x.name.toLowerCase() === String(n || '').toLowerCase()); return p ? p.id : ''; };
+  (Array.isArray(fm.fasce_protette) ? fm.fasce_protette : []).forEach(s => {
+    if (!s) return;
+    const days = list(s.giorni).map(g => GIORNI.indexOf(g.toLowerCase().slice(0, 3))).filter(i => i >= 0);
+    const all = !!s.tutto_il_giorno;
+    slots.push({ id: newId('sl'), kind: 'slot', name: String(s.nome || 'Fascia'), days, from: all ? '00:00' : (hhmm(s.dalle) || '00:00'), to: all ? '00:00' : (hhmm(s.alle) || '00:00') });
+  });
+  const b = fm.budget || {}, goals = {};
+  for (const g of Array.isArray(fm.obiettivi) ? fm.obiettivi : []) { const pid = byName(unlink(g && g.progetto)); if (pid && +g.ore > 0) goals[pid] = { h: +g.ore, t: g.tipo === 'tetto' ? 'max' : 'min' }; }
+  const rules = (Array.isArray(fm.regole) ? fm.regole : []).map(r => r && r.se && r.allora && r.allora.ambito ? { project: r.se.progetto ? unlink(String(r.se.progetto)) : '', tag: r.se.tag ? String(r.se.tag).replace(/^#/, '') : '', ambito: String(r.allora.ambito).trim() } : null).filter(r => r && (r.project || r.tag));
+  let contexts = null;
+  if (fm.contesti && typeof fm.contesti === 'object') { contexts = {}; for (const [k, v] of Object.entries(fm.contesti)) contexts[k] = { hide: list(v && v.nascondi) }; }
+  const extra = { ...fm }; ['tipo', 'progetti', 'budget', 'obiettivi', 'fasce_protette', 'regole', 'contesti'].forEach(k => delete extra[k]);
+  const settings = { id: 'settings', kind: 'settings', cap: b.tetto_lavoro != null ? +b.tetto_lavoro || 0 : 35, awake: +b.ore_sveglie_giorno || 17, goals, rules, contexts: contexts || { ...DEFAULT_CONTEXTS } };
+  return { projects, slots, settings, body, extra };
+}
+export function renderConfig(docs, body, extra = {}) {
+  const all = Object.values(docs);
+  const projects = all.filter(o => o.kind === 'project').sort((a, b) => a.name.localeCompare(b.name));
+  const name = id => { const p = docs[id]; return p && p.kind === 'project' ? p.name : ''; };
+  const st = docs.settings || { cap: 35, awake: 17, goals: {}, rules: [], contexts: DEFAULT_CONTEXTS };
+  const fm = {
+    tipo: 'configurazione',
+    progetti: projects.map(p => ({ nome: p.name, commessa: p.code || undefined, colore: p.color || undefined, ambito: p.ambito && p.ambito !== 'lavoro' ? p.ambito : undefined, archiviato: p.archived || undefined })),
+    regole: (st.rules || []).map(r => ({ se: clean({ progetto: r.project || undefined, tag: r.tag || undefined }), allora: { ambito: r.ambito } })),
+    contesti: Object.fromEntries(Object.entries(st.contexts || DEFAULT_CONTEXTS).map(([k, v]) => [k, v.hide && v.hide.length ? { nascondi: v.hide } : {}])),
+    budget: { tetto_lavoro: st.cap, ore_sveglie_giorno: st.awake },
+    obiettivi: Object.entries(st.goals || {}).filter(([pid, g]) => name(pid) && +g.h > 0).map(([pid, g]) => ({ progetto: name(pid), ore: +g.h, tipo: g.t === 'max' ? 'tetto' : 'minimo' })),
+    fasce_protette: all.filter(o => o.kind === 'slot').map(s => (s.from === s.to ? { nome: s.name, giorni: s.days.map(i => GIORNI[i]), tutto_il_giorno: true } : { nome: s.name, giorni: s.days.map(i => GIORNI[i]), dalle: s.from, alle: s.to })),
+    ...extra,
+  };
+  return writeMd(fm, body ?? CONFIG_BODY);
+}
