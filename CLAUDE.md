@@ -10,3 +10,4 @@
 - `src/toggl.js`: lettura degli export CSV di Toggl; `Vault.importToggl` crea le entry senza doppioni. Con migliaia di entry: `memo()` in main.js (invalidato da `VER`), cache `.aika-cache.json` e indice dei progetti in vault.js.
 - Prima di ogni commit: `npm test` e `npm run build`.
 - Aspetto per dispositivo (`aika-skin` in localStorage → `data-theme` su `<html>`: light, dark, pastello; la tinta del pastello in `aika-tinta` → variabile `--tint`, da cui derivano gli altri colori). I colori passano solo da variabili CSS (`--bg`, `--ink`, `--tbmix`…): niente colori fissi nelle viste.
+- Progetti: si scelgono con `projPick()` (campo nascosto `p` + pannello con ricerca `ppOpen`), non con `<select>`. Appunti: `rnote()` rende il Markdown minimo; `mdApply()` per la barra G/C/S/elenco.

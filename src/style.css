@@ -327,3 +327,31 @@ body.wide main{max-width:none}
 .plr.padd{border-bottom:0}
 .pzoom{margin:12px 0 8px auto;display:flex;width:max-content}
 @media(max-width:760px){.plr{grid-template-columns:128px minmax(0,1fr)}.pbg{left:128px}.pgrid{min-width:calc(128px + var(--D) * var(--dw))}.plab{padding:6px 6px 6px 10px}.plab b{font-size:14px}.pzoom{margin-left:0;width:100%}.pzoom button{flex:1;padding:0 6px}}
+
+/* inizio del tempo in corso */
+.tkpopw{position:relative}
+button.tktime{all:unset;cursor:pointer;font-size:clamp(22px,2.6vw,30px);font-weight:500;font-variant-numeric:tabular-nums;letter-spacing:-.01em;padding:2px 8px;border-radius:6px}
+button.tktime:hover,button.tktime[aria-expanded=true]{background:var(--plane)}button.tktime:focus-visible{outline:3px solid #2f6fde}
+.tkpop{position:absolute;right:0;top:calc(100% + 8px);z-index:15;width:min(340px,86vw);background:var(--bg);border:1px solid var(--line);border-radius:10px;box-shadow:0 10px 30px rgb(0 0 0/.25);padding:14px;display:grid;gap:10px}
+.tkpop .grid2{grid-template-columns:1fr 1fr}.tkpop .row{gap:6px}
+/* appunti: formattazione */
+.mdbar{display:flex;gap:4px;margin:2px 0 4px}
+.mdbar button{min-height:34px;min-width:38px;padding:0 8px;background:transparent;color:var(--ink);border:1px solid var(--line);display:grid;place-items:center;font-size:15px}
+.mdbar button:hover{background:var(--plane)}.mdbar .ic{width:18px;height:18px}
+ul.md{margin:2px 0;padding-left:1.3em}ul.md li{margin:1px 0}
+.note strong,.dent strong{font-weight:700}
+@media(max-width:760px){.tkpop{right:auto;left:-40px}}
+
+/* scelta del progetto con ricerca */
+.pp{display:block;min-width:0}
+.ppb{display:flex;align-items:center;gap:8px;width:100%;min-height:44px;padding:0 10px;background:var(--field);color:var(--ink);border:1px solid var(--line);font-weight:400;text-align:left}
+.ppb .ppn{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.ppb .ic{width:18px;height:18px;color:var(--mute)}
+.tkproj .pp{max-width:240px}.tkproj .ppb{border-color:transparent;background:transparent}.tkproj .ppb:hover{background:var(--plane)}
+.pppanel{position:fixed;z-index:40;background:var(--bg);border:1px solid var(--line);border-radius:10px;box-shadow:0 12px 34px rgb(0 0 0/.28);display:flex;flex-direction:column;overflow:hidden}
+.ppsearch{display:flex;align-items:center;gap:8px;padding:10px 12px;border-bottom:1px solid var(--line)}.ppsearch .ic{width:20px;height:20px;color:var(--mute)}
+.ppsearch input{border:1px solid var(--line);min-height:40px}
+#pplist{overflow-y:auto;padding:6px 6px 10px;overscroll-behavior:contain}
+.ppg{font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:.05em;color:var(--mute);padding:12px 10px 4px}
+.ppo{display:flex;align-items:center;gap:10px;padding:8px 10px;border-radius:6px;cursor:pointer;color:color-mix(in srgb,var(--c) var(--pjmix),var(--pjbase));font-weight:500}
+.ppo i{width:10px;height:10px;border-radius:50%;background:var(--c);flex:none}.ppo span{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.ppo small{color:var(--mute);font-weight:400;font-size:12px}
+.ppo.on{background:var(--plane)}.ppo.cur{box-shadow:inset 3px 0 0 var(--c)}.ppo.ppnew{color:var(--ink);font-weight:600}

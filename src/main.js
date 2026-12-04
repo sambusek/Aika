@@ -115,8 +115,23 @@ const thOf=e=>themesOf((e.title||'')+'\n'+(e.note||''),e.tags);
 const themeIndex=memo(()=>{const idx=new Map();
   for(const e of notes())for(const [k,l] of thOf(e)){if(!idx.has(k))idx.set(k,{k,l,es:[]});idx.get(k).es.push(e)}
   return idx});
-function rnote(t){return esc(t).replace(/!\[\[([^\]\n]+?)\]\]/g,(m,x)=>/\.(svg|webp|png|jpe?g|gif)$/i.test(x)?`<img class="sk" data-a="sk-edit" data-file="${x}" alt="Schizzo">`:m).replace(/\[\[([^\]\n]{1,80})\]\]/g,(m,x)=>`<a class="lk" data-a="theme" data-k="${x.trim().toLowerCase()}">${x}</a>`)
-  .replace(/(^|[\s(,;])#([\p{L}\p{N}_\-]{2,40})/gu,(m,a,x)=>/^\d+$/.test(x)?m:`${a}<a class="lk" data-a="theme" data-k="${x.toLowerCase()}">#${x}</a>`).replace(/\n/g,'<br>')}
+// appunti in Markdown minimo: **grassetto**, *corsivo*, ~~barrato~~, elenchi con "- ", più [[temi]], #tag e schizzi
+function mdInline(x,keep){
+  x=x.replace(/!?\[\[[^\]\n]+?\]\]/g,m=>{keep.push(m);return '\u0000'+(keep.length-1)+'\u0000'});
+  x=x.replace(/(\*\*|__)(?=\S)(.+?)(?<=\S)\1/g,'<strong>$2</strong>')
+    .replace(/(^|[^*\w])\*(?=[^\s*])(.+?)(?<=[^\s*])\*(?!\*)/g,'$1<em>$2</em>')
+    .replace(/(^|[^_\p{L}\p{N}])_(?=[^\s_])(.+?)(?<=[^\s_])_(?![\p{L}\p{N}_])/gu,'$1<em>$2</em>')
+    .replace(/~~(?=\S)(.+?)(?<=\S)~~/g,'<del>$1</del>')
+    .replace(/(^|[\s(,;>])#([\p{L}\p{N}_\-]{2,40})/gu,(m,a,t)=>/^\d+$/.test(t)?m:`${a}<a class="lk" data-a="theme" data-k="${t.toLowerCase()}">#${t}</a>`);
+  return x.replace(/\u0000(\d+)\u0000/g,(_,n)=>{const m=keep[+n],e=m.startsWith('!'),v=m.slice(e?3:2,-2);
+    if(e)return /\.(svg|webp|png|jpe?g|gif)$/i.test(v)?`<img class="sk" data-a="sk-edit" data-file="${v}" alt="Schizzo">`:m;
+    return `<a class="lk" data-a="theme" data-k="${v.trim().toLowerCase()}">${v}</a>`})}
+function rnote(t){const keep=[];let out='',ul=false,first=true;
+  for(const l of esc(t).split('\n')){const m=l.match(/^\s*[-*+] (.*)$/);
+    if(m){if(!ul){out+='<ul class="md">';ul=true}out+='<li>'+mdInline(m[1],keep)+'</li>';first=true;continue}
+    if(ul){out+='</ul>';ul=false;first=true}
+    out+=(first?'':'<br>')+mdInline(l,keep);first=false}
+  return out+(ul?'</ul>':'')}
 const tagChips=e=>(e.tags||[]).length?' '+e.tags.map(t=>`<a class="lk" data-a="theme" data-k="${esc(low(t))}">#${esc(t)}</a>`).join(' '):'';
 const ambChip=e=>{const a=ambitoOf(e);return a==='lavoro'?'':` <span class="amb">${esc(a)}</span>`};
 const pchip=p=>`<span class="chip"><span class="sw" style="background:${esc(p.color)}"></span>${esc(p.name)}</span>`;
@@ -138,14 +153,62 @@ const I_PLUS='<path d="M12 5v14M5 12h14"/>',I_NOTE='<circle cx="12" cy="12" r="7
 // titoli recenti per riprendere un'attività scrivendone l'inizio
 const recent=memo(()=>{const m=new Map();for(const e of list('entry').filter(e=>e.title&&(e.sessions||[]).length&&visible(e)).sort((a,b)=>b.at-a.at)){if(!m.has(e.title))m.set(e.title,e.project);if(m.size>=200)break}return m});
 
-function tkTop(){const r=running();
+let rpop=false;
+// orario di inizio del tempo in corso, modificabile mentre scorre (come in Toggl)
+function rPop(r){return `<div class="tkpop" role="dialog" aria-label="Inizio del tempo in corso"><div class="grid2"><label>Inizio<input type="time" id="rstart" value="${hm(r.start)}"></label><label>Giorno<input type="date" id="rday" value="${dkey(r.start)}" max="${dkey(Date.now())}"></label></div>
+  <div class="row"><span class="small mute">Indietro di</span>${[5,15,30,60].map(m=>`<button type="button" class="ghost sm" data-a="rback" data-v="${m}">${m<60?m+' min':'1 h'}</button>`).join('')}</div>
+  <p class="small mute" style="margin:0">Fine: in corso.</p></div>`}
+function setRunStart(ns){const r=running();if(!r)return;const e=docs[r.id];if(!e)return;const ss=e.sessions||[],i=ss.findIndex(s=>!s[1]);if(i<0)return;
+  if(!(ns<Date.now()))return status('L’inizio deve essere prima di adesso.');
+  const prev=ss[i-1];if(prev&&ns<prev[1])return status(`L’inizio non può andare prima della fine della sessione precedente (${hm(prev[1])}).`);
+  const old=ss[i][0];put({...e,sessions:ss.map((x,j)=>j===i?[ns,null]:x),...(e.at===old?{at:ns}:{})});status('Inizio spostato alle '+hm(ns)+(dkey(ns)!==dkey(Date.now())?' di '+fday(ns):'')+'.')}
+/* scelta del progetto con ricerca (come in Toggl): più parole, nel nome, nel committente o nella commessa */
+let tkDraft={t:'',p:''},ppCur=null;
+const I_DOWN='<path d="M7 10l5 5 5-5"/>';
+function projPick(sel,name){const p=proj(sel);return `<span class="pp"><input type="hidden" name="${name||'p'}" value="${esc(sel||'')}"><button type="button" class="ppb" data-a="ppopen" aria-haspopup="listbox" aria-label="Progetto: ${esc(p.name)}"><span class="sw" style="background:${esc(p.color)}"></span><span class="ppn">${esc(p.name)}</span>${svgi(I_DOWN)}</button></span>`}
+function ppSet(w,id){if(!w)return;const p=proj(id);w.querySelector('input').value=id||'';w.querySelector('.ppn').textContent=p.name;w.querySelector('.sw').style.background=p.color;w.querySelector('.ppb').setAttribute('aria-label','Progetto: '+p.name)}
+function ppOpen(w){ppClose();const pan=document.createElement('div');pan.id='pppanel';pan.className='pppanel';
+  pan.innerHTML=`<div class="ppsearch">${svgi('<circle cx="11" cy="11" r="6"/><path d="M20 20l-4.5-4.5"/>')}<input type="search" id="ppq" placeholder="Cerca progetto o committente" autocomplete="off" aria-label="Cerca progetto"></div><div id="pplist" role="listbox"></div>`;
+  document.body.appendChild(pan);ppCur={wrap:w,pan,i:0,items:[]};ppPlace();ppFill('');
+  const q=pan.querySelector('#ppq');q.addEventListener('input',()=>ppFill(q.value));
+  q.addEventListener('keydown',ev=>{ev.stopPropagation();const n=ppCur.items.length;
+    if(ev.key==='ArrowDown'||ev.key==='ArrowUp'){ev.preventDefault();ppCur.i=(ppCur.i+(ev.key==='ArrowDown'?1:-1)+n)%Math.max(1,n);ppMark()}
+    else if(ev.key==='Enter'){ev.preventDefault();if(n)ppChoose(ppCur.items[ppCur.i])}
+    else if(ev.key==='Escape'){ev.preventDefault();const b=ppCur.wrap.querySelector('.ppb');ppClose();b&&b.focus()}
+    else if(ev.key==='Tab')ppClose()});
+  setTimeout(()=>q.focus(),0)}
+function ppPlace(){if(!ppCur)return;const r=ppCur.wrap.getBoundingClientRect(),pan=ppCur.pan,vw=window.innerWidth,vh=window.innerHeight,w=Math.min(Math.max(r.width,340),vw-16);
+  pan.style.width=w+'px';pan.style.left=Math.max(8,Math.min(r.left,vw-w-8))+'px';const below=vh-r.bottom;
+  if(below<320&&r.top>below){pan.style.top='auto';pan.style.bottom=(vh-r.top+4)+'px';pan.style.maxHeight=Math.min(480,r.top-12)+'px'}else{pan.style.bottom='auto';pan.style.top=(r.bottom+4)+'px';pan.style.maxHeight=Math.min(480,below-12)+'px'}}
+function ppFill(q){const words=low(q).split(/\s+/).filter(Boolean),cur=ppCur.wrap.querySelector('input').value,items=[];let html='';
+  const opt=(id,p)=>{items.push(id);return `<div class="ppo${id===cur?' cur':''}" role="option" data-pp="${esc(id)}" style="--c:${esc(p.color)}"><i></i><span>${esc(p.name)}</span>${p.code?`<small>${esc(p.code)}</small>`:''}${p.archived?'<small>archiviato</small>':''}</div>`};
+  const ok=p=>projVisible(p)||p.id===cur;
+  if(!words.length){html+=opt('',NOP);
+    // i più usati di recente, poi tutti per committente
+    const rec=[];for(const e of list('entry').filter(e=>e.project&&(e.sessions||[]).length).sort((a,b)=>b.at-a.at)){const p=docs[e.project];if(p&&p.kind==='project'&&!p.archived&&ok(p)&&!rec.includes(p))rec.push(p);if(rec.length>=5)break}
+    if(rec.length){html+='<div class="ppg">Usati di recente</div>';rec.forEach(p=>html+=opt(p.id,p))}}
+  const ps=list('project').filter(p=>ok(p)&&(!p.archived||p.id===cur||words.length)).filter(p=>{const h=low([p.name,p.client,p.code].filter(Boolean).join(' '));return words.every(w=>h.includes(w))})
+    .sort((a,b)=>String(a.client||'\uffff').localeCompare(String(b.client||'\uffff'))||String(a.name).localeCompare(String(b.name)));
+  let g=null;ps.forEach(p=>{const c=p.client||'';if(c!==g){g=c;html+=`<div class="ppg">${esc(c||'Senza committente')}</div>`}html+=opt(p.id,p)});
+  const t=q.trim();if(t&&!list('project').some(p=>low(p.name)===low(t))){items.push('+');html+=`<div class="ppo ppnew" role="option" data-pp="+">+ Crea il progetto «${esc(t)}»</div>`}
+  if(!items.length)html+='<div class="ppg">Nessun progetto trovato</div>';
+  $('#pplist').innerHTML=html;ppCur.items=items;ppCur.i=Math.max(0,words.length?0:items.indexOf(cur));ppMark(true)}
+function ppMark(center){const os=ppCur.pan.querySelectorAll('.ppo');os.forEach((o,i)=>o.classList.toggle('on',i===ppCur.i));const o=os[ppCur.i];if(o)o.scrollIntoView({block:center?'center':'nearest'})}
+function ppChoose(id){if(!ppCur)return;const w=ppCur.wrap;
+  if(id==='+'){const n=$('#ppq').value.trim();if(!n)return;id=uid('p');put({id,kind:'project',name:n,code:'',ambito:'lavoro',color:PAL[list('project').length%PAL.length]});status('Progetto «'+n+'» creato.')}
+  ppClose();if(w.closest('.tktop'))tkDraft.p=id;const live=document.body.contains(w)?w:(w.closest('.tktop')?$('.tktop .pp'):null);ppSet(live,id);const b=live&&live.querySelector('.ppb');b&&b.focus()}
+function ppClose(){if(ppCur){ppCur.pan.remove();ppCur=null}}
+document.addEventListener('pointerdown',ev=>{if(!ppCur)return;const o=ev.target.closest('.ppo');if(o){ev.preventDefault();ppChoose(o.dataset.pp);return}if(!ev.target.closest('#pppanel,.pp'))ppClose()});
+window.addEventListener('resize',()=>ppPlace());document.addEventListener('scroll',ev=>{if(ppCur&&!ev.target.closest?.('#pppanel'))ppPlace()},true);
+
+function tkTop(){const r=running();if(!r)rpop=false;
   const side=`<div class="tkside"><button type="button" class="iconb" data-a="new" title="Aggiungi tempo a posteriori" aria-label="Aggiungi tempo a posteriori">${svgi(I_PLUS)}</button><button type="button" class="iconb" data-a="newnote" title="Appunto senza orario" aria-label="Appunto senza orario">${svgi(I_NOTE)}</button></div>`;
   if(r){const p=proj(r.project),sl=sph(r)==='lavoro'&&inSlot(Date.now());
     return `<section class="tktop on"><button type="button" class="tkwhat" data-a="edit" data-id="${esc(r.id)}"><b>${esc(r.title||'Senza titolo')}</b><span class="pj" style="--c:${esc(p.color)}">${esc(p.name)}${p.client?`<i> • ${esc(p.client)}</i>`:''}</span></button>
-     <span class="tktime" id="elapsed">0:00:00</span><button type="button" class="playb stop" data-a="stop" aria-label="Ferma il tempo" title="Ferma"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="7" width="10" height="10" rx="1.5" fill="currentColor"/></svg></button>${side}
+     <span class="tkpopw"><button type="button" class="tktime" id="elapsed" data-a="rpop" title="Cambia l’orario di inizio" aria-expanded="${rpop}">0:00:00</button>${rpop?rPop(r):''}</span><button type="button" class="playb stop" data-a="stop" aria-label="Ferma il tempo" title="Ferma"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="7" width="10" height="10" rx="1.5" fill="currentColor"/></svg></button>${side}
      ${sl?`<p class="tkwarn">Stai lavorando nella fascia protetta “${esc(sl.s.name)}”.</p>`:''}</section>`}
-  return `<form class="tktop" data-f="start"><input name="t" class="tkin" list="tkrec" placeholder="Su cosa stai lavorando?" aria-label="Attività" autocomplete="off">
-   <label class="tkproj" title="Progetto">${svgi(I_FOLD)}<select name="p" aria-label="Progetto">${popts('')}</select></label>
+  return `<form class="tktop" data-f="start"><input name="t" class="tkin" list="tkrec" value="${esc(tkDraft.t)}" placeholder="Su cosa stai lavorando?" aria-label="Attività" autocomplete="off">
+   <span class="tkproj" title="Progetto">${svgi(I_FOLD)}${projPick(tkDraft.p)}</span>
    <span class="tktime mute">0:00:00</span><button class="playb" aria-label="Avvia il tempo" title="Avvia"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6.5v11l9-5.5z" fill="currentColor"/></svg></button>${side}
    <datalist id="tkrec">${[...recent().keys()].map(t=>`<option value="${esc(t)}">`).join('')}</datalist></form>`}
 
@@ -201,7 +264,7 @@ function vTracker(){const ds=tkDays(),now=Date.now(),a=ds[0],b=addDays(ds[ds.len
   return `${tkTop()}${tkBar(ds,tot,base)}${tkStrip(ss)}${tk.tab==='list'?tkList(ds):tkGrid(ds)}`}
 
 function closeDay(k){const c=closeOf(k);
-  modal(`<h2>Chiudi la giornata</h2><p class="small mute" style="margin:0">${esc(fday(fromKey(k),{weekday:'long',day:'numeric',month:'long'}))}</p><textarea name="c" style="min-height:160px" placeholder="Cosa lascio in sospeso, cosa riprendo domani, cosa è andato bene. Anche qui puoi usare [[temi]] e #tag.">${esc(c&&c.note)}</textarea>
+  modal(`<h2>Chiudi la giornata</h2><p class="small mute" style="margin:0">${esc(fday(fromKey(k),{weekday:'long',day:'numeric',month:'long'}))}</p>${mdBar()}<textarea name="c" id="nt" style="min-height:160px" placeholder="Cosa lascio in sospeso, cosa riprendo domani, cosa è andato bene. Anche qui puoi usare [[temi]] e #tag.">${esc(c&&c.note)}</textarea>
    <div class="row"><button>${c?'Aggiorna':'Chiudi la giornata'}</button><button type="button" class="ghost" data-a="close">Annulla</button>${c?`<span class="small mute">Chiusa alle ${hm(c.at)}</span>`:''}</div>`,
   f=>{const txt=(f.c||'').trim(),now=Date.now();if(c){if(txt)put({...c,note:txt});else del(c.id)}else if(txt){const t=k===dkey(now)?now:at(fromKey(k),'20:00');put({id:newId(t),kind:'entry',at:t,sessions:[],title:'Chiusura della giornata',project:'',tags:[],note:txt,tipo:'chiusura'})}})}
 
@@ -693,12 +756,22 @@ function modal(html,fn){$('#box').innerHTML=html;onSub=fn;$('#ov').classList.add
 function close(){$('#ov').classList.remove('on');onSub=null}
 const sesRow=(i,s,e)=>`<div class="row ses" data-i="${i}"><input type="date" name="sd${i}" value="${dkey(s)}" style="width:auto" aria-label="Data"><input type="time" name="ss${i}" value="${hm(s)}" style="width:auto" required aria-label="Inizio"><span>–</span><input type="time" name="se${i}" value="${e?hm(e):''}" style="width:auto" aria-label="Fine"${e?'':' placeholder="in corso"'}><button type="button" class="ghost" data-a="sesdel" aria-label="Togli sessione">×</button></div>`;
 // e: entry esistente, oppure null per una nuova (withTime: con una sessione già pronta)
+const mdBar=()=>`<span class="mdbar" role="toolbar" aria-label="Formattazione"><button type="button" data-a="md" data-v="b" title="Grassetto (Ctrl+B)" aria-label="Grassetto"><b>G</b></button><button type="button" data-a="md" data-v="i" title="Corsivo (Ctrl+I)" aria-label="Corsivo"><i>C</i></button><button type="button" data-a="md" data-v="s" title="Barrato" aria-label="Barrato"><s>S</s></button><button type="button" data-a="md" data-v="ul" title="Elenco a trattini" aria-label="Elenco a trattini">${svgi('<path d="M9 7h11M9 12h11M9 17h11M4.5 7h1M4.5 12h1M4.5 17h1"/>')}</button></span>`;
+// formattazione nel testo: avvolge la selezione con i segni Markdown, o li toglie se ci sono già
+function mdApply(t,k){const a=t.selectionStart,b=t.selectionEnd,v=t.value;
+  if(k==='ul'){const ls=v.lastIndexOf('\n',a-1)+1,le=v.indexOf('\n',b>a&&v[b-1]==='\n'?b-1:b),end=le<0?v.length:le,blk=v.slice(ls,end).split('\n'),all=blk.every(l=>/^\s*- /.test(l));
+    const nb=blk.map(l=>all?l.replace(/^(\s*)- /,'$1'):(/^\s*- /.test(l)?l:'- '+l)).join('\n');t.value=v.slice(0,ls)+nb+v.slice(end);t.selectionStart=a===b?Math.max(ls,a+(nb.length-(end-ls))):ls;t.selectionEnd=a===b?t.selectionStart:ls+nb.length;t.focus();return}
+  const m={b:'**',i:'*',s:'~~'}[k],sel=v.slice(a,b),n=m.length;
+  if(sel.length>=2*n&&sel.startsWith(m)&&sel.endsWith(m)&&!(k==='i'&&sel.startsWith('**'))){t.value=v.slice(0,a)+sel.slice(n,-n)+v.slice(b);t.selectionStart=a;t.selectionEnd=b-2*n}
+  else if(v.slice(a-n,a)===m&&v.slice(b,b+n)===m&&!(k==='i'&&(v[a-n-1]==='*'||v[b+n]==='*'))){t.value=v.slice(0,a-n)+sel+v.slice(b+n);t.selectionStart=a-n;t.selectionEnd=b-n}
+  else{t.value=v.slice(0,a)+m+sel+m+v.slice(b);t.selectionStart=a+n;t.selectionEnd=b+n}
+  t.focus()}
 function editEntry(e,withTime,pre){const isNew=!e,now=Date.now();
   if(isNew){const t=pre?pre.start:view!=='tracker'||day===dkey(now)?now:at(fromKey(day),'09:00');e={id:newId(t),kind:'entry',at:t,sessions:withTime?[pre?[pre.start,pre.end]:[t-H,t]]:[],title:'',project:'',tags:[],note:'',fields:{}}}
   const ths=[...themeIndex().values()].sort((a,b)=>b.es.length-a.es.length).slice(0,24),ai=ambitoInfo(e),run=(e.sessions||[]).some(s=>!s[1]);
   modal(`<h2>${isNew?(withTime?'Tempo a posteriori':'Nuovo appunto'):run?'Entry in corso':'Entry'} <span class="small mute" style="font-weight:400">${esc(e.id)}</span></h2>
    <label>Titolo<input name="t" value="${esc(e.title)}" placeholder="Es. verifica esecutivi controsoffitti"></label>
-   <div class="grid2"><label>Progetto<select name="p">${popts(e.project,1)}</select></label><label>Data<input type="date" name="d" value="${dkey(e.at)}" required></label><label>Ora<input type="time" name="h" value="${hm(e.at)}" required></label>
+   <div class="grid2"><label>Progetto${projPick(e.project)}</label><label>Data<input type="date" name="d" value="${dkey(e.at)}" required></label><label>Ora<input type="time" name="h" value="${hm(e.at)}" required></label>
    <label>Tag<input name="g" value="${esc((e.tags||[]).join(', '))}" placeholder="controsoffitto, VMC"></label>
    <label>Ambito<input name="a" list="ambiti3" value="${esc(e.ambito||'')}" placeholder="automatico: ${esc(ai.a)}"></label><datalist id="ambiti3">${knownAmbiti().map(a=>`<option value="${esc(a)}">`).join('')}</datalist>
    <label>Ore previste<input name="pl" inputmode="decimal" value="${e.planned?esc(String(e.planned).replace('.',',')):''}" placeholder="es. 3 o 2,5"></label><label>Pianificata fino al<input type="date" name="pu" value="${esc(e.until||'')}"></label></div>
@@ -708,7 +781,7 @@ function editEntry(e,withTime,pre){const isNew=!e,now=Date.now();
    <label class="swt"><input type="checkbox" id="tson" ${(e.sessions||[]).length?'checked':''}> <span><b>Tempo registrato</b><br><span class="small mute">Spento: è un appunto senza orario, ancorato al momento in cui è nato. Acceso: ha inizio e fine.</span></span></label>
    <div id="sesbox"${(e.sessions||[]).length?'':' hidden'}><div id="seslist">${(e.sessions||[]).map((s,i)=>sesRow(i,s[0],s[1])).join('')}</div>
    <div class="row" style="margin-top:6px"><button type="button" class="ghost" data-a="sesadd">+ Sessione</button>${!isNew&&!run?`<button type="button" class="ghost" data-a="resume" data-id="${esc(e.id)}">▶ Riprendi ora</button>`:''}</div></div>
-   <label>Appunti<textarea name="n" id="nt" placeholder="Annota decisioni, problemi, riferimenti. Usa [[tema]] o #tag per collegare questo appunto ad altri progetti.">${esc(e.note)}</textarea></label>
+   <label>Appunti${mdBar()}<textarea name="n" id="nt" placeholder="Annota decisioni, problemi, riferimenti. Usa [[tema]] o #tag per collegare questo appunto ad altri progetti.">${esc(e.note)}</textarea></label>
    <div class="row"><button type="button" class="ghost" data-a="sk-new" data-id="${esc(e.id)}">✎ Schizzo a pennino</button><span class="small mute">Diventa un file SVG leggero accanto alla entry.</span></div>
    <div id="sklist" class="sklist">${skThumbs(e.note)}</div>
    ${ths.length?`<div class="small mute">Inserisci un tema esistente</div><div>${ths.map(t=>`<button type="button" class="tag" data-a="ins" data-l="${esc(t.l)}">${esc(t.l)}</button>`).join('')}</div>`:''}
@@ -729,7 +802,7 @@ function editEntry(e,withTime,pre){const isNew=!e,now=Date.now();
     if(ph>0&&f.pu&&f.pu>dkey(t0))ne.until=f.pu;else delete ne.until;
     put(ne)})}
 function editPlan(date,o){o=o||{};
-  modal(`<h2>Pianifica</h2><div class="grid2"><label>Progetto<select name="p">${popts(o.project||'')}</select></label><label>Dal<input type="date" name="d" value="${esc(date)}" required></label><label>Al (compreso)<input type="date" name="u" value="${esc(o.until||date)}"></label><label>Dalle<input type="time" name="o" value="09:00"></label><label>Ore previste in tutto<input name="h" inputmode="decimal" value="${o.until&&o.until!==date?8*Math.max(1,planDays({at:fromKey(date),until:o.until}).length):2}" required></label></div>
+  modal(`<h2>Pianifica</h2><div class="grid2"><label>Progetto${projPick(o.project||'')}</label><label>Dal<input type="date" name="d" value="${esc(date)}" required></label><label>Al (compreso)<input type="date" name="u" value="${esc(o.until||date)}"></label><label>Dalle<input type="time" name="o" value="09:00"></label><label>Ore previste in tutto<input name="h" inputmode="decimal" value="${o.until&&o.until!==date?8*Math.max(1,planDays({at:fromKey(date),until:o.until}).length):2}" required></label></div>
    <label>Cosa<input name="t" placeholder="Es. revisione computo"></label>
    <p class="small mute" style="margin:0">Diventa una entry come le altre: quando la avvii, il tempo reale si registra nella stessa entry. Se dura più giorni, le ore si dividono tra i giorni feriali.</p>
    <div class="row"><button>Salva</button><button type="button" class="ghost" data-a="close">Annulla</button></div>`,
@@ -776,7 +849,7 @@ window.addEventListener('hashchange',route);
 document.addEventListener('click',ev=>{const b=ev.target.closest('[data-a]');if(!b)return;const a=b.dataset.a,id=b.dataset.id;
   if(b.tagName==='A'||b.tagName==='BUTTON')ev.preventDefault();
   const act={
-   stop:()=>stopRunning(),
+   stop:()=>{rpop=false;stopRunning()},
    edit:()=>{close();if(docs[id])editEntry(docs[id])},new:()=>editEntry(null,true),newnote:()=>editEntry(null,false),
    resume:()=>{close();startTimer({id,go:view!=='tracker'}).then(ok=>{if(ok&&view!=='tracker')location.hash='tracker'})},
    sesadd:()=>{const l=$('#seslist'),i=Math.max(-1,...[...l.querySelectorAll('.ses')].map(x=>+x.dataset.i))+1,f=$('#box'),d=f.querySelector('[name=d]').value||day,n=Date.now(),s=d===dkey(n)?n-H:at(fromKey(d),'09:00');l.insertAdjacentHTML('beforeend',sesRow(i,s,s+H))},
@@ -790,7 +863,7 @@ document.addEventListener('click',ev=>{const b=ev.target.closest('[data-a]');if(
    tkprev:()=>{day=dkey(addDays(fromKey(day),tk.mode==='week'?-7:-1));render()},tknext:()=>{day=dkey(addDays(fromKey(day),tk.mode==='week'?7:1));render()},
    tkpick:()=>{const i=$('#dpick');try{i.showPicker()}catch(e){i.focus();i.click()}},
    tktab:()=>{tk.tab=b.dataset.v;saveTk();render()},tkday:()=>{day=b.dataset.d;if(tk.mode==='week'){tk.mode='day';tk.tab='cal';saveTk()}render()},
-   closeday:()=>closeDay(b.dataset.d),skin:()=>{setSkin(b.dataset.v);render()},tinta:()=>{setTinta(b.dataset.v,true);render()},
+   closeday:()=>closeDay(b.dataset.d),ppopen:()=>{const w=b.closest('.pp');if(ppCur&&ppCur.wrap===w)ppClose();else ppOpen(w)},rpop:()=>{rpop=!rpop;render();if(rpop)setTimeout(()=>{const i=$('#rstart');i&&i.focus()},0)},rback:()=>{const r=running();if(r)setRunStart(r.start-(+b.dataset.v)*60000);render()},md:()=>{const t=b.closest('form,label,div').querySelector('textarea')||$('#nt');if(t)mdApply(t,b.dataset.v)},skin:()=>{setSkin(b.dataset.v);render()},tinta:()=>{setTinta(b.dataset.v,true);render()},
    wprev:()=>{wk=addDays(wk,-7);render()},wnext:()=>{wk=addDays(wk,7);render()},wnow:()=>{wk=monday(Date.now());render()},
    padd:()=>editPlan(b.dataset.d),
    pstart:async()=>{if(await startTimer({id,go:1}))location.hash='tracker'},
@@ -825,23 +898,30 @@ document.addEventListener('click',ev=>{const b=ev.target.closest('[data-a]');if(
    restore:()=>modal(`<h2>Importa dalla prima versione</h2><p class="small mute">Nella prima versione di Aika (la pagina su claude.ai) vai in Lavori → “Copia backup (JSON)”, poi incolla qui il testo. Ogni elemento diventa un file del vault.</p><textarea name="j" required></textarea><div class="row"><button>Importa</button><button type="button" class="ghost" data-a="close">Annulla</button></div>`,
      f=>{let arr;try{arr=JSON.parse(f.j)}catch(e){return 'Testo non valido'}if(!Array.isArray(arr))return 'Testo non valido';const n=vault.importBackup(arr);VER++;render();status(n+' elementi importati e salvati come file.')})};
   act[a]&&act[a]()});
-document.addEventListener('keydown',ev=>{if(ev.key==='Escape'&&$('#ov').classList.contains('on'))close();
+document.addEventListener('mousedown',ev=>{if(ev.target.closest('.mdbar'))ev.preventDefault()});
+document.addEventListener('pointerdown',ev=>{if(rpop&&!ev.target.closest('.tkpopw')){rpop=false;setTimeout(render,0)}});
+document.addEventListener('keydown',ev=>{if(ev.key==='Escape'&&rpop){rpop=false;render();return}if(ev.target.id==='nt'){const t=ev.target;
+    if((ev.ctrlKey||ev.metaKey)&&!ev.altKey&&/^[bi]$/i.test(ev.key)){ev.preventDefault();mdApply(t,ev.key.toLowerCase());return}
+    if(ev.key==='Enter'&&!ev.shiftKey&&t.selectionStart===t.selectionEnd){const v=t.value,a=t.selectionStart,ls=v.lastIndexOf('\n',a-1)+1,line=v.slice(ls,a),m=line.match(/^(\s*)- (.*)$/);
+      if(m){ev.preventDefault();if(!m[2].trim()){t.value=v.slice(0,ls)+v.slice(a);t.selectionStart=t.selectionEnd=ls}else{const ins='\n'+m[1]+'- ';t.value=v.slice(0,a)+ins+v.slice(a);t.selectionStart=t.selectionEnd=a+ins.length}return}}}
+  if(ev.key==='Escape'&&$('#ov').classList.contains('on'))close();
   if((ev.key==='Enter'||ev.key===' ')&&ev.target.matches('.entry[data-a]')){ev.preventDefault();ev.target.click()}});
 $('#ov').addEventListener('click',ev=>{if(ev.target.id==='ov')close()});
 document.addEventListener('submit',async ev=>{ev.preventDefault();const f=ev.target,o=Object.fromEntries(new FormData(f));
   if(f.id==='box'){if(!onSub){close();return}const err=await onSub(o);if(typeof err==='string'&&err!=='keep'){status(err);let m=f.querySelector('.err');if(!m){m=document.createElement('p');m.className='err small';f.prepend(m)}m.textContent=err;return}if(err!=='keep')close();return}
-  if(f.dataset.f==='start')startTimer({project:o.p,title:(o.t||'').trim()});
+  if(f.dataset.f==='start'){tkDraft={t:'',p:''};startTimer({project:o.p,title:(o.t||'').trim()})}
   if(f.dataset.f==='close'){const k=day,c=closeOf(k),txt=(o.c||'').trim(),now=Date.now();
     if(c)put({...c,note:txt});else if(txt){const t=k===dkey(now)?now:at(fromKey(k),'20:00');put({id:newId(t),kind:'entry',at:t,sessions:[],title:'Chiusura della giornata',project:'',tags:[],note:txt,tipo:'chiusura'})}}
   if(f.dataset.f==='padd'){const n=o.n.trim();if(list('project').some(p=>low(p.name)===low(n))){status('Esiste già un progetto con questo nome.');return}put({id:uid('p'),kind:'project',name:n,code:(o.c||'').trim(),ambito:(o.s||'').trim()||'lavoro',color:PAL[list('project').length%PAL.length]})}});
 document.addEventListener('input',ev=>{if(ev.target.id==='tinta'){setTinta(ev.target.value,false);document.querySelectorAll('.skins button').forEach(x=>x.classList.toggle('on',x.dataset.v==='pastello'))}
-  if(ev.target.classList.contains('tkin')){const p=recent().get(ev.target.value),sel=ev.target.form&&ev.target.form.p;if(p!==undefined&&sel&&[...sel.options].some(o=>o.value===p))sel.value=p}
+  if(ev.target.classList.contains('tkin')){tkDraft.t=ev.target.value;const p=recent().get(ev.target.value);if(p!==undefined&&(!p||docs[p])){tkDraft.p=p;ppSet(ev.target.form.querySelector('.pp'),p)}}
   if(ev.target.id==='dq'){df.q=ev.target.value;dlimit=60;dFill()}});
 document.addEventListener('change',ev=>{const t=ev.target;
   if(t.id==='dpick'&&t.value){day=t.value;render()}
   if(t.id==='tinta'){setTinta(t.value,true);render()}
   if(t.id==='ppick'&&t.value){pday=t.value;render()}
   if(t.id==='paddp'&&t.value){const p=t.value;t.value='';const ds=pRange(),td=dkey(Date.now());editPlan(ds.some(x=>dkey(x)===td)?td:dkey(ds[0]),{project:p})}
+  if((t.id==='rstart'||t.id==='rday')&&$('#rstart').value&&$('#rday').value){const ns=new Date($('#rday').value+'T'+$('#rstart').value).getTime();if(!isNaN(ns))setRunStart(ns)}
   if(t.id==='tkmode'){tk.mode=t.value;saveTk();render()}
   if(t.id==='dfp'&&t.value)setDf({projects:[...df.projects,t.value]});if(t.id==='dft'&&t.value)setDf({themes:[...df.themes,t.value]});
   if(t.id==='dfa')setDf({ambito:t.value});if(t.id==='dfd')setDf({per:t.value});if(t.id==='dff')setDf({from:t.value});if(t.id==='dfu')setDf({to:t.value});if(t.id==='dfs')setDf({solo:t.value});if(t.id==='dfc'&&t.value){const k=t.value;t.value='';chooseFieldValue(k)}

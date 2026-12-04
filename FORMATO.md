@@ -53,6 +53,8 @@ Tutti i campi sono facoltativi.
 | `tipo` | `chiusura` per la chiusura della giornata. |
 | *altri campi* | campi personalizzati, per esempio `fase: cantiere` o `urgente: true` (vedi `campi:` in `aika.md`). Anche le proprietà aggiunte da altri programmi (per esempio `stato` o `aliases`) vengono lette come campi e conservate. |
 
+Il **testo sotto il frontmatter** è Markdown: Aika mostra `**grassetto**`, `*corsivo*`, `~~barrato~~` ed elenchi con `- `, oltre a `[[temi]]`, `#tag` e `![[schizzi]]`. Tutto il resto resta testo semplice, leggibile così com'è (e in Obsidian).
+
 Una entry **senza `sessioni`** (e senza `pianificata`) è un **appunto senza orario**: resta ancorata al momento in cui è nata (`inizio`), e nelle viste del tempo compare come un cerchiolino a quell'ora invece che come un blocco. Dall'app si trasforma in una entry con tempo accendendo "Tempo registrato".
 
 Per scrivere a mano una entry con una sola sessione basta anche `inizio` + `fine`.
