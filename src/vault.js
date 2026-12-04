@@ -63,7 +63,7 @@ export class Vault {
     if (!create) return '';
     const id = newId('p');
     const count = Object.values(this.docs).filter(o => o.kind === 'project').length;
-    this.docs[id] = { id, kind: 'project', name, code: '', color: PAL[count % PAL.length], ambito: 'lavoro', archived: false };
+    this.docs[id] = { id, kind: 'project', name, code: '', client: '', color: PAL[count % PAL.length], ambito: 'lavoro', archived: false, fields: {} };
     this.dirty.add('c'); this.schedule();
     return id;
   }
@@ -107,7 +107,7 @@ export class Vault {
       else legacy.push(item);
     }
     if (config) { this.ingestConfig(config.fm, config.body); this.files.set(config.path, { mod: config.mod }); }
-    else this.docs.settings = { id: 'settings', kind: 'settings', cap: 35, awake: 17, goals: {}, rules: [], contexts: { ...DEFAULT_CONTEXTS }, views: [] };
+    else this.docs.settings = { id: 'settings', kind: 'settings', cap: 35, awake: 17, goals: {}, rules: [], contexts: { ...DEFAULT_CONTEXTS }, views: [], defs: { project: [], entry: [] } };
     for (const f of entries) { this.ingestEntry(baseName(f.path).replace(/\.md$/, ''), f.fm, f.body); this.files.set(f.path, { mod: f.mod }); }
     if (legacy.length) await this.migrate(legacy);
   }

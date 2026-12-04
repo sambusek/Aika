@@ -69,7 +69,7 @@ test('configurazione: progetti, regole, contesti, fasce, budget', async () => {
   const d2 = {}; await new Vault(root, d2).load();
   const st = d2.settings, casa = Object.values(d2).find(o => o.name === 'Casa nuova');
   assert.equal(casa.ambito, 'privato');
-  assert.deepEqual(st.rules, [{ project: 'Ullarc', tag: '', ambito: 'attivismo politico' }]);
+  assert.deepEqual(st.rules, [{ project: 'Ullarc', tag: '', field: '', value: '', ambito: 'attivismo politico' }]);
   assert.deepEqual(st.contexts.lavoro.hide, ['privato', 'attivismo politico']);
   assert.deepEqual(st.goals[casa.id], { h: 10, t: 'min' });
   assert.match(cfg, /viste:\n\s+- nome: "Casa: idee"\n\s+filtri:\n\s+progetti: \[Casa nuova\]/);
@@ -177,4 +177,29 @@ test('ignora le copie in conflitto', async () => {
 test('ore pianificate in testo', () => {
   assert.equal(parseHours('3h'), 3); assert.equal(parseHours('2h30'), 2.5); assert.equal(parseHours('90m'), 1.5); assert.equal(parseHours('1,5'), 1.5); assert.equal(parseHours(2), 2);
   assert.equal(fhours(2.5), '2h30'); assert.equal(fhours(3), '3h');
+});
+
+test('campi personalizzati: committente, campi di progetto e di entry, regole e viste per campo', async () => {
+  const root = new FakeDir(), docs = {}, v = new Vault(root, docs); await v.load();
+  docs.p1 = { id: 'p1', kind: 'project', name: '3VSM', code: '25-01', client: 'Goldman Sachs', color: '#2f6fde', ambito: 'lavoro', fields: { citta: 'Milano', mq: 4200 } };
+  const id = '261204-091500';
+  docs[id] = { id, kind: 'entry', at: T(4, 9, 15), sessions: [], title: 'Appunto in riunione', project: 'p1', tags: [], note: 'x', fields: { fase: 'cantiere', urgente: true } };
+  docs.settings = { ...docs.settings, defs: { project: [{ name: 'citta', type: 'testo', options: [] }, { name: 'mq', type: 'numero', options: [] }], entry: [{ name: 'fase', type: 'scelta', options: ['rilievo', 'progetto', 'cantiere'] }, { name: 'urgente', type: 'sì/no', options: [] }] },
+    rules: [{ project: '', tag: '', field: 'progetto.committente', value: 'Goldman Sachs', ambito: 'riservato' }],
+    views: [{ name: 'Cantiere', f: { q: '', projects: [], themes: [], ambito: '', per: 'tutto', from: '', to: '', solo: '', fields: [{ k: 'fase', v: 'cantiere' }] } }] };
+  v.save(docs.settings); v.save(docs[id]); await v.flush();
+  const e = await get(root, id + '.md'), cfg = await get(root, 'aika.md');
+  console.log('\n' + e + '\n' + cfg);
+  assert.match(e, /fase: cantiere\nurgente: true/);
+  assert.match(cfg, /committente: Goldman Sachs\n\s+citta: Milano\n\s+mq: 4200/);
+  assert.match(cfg, /campi:\n\s+progetti:\n\s+- nome: citta/);
+  assert.match(cfg, /opzioni: \[rilievo, progetto, cantiere\]/);
+  assert.match(cfg, /campo: progetto\.committente\n\s+valore: Goldman Sachs/);
+  const d2 = {}; await new Vault(root, d2).load();
+  const p = Object.values(d2).find(o => o.kind === 'project');
+  assert.equal(p.client, 'Goldman Sachs'); assert.deepEqual(p.fields, { citta: 'Milano', mq: 4200 });
+  assert.deepEqual(d2[id].fields, { fase: 'cantiere', urgente: true });
+  assert.equal(d2.settings.defs.entry[0].options.length, 3);
+  assert.equal(d2.settings.rules[0].field, 'progetto.committente');
+  assert.deepEqual(d2.settings.views[0].f.fields, [{ k: 'fase', v: 'cantiere' }]);
 });

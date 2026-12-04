@@ -188,3 +188,22 @@ button.sm{min-height:32px;padding:0 10px;font-size:14px}
 .tpaxis{position:relative;height:16px;font-size:12px;color:var(--mute)}.tpaxis span{position:absolute;transform:translateX(-50%)}
 .tprow.axis{margin-bottom:-4px}
 @media(max-width:600px){.tprow{grid-template-columns:72px minmax(0,1fr)}.tptrack .pb span{display:none}}
+
+/* ---------- giornata verticale ---------- */
+.dtl{position:relative;margin:14px 0 6px;border-top:1px solid var(--line)}
+.dtl .hl{position:absolute;left:0;right:0;border-top:1px solid var(--line);height:0}
+.dtl .hl span{position:absolute;left:0;top:-9px;width:40px;text-align:right;font-size:12px;color:var(--mute);background:var(--bg);padding-right:6px;font-variant-numeric:tabular-nums}
+.dtl .blk{position:absolute;border:2px solid var(--c);border-radius:4px;background:color-mix(in srgb,var(--c) 12%,var(--bg));padding:3px 8px 3px 14px;overflow:hidden;cursor:pointer;display:flex;flex-direction:column;gap:1px;font-size:14px;line-height:1.25}
+.dtl .blk b{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.dtl .blk span{font-size:12px;color:var(--mute)}
+.dtl .blk.plan{border-style:dashed;background:var(--bg)}
+.dtl .blk.run{border-bottom-style:dotted}
+.dtl .nt{all:unset;position:absolute;left:52px;height:22px;display:flex;align-items:center;gap:6px;cursor:pointer;z-index:2;max-width:calc(100% - 60px)}
+.dtl .nt i{width:20px;height:20px;border-radius:50%;flex:none;background:var(--c);border:3px solid var(--bg);box-shadow:0 0 0 1.5px var(--c)}
+.dtl .nt span{font-size:13px;font-weight:500;background:var(--bg);padding:1px 6px;border-radius:9px;box-shadow:0 0 0 1px var(--line);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.dtl .nt:focus-visible i{outline:3px solid #2f6fde}
+.dtl .nowl{position:absolute;left:44px;right:0;height:0;border-top:2px solid #e03131;z-index:3;pointer-events:none}
+.ndot{display:inline-block;width:10px;height:10px;border-radius:50%;border:2px solid var(--ink);margin-right:6px;vertical-align:-1px}
+.tptrack .nd{top:2px;width:12px;height:12px;margin-left:-6px;border-radius:50%;background:var(--c);border:2px solid var(--bg);box-shadow:0 0 0 1px var(--c);z-index:2}
+.swt{display:flex;gap:10px;align-items:flex-start;color:var(--ink);font-size:15px;padding:10px;border:1px solid var(--line);border-radius:6px}
+.swt input{width:22px;min-height:22px;margin-top:2px;flex:none}

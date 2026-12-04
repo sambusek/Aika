@@ -83,7 +83,7 @@ export function convertLegacy(old, stamp) {
   for (const p of all.filter(o => o.kind === 'project')) out[p.id] = { id: p.id, kind: 'project', name: p.name, code: p.code || '', color: p.color || '', ambito: p.sphere === 'personale' ? 'privato' : 'lavoro', archived: !!p.archived };
   for (const s of all.filter(o => o.kind === 'slot')) out[s.id] = { id: s.id, kind: 'slot', name: s.name, days: s.days || [], from: s.from, to: s.to };
   const st = old.settings;
-  out.settings = { id: 'settings', kind: 'settings', cap: st ? st.cap : 35, awake: st ? st.awake || 17 : 17, goals: st && st.goals ? { ...st.goals } : {}, rules: [], contexts: null, views: [], note: st && st.note || '' };
+  out.settings = { id: 'settings', kind: 'settings', cap: st ? st.cap : 35, awake: st ? st.awake || 17 : 17, goals: st && st.goals ? { ...st.goals } : {}, rules: [], contexts: null, views: [], defs: { project: [], entry: [] }, note: st && st.note || '' };
   const plans = new Map(all.filter(o => o.kind === 'plan').map(p => [p.id, p]));
   const used = new Set();
   for (const e of all.filter(o => o.kind === 'entry').sort((a, b) => a.start - b.start)) {

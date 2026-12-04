@@ -53,7 +53,7 @@ export function parseMd(text) {
   if (typeof fm !== 'object' || Array.isArray(fm)) fm = {};
   return { fm, body: text.slice(m[0].length) };
 }
-const FLOW = ['giorni', 'tag', 'tags', 'nascondi', 'temi'];
+const FLOW = ['giorni', 'tag', 'tags', 'nascondi', 'temi', 'opzioni'];
 export function writeMd(fm, body) {
   const doc = new YAML.Document(clean(fm));
   YAML.visit(doc, {
@@ -67,7 +67,7 @@ export function writeMd(fm, body) {
 }
 
 // ---------- entry ----------
-const ENTRY_KEYS = ['inizio', 'sessioni', 'fine', 'durata', 'titolo', 'progetto', 'tag', 'tags', 'ambito', 'pianificata', 'tipo'];
+export const ENTRY_KEYS = ['inizio', 'sessioni', 'fine', 'durata', 'titolo', 'progetto', 'tag', 'tags', 'ambito', 'pianificata', 'tipo'];
 // projectId(nome) -> id del progetto (creandolo se serve)
 export function parseEntry(id, fm, body, projectId) {
   let note = String(body || '').replace(/^\s*\n/, '');
@@ -95,8 +95,9 @@ export function parseEntry(id, fm, body, projectId) {
   if (fm.ambito) e.ambito = String(fm.ambito).trim();
   const ph = parseHours(fm.pianificata); if (ph) e.planned = ph;
   if (fm.tipo) e.tipo = String(fm.tipo).trim();
-  const extra = {}; for (const [k, v] of Object.entries(fm)) if (!ENTRY_KEYS.includes(k)) extra[k] = v;
-  return { entry: e, extra };
+  // tutte le altre proprietà sono campi personalizzati (anche quelli aggiunti da altri programmi): si conservano
+  e.fields = {}; for (const [k, v] of Object.entries(fm)) if (!ENTRY_KEYS.includes(k) && v !== null && v !== undefined) e.fields[k] = v instanceof Date ? localIso(v) : v;
+  return { entry: e, extra: {} };
 }
 export function renderEntry(e, projectName, extra = {}) {
   const tot = e.sessions.reduce((s, [a, b]) => s + ((b ?? a) - a), 0);
@@ -110,6 +111,7 @@ export function renderEntry(e, projectName, extra = {}) {
     ambito: e.ambito || undefined,
     pianificata: e.planned ? fhours(e.planned) : undefined,
     tipo: e.tipo || undefined,
+    ...Object.fromEntries(Object.entries(e.fields || {}).filter(([k]) => !ENTRY_KEYS.includes(k))),
     ...extra,
   };
   return writeMd(fm, e.note ? e.note + '\n' : '');
@@ -118,11 +120,16 @@ export function renderEntry(e, projectName, extra = {}) {
 // ---------- configurazione (aika.md) ----------
 export const DEFAULT_CONTEXTS = { completo: { hide: [] }, lavoro: { hide: ['privato'] } };
 const CONFIG_BODY = '# Configurazione di Aika\n\nProgetti, regole, contesti, fasce protette e budget delle ore. Puoi modificare questo file anche a mano; qui sotto puoi annotare perché hai fatto certe scelte: Aika non tocca questo testo.\n';
+export const PROJECT_KEYS = ['nome', 'commessa', 'committente', 'colore', 'ambito', 'archiviato'];
+export const FIELD_TYPES = ['testo', 'numero', 'data', 'scelta', 'sì/no'];
+const parseDefs = l => (Array.isArray(l) ? l : []).map(d => d && d.nome ? { name: String(d.nome).trim(), type: FIELD_TYPES.includes(d.tipo) ? d.tipo : 'testo', options: list(d.opzioni) } : null).filter(Boolean);
+const renderDefs = l => (l || []).map(d => clean({ nome: d.name, tipo: d.type !== 'testo' ? d.type : undefined, opzioni: d.type === 'scelta' ? d.options : undefined }));
 export function parseConfig(fm, body, newId) {
   const projects = [], slots = [];
   for (const p of Array.isArray(fm.progetti) ? fm.progetti : []) {
     if (!p || !p.nome) continue;
-    projects.push({ id: newId('p'), kind: 'project', name: String(p.nome).trim(), code: p.commessa != null ? String(p.commessa) : '', color: /^#[0-9a-f]{3,8}$/i.test(p.colore) ? p.colore : '', ambito: p.ambito ? String(p.ambito).trim() : 'lavoro', archived: !!p.archiviato });
+    const fields = {}; for (const [k, v] of Object.entries(p)) if (!PROJECT_KEYS.includes(k) && v !== null && v !== undefined) fields[k] = v;
+    projects.push({ id: newId('p'), kind: 'project', name: String(p.nome).trim(), code: p.commessa != null ? String(p.commessa) : '', client: p.committente != null ? String(p.committente) : '', color: /^#[0-9a-f]{3,8}$/i.test(p.colore) ? p.colore : '', ambito: p.ambito ? String(p.ambito).trim() : 'lavoro', archived: !!p.archiviato, fields });
   }
   const byName = n => { const p = projects.find(x => x.name.toLowerCase() === String(n || '').toLowerCase()); return p ? p.id : ''; };
   (Array.isArray(fm.fasce_protette) ? fm.fasce_protette : []).forEach(s => {
@@ -133,17 +140,18 @@ export function parseConfig(fm, body, newId) {
   });
   const b = fm.budget || {}, goals = {};
   for (const g of Array.isArray(fm.obiettivi) ? fm.obiettivi : []) { const pid = byName(unlink(g && g.progetto)); if (pid && +g.ore > 0) goals[pid] = { h: +g.ore, t: g.tipo === 'tetto' ? 'max' : 'min' }; }
-  const rules = (Array.isArray(fm.regole) ? fm.regole : []).map(r => r && r.se && r.allora && r.allora.ambito ? { project: r.se.progetto ? unlink(String(r.se.progetto)) : '', tag: r.se.tag ? String(r.se.tag).replace(/^#/, '') : '', ambito: String(r.allora.ambito).trim() } : null).filter(r => r && (r.project || r.tag));
+  const rules = (Array.isArray(fm.regole) ? fm.regole : []).map(r => r && r.se && r.allora && r.allora.ambito ? { project: r.se.progetto ? unlink(String(r.se.progetto)) : '', tag: r.se.tag ? String(r.se.tag).replace(/^#/, '') : '', field: r.se.campo ? String(r.se.campo) : '', value: r.se.valore != null ? String(r.se.valore) : '', ambito: String(r.allora.ambito).trim() } : null).filter(r => r && (r.project || r.tag || r.field));
+  const defs = { project: parseDefs(fm.campi && fm.campi.progetti), entry: parseDefs(fm.campi && fm.campi.entry) };
   let contexts = null;
   if (fm.contesti && typeof fm.contesti === 'object') { contexts = {}; for (const [k, v] of Object.entries(fm.contesti)) contexts[k] = { hide: list(v && v.nascondi) }; }
   // viste salvate del diario: filtri con nomi leggibili (progetti per nome, temi senza #)
   const views = (Array.isArray(fm.viste) ? fm.viste : []).map(v => {
     if (!v || !v.nome) return null;
     const f = v.filtri || {};
-    return { name: String(v.nome), f: { q: f.testo ? String(f.testo) : '', projects: list(f.progetti).map(n => byName(n) || n), themes: list(f.temi).map(t => t.toLowerCase()), ambito: f.ambito ? String(f.ambito) : '', per: f.periodo ? String(f.periodo) : 'tutto', from: f.dal ? String(f.dal) : '', to: f.al ? String(f.al) : '', solo: f.solo ? String(f.solo) : '' } };
+    return { name: String(v.nome), f: { q: f.testo ? String(f.testo) : '', projects: list(f.progetti).map(n => byName(n) || n), themes: list(f.temi).map(t => t.toLowerCase()), ambito: f.ambito ? String(f.ambito) : '', per: f.periodo ? String(f.periodo) : 'tutto', from: f.dal ? String(f.dal) : '', to: f.al ? String(f.al) : '', solo: f.solo ? String(f.solo) : '', fields: f.campi && typeof f.campi === 'object' ? Object.entries(f.campi).map(([k, v]) => ({ k, v: String(v) })) : [] } };
   }).filter(Boolean);
-  const extra = { ...fm }; ['tipo', 'progetti', 'budget', 'obiettivi', 'fasce_protette', 'regole', 'contesti', 'viste'].forEach(k => delete extra[k]);
-  const settings = { id: 'settings', kind: 'settings', cap: b.tetto_lavoro != null ? +b.tetto_lavoro || 0 : 35, awake: +b.ore_sveglie_giorno || 17, goals, rules, contexts: contexts || { ...DEFAULT_CONTEXTS }, views };
+  const extra = { ...fm }; ['tipo', 'progetti', 'campi', 'budget', 'obiettivi', 'fasce_protette', 'regole', 'contesti', 'viste'].forEach(k => delete extra[k]);
+  const settings = { id: 'settings', kind: 'settings', cap: b.tetto_lavoro != null ? +b.tetto_lavoro || 0 : 35, awake: +b.ore_sveglie_giorno || 17, goals, rules, contexts: contexts || { ...DEFAULT_CONTEXTS }, views, defs };
   return { projects, slots, settings, body, extra };
 }
 export function renderConfig(docs, body, extra = {}) {
@@ -153,12 +161,13 @@ export function renderConfig(docs, body, extra = {}) {
   const st = docs.settings || { cap: 35, awake: 17, goals: {}, rules: [], contexts: DEFAULT_CONTEXTS };
   const fm = {
     tipo: 'configurazione',
-    progetti: projects.map(p => ({ nome: p.name, commessa: p.code || undefined, colore: p.color || undefined, ambito: p.ambito && p.ambito !== 'lavoro' ? p.ambito : undefined, archiviato: p.archived || undefined })),
-    regole: (st.rules || []).map(r => ({ se: clean({ progetto: r.project || undefined, tag: r.tag || undefined }), allora: { ambito: r.ambito } })),
+    progetti: projects.map(p => ({ nome: p.name, commessa: p.code || undefined, committente: p.client || undefined, ...Object.fromEntries(Object.entries(p.fields || {}).filter(([k]) => !PROJECT_KEYS.includes(k))), colore: p.color || undefined, ambito: p.ambito && p.ambito !== 'lavoro' ? p.ambito : undefined, archiviato: p.archived || undefined })),
+    campi: (st.defs && (st.defs.project.length || st.defs.entry.length)) ? clean({ progetti: renderDefs(st.defs.project), entry: renderDefs(st.defs.entry) }) : undefined,
+    regole: (st.rules || []).map(r => ({ se: clean({ progetto: r.project || undefined, tag: r.tag || undefined, campo: r.field || undefined, valore: r.field ? r.value : undefined }), allora: { ambito: r.ambito } })),
     contesti: Object.fromEntries(Object.entries(st.contexts || DEFAULT_CONTEXTS).map(([k, v]) => [k, v.hide && v.hide.length ? { nascondi: v.hide } : {}])),
     budget: { tetto_lavoro: st.cap, ore_sveglie_giorno: st.awake },
     obiettivi: Object.entries(st.goals || {}).filter(([pid, g]) => name(pid) && +g.h > 0).map(([pid, g]) => ({ progetto: name(pid), ore: +g.h, tipo: g.t === 'max' ? 'tetto' : 'minimo' })),
-    viste: (st.views || []).map(v => ({ nome: v.name, filtri: clean({ testo: v.f.q || undefined, progetti: (v.f.projects || []).map(id => name(id) || id), temi: v.f.themes || [], ambito: v.f.ambito || undefined, periodo: v.f.per && v.f.per !== 'tutto' ? v.f.per : undefined, dal: v.f.per === 'custom' ? v.f.from || undefined : undefined, al: v.f.per === 'custom' ? v.f.to || undefined : undefined, solo: v.f.solo || undefined }) })),
+    viste: (st.views || []).map(v => ({ nome: v.name, filtri: clean({ testo: v.f.q || undefined, progetti: (v.f.projects || []).map(id => name(id) || id), temi: v.f.themes || [], ambito: v.f.ambito || undefined, periodo: v.f.per && v.f.per !== 'tutto' ? v.f.per : undefined, dal: v.f.per === 'custom' ? v.f.from || undefined : undefined, al: v.f.per === 'custom' ? v.f.to || undefined : undefined, solo: v.f.solo || undefined, campi: (v.f.fields || []).length ? Object.fromEntries(v.f.fields.map(x => [x.k, x.v])) : undefined }) })),
     fasce_protette: all.filter(o => o.kind === 'slot').map(s => (s.from === s.to ? { nome: s.name, giorni: s.days.map(i => GIORNI[i]), tutto_il_giorno: true } : { nome: s.name, giorni: s.days.map(i => GIORNI[i]), dalle: s.from, alle: s.to })),
     ...extra,
   };

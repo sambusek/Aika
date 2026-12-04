@@ -35,12 +35,29 @@ const low=s=>String(s||'').trim().toLowerCase();
 const ctxs=()=>{const c=sett().contexts||{};return Object.keys(c).length?c:{completo:{hide:[]}}};
 const hidden=()=>new Set(((ctxs()[ctx]||{}).hide||[]).map(low));
 // ambito di una entry: scritto a mano > prima regola che vale > ambito del progetto > lavoro
+/* ---------- campi personalizzati ---------- */
+const defs=()=>{const d=sett().defs||{};return {project:d.project||[],entry:d.entry||[]}};
+const fstr=v=>v===true?'sì':v===false?'no':Array.isArray(v)?v.join(', '):String(v??'');
+// valore di un campo per una entry: 'fase' (della entry) o 'progetto.committente', 'progetto.città' (del suo progetto)
+function fval(e,k){if(k.startsWith('progetto.')){const p=docs[e.project];if(!p||p.kind!=='project')return undefined;const n=k.slice(9);return n==='committente'?(p.client||undefined):(p.fields||{})[n]}return (e.fields||{})[k]}
+const fmatch=(v,want)=>{if(v==null||v==='')return false;return (Array.isArray(v)?v:[v]).some(x=>low(fstr(x))===low(want))};
+const fieldKeys=()=>[...defs().entry.map(d=>({k:d.name,l:d.name})),{k:'progetto.committente',l:'committente (progetto)'},...defs().project.map(d=>({k:'progetto.'+d.name,l:d.name+' (progetto)'}))];
+const fieldValues=k=>{const s=new Map();list('entry').forEach(e=>{const v=fval(e,k);if(v!=null&&v!=='')(Array.isArray(v)?v:[v]).forEach(x=>s.set(low(fstr(x)),fstr(x)))});return [...s.values()].sort()};
+function fieldInput(name,d,v){const n=esc(name);
+  if(d.type==='scelta')return `<select name="${n}"><option value="">—</option>${d.options.map(o=>`<option${low(o)===low(fstr(v))?' selected':''}>${esc(o)}</option>`).join('')}${v!=null&&v!==''&&!d.options.some(o=>low(o)===low(fstr(v)))?`<option selected>${esc(fstr(v))}</option>`:''}</select>`;
+  if(d.type==='sì/no')return `<select name="${n}"><option value="">—</option><option value="true"${v===true?' selected':''}>sì</option><option value="false"${v===false?' selected':''}>no</option></select>`;
+  return `<input name="${n}" type="${d.type==='numero'?'number':d.type==='data'?'date':'text'}"${d.type==='numero'?' step="any"':''} value="${esc(v??'')}">`}
+const readField=(d,raw)=>{if(raw==null||raw==='')return undefined;if(d.type==='numero'){const x=parseFloat(String(raw).replace(',','.'));return isNaN(x)?undefined:x}if(d.type==='sì/no')return raw==='true';return String(raw)};
+const fieldsForm=(ds,vals,pre)=>ds.length?`<div class="grid2">${ds.map((d,i)=>`<label>${esc(d.name)}${fieldInput(pre+i,d,(vals||{})[d.name])}</label>`).join('')}</div>`:'';
+function readFields(ds,f,pre,cur){const out={...(cur||{})};ds.forEach((d,i)=>{const v=readField(d,f[pre+i]);if(v===undefined)delete out[d.name];else out[d.name]=v});return out}
+
 function ambitoInfo(e){
   if(e.ambito)return {a:e.ambito,why:'scritto nella entry'};
   const p=docs[e.project];
   for(const r of sett().rules||[]){
     if(r.project&&p&&low(p.name)===low(r.project))return {a:r.ambito,why:'regola: progetto '+r.project};
     if(r.tag&&(e.tags||[]).some(t=>low(t)===low(r.tag)))return {a:r.ambito,why:'regola: tag #'+r.tag};
+    if(r.field&&fmatch(fval(e,r.field),r.value))return {a:r.ambito,why:'regola: '+r.field+' = '+r.value};
   }
   if(p&&p.kind==='project'&&p.ambito&&p.ambito!=='lavoro')return {a:p.ambito,why:'ambito del progetto'};
   return {a:'lavoro',why:'predefinito'};
@@ -92,6 +109,26 @@ const ambChip=e=>{const a=ambitoOf(e);return a==='lavoro'?'':` <span class="amb"
 const pchip=p=>`<span class="chip"><span class="sw" style="background:${esc(p.color)}"></span>${esc(p.name)}</span>`;
 const popts=(sel,all)=>[NOP,...list('project').filter(p=>(all||!p.archived||p.id===sel)&&(projVisible(p)||p.id===sel)).sort((a,b)=>a.name.localeCompare(b.name))].map(p=>`<option value="${esc(p.id)}"${p.id===sel?' selected':''}>${esc(p.name)}</option>`).join('');
 
+/* ---------- giornata verticale: blocchi di tempo e appunti senza orario ---------- */
+const isLoose=e=>!(e.sessions||[]).length&&!e.planned&&!isClose(e);
+function dayTimeline(k){const t0=fromKey(k),t1=addDays(t0,1),now=Date.now(),PX=56;
+  const ss=segs().filter(x=>x.start<t1&&(x.end||now)>t0).map(x=>({...x,a:Math.max(x.start,t0),b:Math.min(x.end||now,t1)}));
+  const ps=plans().filter(p=>p.date===k&&!(p.e.sessions||[]).length).map(p=>({...p,a:p.e.at,b:p.e.at+p.hours*H,plan:1}));
+  const ns=notes().filter(e=>isLoose(e)&&dkey(e.at)===k);
+  let lo=8,hi=19;
+  [...ss,...ps].forEach(x=>{lo=Math.min(lo,Math.floor((x.a-t0)/H));hi=Math.max(hi,Math.ceil((x.b-t0)/H))});
+  ns.forEach(e=>{const h=(e.at-t0)/H;lo=Math.min(lo,Math.floor(h));hi=Math.max(hi,Math.floor(h)+1)});
+  if(k===dkey(now)){const h=(now-t0)/H;lo=Math.min(lo,Math.floor(h));hi=Math.max(hi,Math.ceil(h))}
+  lo=Math.max(0,lo);hi=Math.min(24,Math.max(hi,lo+1));
+  const y=t=>Math.round((t-(t0+lo*H))/H*PX);
+  const blocks=[...ps,...ss].sort((p,q)=>p.a-q.a),ends=[];blocks.forEach(x=>{let i=ends.findIndex(e=>e<=x.a);if(i<0){i=ends.length;ends.push(0)}ends[i]=x.b;x.lane=i});const L=Math.max(1,ends.length);
+  const hours=[...Array(hi-lo+1)].map((_,i)=>`<div class="hl" style="top:${i*PX}px"><span>${lo+i}</span></div>`).join('');
+  const bl=blocks.map(x=>{const p=proj(x.project),h=Math.max(22,y(x.b)-y(x.a));
+    return `<div class="blk${x.plan?' plan':''}${x.end===null?' run':''}" data-a="edit" data-id="${esc(x.id)}" style="top:${y(x.a)}px;height:${h}px;left:calc(64px + (100% - 72px)*${x.lane}/${L});width:calc((100% - 72px)/${L} - 4px);--c:${esc(p.color)}"><b>${esc(x.title||p.name)}</b>${h>36?`<span>${x.plan?'previste '+fdur(x.hours*H):hm(x.a)+'–'+(x.end?hm(x.b):'in corso')}${x.title&&x.project?' · '+esc(p.name):''}</span>`:''}</div>`}).join('');
+  const nt=ns.map(e=>`<button type="button" class="nt" data-a="edit" data-id="${esc(e.id)}" style="top:${y(e.at)-11}px;--c:${esc(proj(e.project).color)}" title="Appunto delle ${hm(e.at)}"><i></i><span>${esc(e.title||(e.note||'').split('\n')[0].slice(0,60)||'Appunto')}</span></button>`).join('');
+  const nl=k===dkey(now)?`<div class="nowl" style="top:${y(now)}px"></div>`:'';
+  return `<div class="dtl" style="height:${(hi-lo)*PX}px">${hours}${bl}${nt}${nl}</div>`}
+
 /* ---------- OGGI ---------- */
 function vOggi(){
   const r=running(),dayEntries=notes().filter(e=>!isClose(e)&&(dkey(e.at)===day||(e.sessions||[]).some(([a,b])=>dkey(a)===day||(b&&dkey(b)===day)))&&!(e.planned&&!(e.sessions||[]).length&&e.at>Date.now()&&dkey(e.at)!==day));
@@ -105,14 +142,16 @@ function vOggi(){
   const isT=day===dkey(Date.now()),c=closeOf(day);
   const row=e=>{const p=proj(e.project),run=(e.sessions||[]).some(s=>!s[1]),d=(e.sessions||[]).filter(([a])=>dkey(a)===day).reduce((s,[a,b])=>s+((b||Date.now())-a),0);
     return `<div class="entry" data-a="edit" data-id="${esc(e.id)}" tabindex="0">
-     <div class="t">${spanTxt(e,day).split(', ').join('<br>')}</div>
+     <div class="t">${(e.sessions||[]).length||e.planned?spanTxt(e,day).split(', ').join('<br>'):`<span class="ndot" title="Appunto senza orario"></span>${hm(e.at)}`}</div>
      <div><div class="ti">${esc(e.title||'Senza titolo')}${e.planned?` <span class="small mute">· previste ${fdur(e.planned*H)}</span>`:''}</div>${pchip(p)}${ambChip(e)}${tagChips(e)}${e.note?`<div class="note clip">${rnote(e.note)}</div>`:''}</div>
      <div class="d"><span${run?' data-run="1"':''}>${(e.sessions||[]).length?fdur(d):''}</span>${run?'':`<button type="button" class="ghost res" data-a="resume" data-id="${esc(e.id)}" aria-label="Riprendi il tempo" title="Riprendi">▶</button>`}</div></div>`};
   return `${timer}<div class="row" style="justify-content:space-between"><h1 style="margin:0">${isT?'Oggi':esc(fday(fromKey(day),{weekday:'long',day:'numeric',month:'long'}))}</h1>
    <div class="row"><button type="button" class="ghost" data-a="dprev" aria-label="Giorno precedente">‹</button><input type="date" id="dpick" value="${day}" style="width:auto" aria-label="Data"><button type="button" class="ghost" data-a="dnext" aria-label="Giorno successivo">›</button>${isT?'':'<button type="button" class="ghost" data-a="dtoday">Oggi</button>'}</div></div>
    <div class="sum"><span>Effettivo <b>${fdur(tot)}</b></span><span>Pianificato <b>${fdur(pl*H)}</b></span><span class="mute">${dayEntries.length} entry</span></div>
+   ${dayTimeline(day)}
+   <h2 style="margin-top:26px">Entry del giorno</h2>
    ${dayEntries.map(row).join('')||'<div class="empty">Nessuna entry in questo giorno.</div>'}
-   <div class="row" style="margin-top:16px"><button type="button" class="ghost" data-a="newnote">+ Appunto</button><button type="button" class="ghost" data-a="new">+ Tempo a posteriori</button></div>
+   <div class="row" style="margin-top:16px"><button type="button" class="ghost" data-a="newnote">+ Appunto senza orario</button><button type="button" class="ghost" data-a="new">+ Tempo a posteriori</button></div>
    <h2>Chiudi la giornata</h2><form data-f="close" style="display:grid;gap:8px;max-width:760px"><textarea name="c" style="min-height:120px" placeholder="Cosa lascio in sospeso, cosa riprendo domani, cosa è andato bene. Anche qui puoi usare [[temi]] e #tag.">${esc(c&&c.note)}</textarea><div class="row"><button>${c?'Aggiorna':'Chiudi la giornata'}</button>${c?`<span class="small mute">Chiusa alle ${hm(c.at)}</span>`:''}</div></form>`}
 
 /* ---------- PLANNER ---------- */
@@ -152,15 +191,15 @@ let mon=(()=>{const d=new Date();return new Date(d.getFullYear(),d.getMonth(),1)
 const shift=(t,y,m)=>{const d=new Date(t);return new Date(d.getFullYear()+y,d.getMonth()+m,d.getDate()).getTime()};
 function echo(lbl,c){const es=notes().filter(e=>!isClose(e)&&Math.abs(e.start-c)<3.5*864e5);
   return `<div><div style="font-weight:700">${lbl}</div><div class="small mute" style="margin-bottom:4px">intorno al ${esc(fday(c,{day:'numeric',month:'long',year:'numeric'}))}</div>${es.slice(0,5).map(e=>mini(e,esc(fday(e.start)))).join('')||'<p class="small mute" style="margin:0">Ancora niente registrato.</p>'}</div>`}
-const DF0=()=>({q:'',projects:[],themes:[],ambito:'',per:'tutto',from:'',to:'',solo:''});
+const DF0=()=>({q:'',projects:[],themes:[],ambito:'',per:'tutto',from:'',to:'',solo:'',fields:[]});
 let df=DF0(),dview='',dlimit=60;
 const slug=s=>low(s).normalize('NFD').replace(/[̀-ͯ]/g,'').replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'')||'vista';
 const views=()=>sett().views||[];
 const PER={tutto:'Sempre',settimana:'Ultimi 7 giorni',mese:'Ultimi 30 giorni',anno:'Ultimo anno',custom:'Intervallo'};
-const SOLO={'':'Tutte le entry',appunti:'Con appunti',tempo:'Con tempo',pianificate:'Pianificate',chiusure:'Chiusure della giornata'};
+const SOLO={'':'Tutte le entry',senza:'Appunti senza orario',appunti:'Con testo',tempo:'Con tempo',pianificate:'Pianificate',chiusure:'Chiusure della giornata'};
 function dRange(){const now=Date.now();if(df.per==='settimana')return [addDays(now,-7),Infinity];if(df.per==='mese')return [addDays(now,-30),Infinity];if(df.per==='anno')return [addDays(now,-365),Infinity];
   if(df.per==='custom')return [df.from?fromKey(df.from):-Infinity,df.to?addDays(fromKey(df.to),1):Infinity];return [-Infinity,Infinity]}
-const dActive=()=>!!(df.q||df.projects.length||df.themes.length||df.ambito||df.per!=='tutto'||df.solo);
+const dActive=()=>!!(df.q||df.projects.length||df.themes.length||df.ambito||df.per!=='tutto'||df.solo||(df.fields||[]).length);
 function dFiltered(){const [a,b]=dRange(),s=low(df.q);
   return notes().filter(e=>{
     if(e.start<a||e.start>=b)return false;
@@ -169,16 +208,18 @@ function dFiltered(){const [a,b]=dRange(),s=low(df.q);
     if(df.themes.length){const t=thOf(e);if(!df.themes.every(k=>t.has(k)))return false}
     if(df.solo==='appunti'&&!(e.note||'').trim())return false;
     if(df.solo==='tempo'&&!(e.sessions||[]).length)return false;
+    if(df.solo==='senza'&&((e.sessions||[]).length||e.planned||isClose(e)))return false;
     if(df.solo==='pianificate'&&!e.planned)return false;
     if(df.solo==='chiusure'&&!isClose(e))return false;
+    if((df.fields||[]).length&&!df.fields.every(x=>fmatch(fval(e,x.k),x.v)))return false;
     if(s&&!((e.title||'')+' '+(e.note||'')+' '+(e.tags||[]).join(' ')+' '+proj(e.project).name).toLowerCase().includes(s))return false;
     return true}).sort((x,y)=>y.start-x.start)}
 function vDiario(){const sv=views().find(v=>slug(v.name)===dview);
   const themes=[...themeIndex().values()].sort((a,b)=>b.es.length-a.es.length);
   const chip=(lbl,a,v)=>`<button type="button" class="tag on" data-a="${a}" data-v="${esc(v)}" title="Togli il filtro">${lbl} ×</button>`;
   const chips=[...df.projects.map(id=>chip(esc(proj(id).name),'dfrmp',id)),...df.themes.map(k=>chip('#'+esc((themeIndex().get(k)||{l:k}).l),'dfrmt',k)),
-    df.ambito?chip('ambito: '+esc(df.ambito),'dfrma',''):'',df.per!=='tutto'?chip(esc(df.per==='custom'?(df.from||'…')+' → '+(df.to||'…'):PER[df.per]),'dfrmd',''):'',df.solo?chip(esc(SOLO[df.solo]),'dfrms',''):''].join('');
-  return `<div class="row" style="justify-content:space-between;align-items:baseline"><h1 style="margin:0">${sv?esc(sv.name):'Diario'}</h1><span class="mute" id="dcount"></span></div>
+    df.ambito?chip('ambito: '+esc(df.ambito),'dfrma',''):'',df.per!=='tutto'?chip(esc(df.per==='custom'?(df.from||'…')+' → '+(df.to||'…'):PER[df.per]),'dfrmd',''):'',df.solo?chip(esc(SOLO[df.solo]),'dfrms',''):'',...(df.fields||[]).map((x,i)=>chip(esc((fieldKeys().find(y=>y.k===x.k)||{l:x.k}).l)+': '+esc(x.v),'dfrmf',i))].join('');
+  return `<div class="row" style="justify-content:space-between;align-items:baseline"><h1 style="margin:0">${sv?esc(sv.name):'Diario'}</h1><div class="row"><span class="mute" id="dcount"></span><button type="button" data-a="newnote">+ Appunto</button></div></div>
    <div class="dfil">
     <input id="dq" type="search" placeholder="Cerca nel testo, nei titoli, nei tag" value="${esc(df.q)}" aria-label="Cerca">
     <select id="dfp" aria-label="Filtra per progetto"><option value="">+ Progetto</option>${projects().filter(p=>!df.projects.includes(p.id)).map(p=>`<option value="${esc(p.id)}">${esc(p.name)}</option>`).join('')}</select>
@@ -186,6 +227,7 @@ function vDiario(){const sv=views().find(v=>slug(v.name)===dview);
     <select id="dfa" aria-label="Filtra per ambito"><option value="">Ogni ambito</option>${knownAmbiti().filter(a=>!hidden().has(low(a))).map(a=>`<option${low(a)===low(df.ambito)?' selected':''}>${esc(a)}</option>`).join('')}</select>
     <select id="dfd" aria-label="Periodo">${Object.entries(PER).map(([k,l])=>`<option value="${k}"${k===df.per?' selected':''}>${l}</option>`).join('')}</select>
     ${df.per==='custom'?`<input type="date" id="dff" value="${esc(df.from)}" aria-label="Dal"><input type="date" id="dfu" value="${esc(df.to)}" aria-label="Al">`:''}
+    <select id="dfc" aria-label="Filtra per campo"><option value="">+ Campo</option>${fieldKeys().map(x=>`<option value="${esc(x.k)}">${esc(x.l)}</option>`).join('')}</select>
     <select id="dfs" aria-label="Quali entry">${Object.entries(SOLO).map(([k,l])=>`<option value="${k}"${k===df.solo?' selected':''}>${l}</option>`).join('')}</select>
    </div>
    ${chips?`<div class="row" style="margin:4px 0 6px">${chips}</div>`:''}
@@ -196,7 +238,7 @@ function dFill(){const es=dFiltered(),shown=es.slice(0,dlimit),by=new Map();
   const tot=es.reduce((s,e)=>s+edur(e),0);
   $('#dcount').textContent=`${es.length} entry${tot?' · '+fdur(tot):''}`;
   $('#dres').innerHTML=[...by].map(([k,list])=>`<section class="dday"><h3><span class="lk" data-a="dfday" data-d="${k}" title="Solo questo giorno">${esc(fday(fromKey(k),{weekday:'long',day:'numeric',month:'long',year:'numeric'}))}</span></h3>
-     ${list.map(e=>`<article class="dent"><div class="small mute dt">${spanTxt(e,k).split(', ').join('<br>')}${(e.sessions||[]).length?'<br><b>'+fdur(edur(e))+'</b>':''}${e.planned?'<br>prev. '+fdur(e.planned*H):''}</div>
+     ${list.map(e=>`<article class="dent"><div class="small mute dt">${(e.sessions||[]).length||e.planned?spanTxt(e,k).split(', ').join('<br>'):`<span class="ndot" title="Appunto senza orario"></span>${hm(e.at)}`}${(e.sessions||[]).length?'<br><b>'+fdur(edur(e))+'</b>':''}${e.planned?'<br>prev. '+fdur(e.planned*H):''}</div>
       <div><div class="ti" data-a="edit" data-id="${esc(e.id)}">${isClose(e)?'<span class="amb">chiusura</span> ':''}${esc(e.title||(isClose(e)?'':'Senza titolo'))}</div>
       <div>${e.project?pchip(proj(e.project)):''}${ambChip(e)}${tagChips(e)}</div>${e.note?`<div class="note">${rnote(e.note)}</div>`:''}</div></article>`).join('')}</section>`).join('')
     +(es.length>dlimit?`<div class="row" style="margin:16px 0"><button type="button" class="ghost" data-a="dmore">Mostra altre ${Math.min(60,es.length-dlimit)}</button></div>`:'')
@@ -233,6 +275,7 @@ function vTrackPlan(){const now=Date.now(),days=[...Array(7)].map((_,i)=>addDays
     return `<div class="tprow${k===dkey(now)?' today':''}"><div class="tpl"><b>${esc(fday(t,{weekday:'short',day:'numeric'}))}</b><span class="small mute">${fdur(pl*H)} → ${fdur(ac*H)}</span></div>
      <div class="tptrack">${dp.map(p=>`<i class="pb" data-a="edit" data-id="${esc(p.id)}" style="${pos(p.e.at,p.e.at+p.hours*H)};border-color:${esc(proj(p.project).color)}" title="Pianificato: ${esc(p.title||proj(p.project).name)} · ${fdur(p.hours*H)}"><span>${esc(p.title||proj(p.project).name)}</span></i>`).join('')}
       ${ds.map(x=>`<i class="sb" data-a="edit" data-id="${esc(x.id)}" style="${pos(x.start,x.end||now)};background:${esc(proj(x.project).color)}" title="Registrato: ${esc(x.title||proj(x.project).name)} · ${hm(x.start)}–${x.end?hm(x.end):'in corso'}"></i>`).join('')}
+      ${notes().filter(e=>isLoose(e)&&dkey(e.at)===k&&e.at>=a&&e.at<b).map(e=>`<i class="nd" data-a="edit" data-id="${esc(e.id)}" style="left:${(e.at-a)/(b-a)*100}%;--c:${esc(proj(e.project).color)}" title="Appunto delle ${hm(e.at)}: ${esc(e.title||'')}"></i>`).join('')}
       ${k===dkey(now)&&now>a&&now<b?`<i class="nowl" style="left:${(now-a)/(b-a)*100}%"></i>`:''}</div></div>`}).join('');
   const byP=new Map(),g=id=>{if(!byP.has(id))byP.set(id,{p:proj(id),pl:0,ac:0});return byP.get(id)},w1=addDays(tpwk,7);
   ps.filter(p=>{const t=fromKey(p.date);return t>=tpwk&&t<w1}).forEach(p=>g(p.project).pl+=p.hours);
@@ -241,7 +284,7 @@ function vTrackPlan(){const now=Date.now(),days=[...Array(7)].map((_,i)=>addDays
   const ticks=[...Array(hi-lo+1)].map((_,i)=>lo+i).filter(h=>h%3===0||h===lo||h===hi);
   return `<div class="row" style="justify-content:space-between"><h1 style="margin:0">Track &amp; Plan</h1>
    <div class="row"><button type="button" class="ghost" data-a="tpprev" aria-label="Settimana precedente">‹</button><button type="button" class="ghost" data-a="tpnow">${cur?'Questa settimana':'Settimana del '+esc(fday(tpwk,{day:'numeric',month:'short'}))}</button><button type="button" class="ghost" data-a="tpnext" aria-label="Settimana successiva">›</button></div></div>
-   <p class="small mute">Riquadro vuoto: pianificato (dall’ora prevista, per le ore previste). Barra piena: tempo registrato. Tocca un elemento per aprire la entry.</p>
+   <p class="small mute">Riquadro tratteggiato: pianificato (dall’ora prevista, per le ore previste). Barra piena: tempo registrato. Cerchiolino: appunto senza orario. Tocca un elemento per aprire la entry.</p>
    <div class="tp"><div class="tprow axis"><div></div><div class="tpaxis">${ticks.map(h=>`<span style="left:${(h-lo)/(hi-lo)*100}%">${h}</span>`).join('')}</div></div>${rows}</div>
    <h2>Pianificato e registrato per progetto</h2>
    ${tl.map(r=>{const mx=Math.max(r.pl,r.ac,0.01);return `<div class="prow">${pchip(r.p)}<div class="dual"><div class="bar"><i style="width:${r.ac/mx*100}%;background:${esc(r.p.color)}"></i></div><div class="bar"><i class="p" style="width:${r.pl/mx*100}%"></i></div></div><div class="n">${fdur(r.ac*H)} <span class="mute">/ ${fdur(r.pl*H)}</span></div></div>`}).join('')||'<div class="empty">Niente in questa settimana.</div>'}`}
@@ -252,16 +295,31 @@ function vProgetti(){const ps=projects(),tot=id=>segs().filter(e=>e.project===id
   const inl=[...themeIndex().values()].filter(t=>!tags.has(t.k));
   return `<h1>Progetti e tag</h1><form class="row" data-f="padd" style="margin-bottom:18px"><input class="grow" name="n" placeholder="Nome del progetto o cantiere" required aria-label="Nome"><input name="c" placeholder="Commessa" style="width:140px" aria-label="Commessa"><input name="s" list="ambiti" placeholder="Ambito (lavoro)" style="width:180px" aria-label="Ambito"><button>Aggiungi</button></form>
   <datalist id="ambiti">${knownAmbiti().map(a=>`<option value="${esc(a)}">`).join('')}</datalist>
-  ${ps.map(p=>`<div class="entry" tabindex="0" data-a="projedit" data-id="${esc(p.id)}" style="grid-template-columns:minmax(0,1fr) auto"><div>${pchip(p)} <span class="small mute">· ${esc(ambitoOf({project:p.id,tags:[]}))}</span> ${p.code?`<span class="small mute">· ${esc(p.code)}</span>`:''}${p.archived?' <span class="small mute">· archiviato</span>':''}</div><div class="d"><span>${fdur(tot(p.id))}</span><button type="button" class="ghost sm" data-a="dfproj" data-id="${esc(p.id)}" title="Apri nel diario">Diario</button></div></div>`).join('')||'<div class="empty">Nessun progetto. Aggiungine uno qui sopra.</div>'}
+  ${ps.map(p=>`<div class="entry" tabindex="0" data-a="projedit" data-id="${esc(p.id)}" style="grid-template-columns:minmax(0,1fr) auto"><div>${pchip(p)} <span class="small mute">· ${esc(ambitoOf({project:p.id,tags:[]}))}</span> ${p.code?`<span class="small mute">· ${esc(p.code)}</span>`:''}${p.client?`<span class="small mute"> · ${esc(p.client)}</span>`:''}${p.archived?' <span class="small mute">· archiviato</span>':''}</div><div class="d"><span>${fdur(tot(p.id))}</span><button type="button" class="ghost sm" data-a="dfproj" data-id="${esc(p.id)}" title="Apri nel diario">Diario</button></div></div>`).join('')||'<div class="empty">Nessun progetto. Aggiungine uno qui sopra.</div>'}
   <h2>Tag</h2><p class="small mute" style="max-width:68ch;margin-top:-4px">Tocca un tag per vedere il suo percorso nel diario; “Rinomina” lo cambia in tutte le entry (campo tag e #tag nel testo).</p>
   <div>${[...tags].sort((a,b)=>b[1].n-a[1].n).map(([k,v])=>`<span class="tagg"><button type="button" class="tag" data-a="theme" data-k="${esc(k)}">#${esc(v.l)} <span class="mute">&nbsp;${v.n}</span></button><button type="button" class="link sm" data-a="tagren" data-k="${esc(k)}" aria-label="Rinomina ${esc(v.l)}">Rinomina</button></span>`).join('')||'<p class="small mute">Nessun tag ancora.</p>'}</div>
   ${inl.length?`<p class="small mute" style="margin:14px 0 4px">Temi scritti solo nel testo ([[tema]] o #tag)</p><div>${inl.sort((a,b)=>b.es.length-a.es.length).map(t=>`<button type="button" class="tag" data-a="theme" data-k="${esc(t.k)}">${esc(t.l)} <span class="mute">&nbsp;${t.es.length}</span></button>`).join('')}</div>`:''}
+  <h2>Campi personalizzati</h2><p class="small mute" style="max-width:68ch;margin-top:-4px">Informazioni in più per progetti ed entry (oltre a commessa e committente). Si scrivono nei file come normali proprietà e si usano nei filtri del Diario, nelle viste salvate e nelle regole.</p>
+  <div class="grid2" style="align-items:start">${[['project','Dei progetti'],['entry','Delle entry']].map(([sc,l])=>`<div><b>${l}</b>${sc==='project'?'<div class="small mute">committente (sempre presente)</div>':''}${defs()[sc].map((d,i)=>`<div class="entry" data-a="defedit" data-s="${sc}" data-i="${i}" tabindex="0" style="grid-template-columns:minmax(0,1fr) auto;padding:10px 4px"><div>${esc(d.name)}</div><div class="d small mute">${esc(d.type)}${d.type==='scelta'?': '+d.options.map(esc).join(', '):''}</div></div>`).join('')}<button type="button" class="ghost sm" data-a="defadd" data-s="${sc}" style="margin-top:8px">+ Campo</button></div>`).join('')}</div>
   <h2>Ambiti e regole</h2><p class="small mute" style="max-width:68ch;margin-top:-4px">Ogni entry ha un ambito (lavoro, privato, attivismo politico…). Se non lo scrivi nella entry lo decidono, in ordine, le regole qui sotto e poi l’ambito del progetto. Le regole valgono anche per le entry passate.</p>
-  ${(st.rules||[]).map((r,i)=>`<div class="entry" data-a="ruleedit" data-i="${i}" tabindex="0" style="grid-template-columns:minmax(0,1fr) auto"><div>Se ${r.project?`il progetto è <b>${esc(r.project)}</b>`:`ha il tag <b>#${esc(r.tag)}</b>`} → ambito <span class="amb">${esc(r.ambito)}</span></div><div class="d small mute">${i+1}</div></div>`).join('')||'<div class="empty">Nessuna regola.</div>'}
+  ${(st.rules||[]).map((r,i)=>`<div class="entry" data-a="ruleedit" data-i="${i}" tabindex="0" style="grid-template-columns:minmax(0,1fr) auto"><div>Se ${r.project?`il progetto è <b>${esc(r.project)}</b>`:r.tag?`ha il tag <b>#${esc(r.tag)}</b>`:`<b>${esc(r.field)}</b> è <b>${esc(r.value)}</b>`} → ambito <span class="amb">${esc(r.ambito)}</span></div><div class="d small mute">${i+1}</div></div>`).join('')||'<div class="empty">Nessuna regola.</div>'}
   <div class="row" style="margin-top:10px"><button type="button" class="ghost" data-a="ruleadd">+ Regola</button></div>
   <h2>Contesti di visualizzazione</h2><p class="small mute" style="max-width:68ch;margin-top:-4px">Un contesto nasconde alcuni ambiti da tutte le viste, report compresi: utile quando condividi lo schermo. Si cambia dal pulsante nel menu. Nascondere non protegge i file: restano leggibili nel vault.</p>
   ${Object.entries(ctxs()).map(([k,v])=>`<div class="entry" data-a="ctxedit" data-k="${esc(k)}" tabindex="0" style="grid-template-columns:minmax(0,1fr) auto"><div><b>${esc(k)}</b>${k===ctx?' <span class="amb">attivo</span>':''}<br><span class="small mute">${(v.hide||[]).length?'nasconde: '+v.hide.map(esc).join(', '):'mostra tutto'}</span></div><div class="d"></div></div>`).join('')}
   <div class="row" style="margin-top:10px"><button type="button" class="ghost" data-a="ctxadd">+ Contesto</button></div>`}
+function editDef(sc,i){const st=sett(),ds=defs(),d=i!=null?ds[sc][i]:{name:'',type:'testo',options:[]},RES=sc==='entry'?['inizio','sessioni','fine','durata','titolo','progetto','tag','tags','ambito','pianificata','tipo']:['nome','commessa','committente','colore','ambito','archiviato'];
+  modal(`<h2>${i!=null?'Campo':'Nuovo campo'} ${sc==='entry'?'delle entry':'dei progetti'}</h2>
+   <div class="grid2"><label>Nome<input name="n" value="${esc(d.name)}" required placeholder="es. fase, città, impresa"></label><label>Tipo<select name="t">${['testo','numero','data','scelta','sì/no'].map(t=>`<option${t===d.type?' selected':''}>${t}</option>`).join('')}</select></label></div>
+   <label>Opzioni (solo per “scelta”, separate da virgola)<input name="o" value="${esc((d.options||[]).join(', '))}" placeholder="rilievo, progetto, cantiere"></label>
+   <p class="small mute" style="margin:0">Rinominare il campo lo rinomina anche in tutti i file.</p>
+   <div class="row" style="justify-content:space-between"><div class="row"><button>Salva</button><button type="button" class="ghost" data-a="close">Annulla</button></div>${i!=null?`<button type="button" class="ghost" data-a="defdel" data-s="${sc}" data-i="${i}">Elimina</button>`:''}</div>`,
+  f=>{const n=f.n.trim();if(!n)return 'Serve un nome';if(RES.includes(low(n)))return 'Questo nome è già usato da Aika';if(ds[sc].some((x,j)=>j!==i&&low(x.name)===low(n)))return 'Esiste già un campo con questo nome';
+    const nd={name:n,type:f.t,options:f.t==='scelta'?f.o.split(',').map(x=>x.trim()).filter(Boolean):[]},list2=[...ds[sc]];if(i!=null)list2[i]=nd;else list2.push(nd);
+    if(i!=null&&d.name!==n){const ren=o=>{if(!o.fields||!(d.name in o.fields))return;const fl={...o.fields};fl[n]=fl[d.name];delete fl[d.name];put({...o,fields:fl})};(sc==='entry'?list('entry'):list('project')).forEach(ren)}
+    put({...sett(),defs:{...ds,[sc]:list2}})})}
+function chooseFieldValue(k){const l=(fieldKeys().find(x=>x.k===k)||{l:k}).l,vals=fieldValues(k);
+  modal(`<h2>Filtra per ${esc(l)}</h2>${vals.length?`<div>${vals.map(v=>`<button type="button" class="tag" data-a="dfaddf" data-k="${esc(k)}" data-v="${esc(v)}">${esc(v)}</button>`).join('')}</div>`:'<p class="small mute">Nessun valore ancora usato.</p>'}<label>Oppure scrivi il valore<input name="v"></label><div class="row"><button>Filtra</button><button type="button" class="ghost" data-a="close">Annulla</button></div>`,
+  f=>{if(!f.v.trim())return 'Scegli o scrivi un valore';setDf({fields:[...df.fields,{k,v:f.v.trim()}]})})}
 function renameTag(k){const cur=[...notes()].flatMap(e=>e.tags||[]).find(t=>low(t)===k)||k;
   modal(`<h2>Rinomina tag</h2><label>Nuovo nome per #${esc(cur)}<input name="n" value="${esc(cur)}" required></label><p class="small mute">Cambia il tag in tutte le entry (anche quelle nascoste dal contesto) e i #${esc(cur)} scritti nel testo.</p><div class="row"><button>Rinomina</button><button type="button" class="ghost" data-a="close">Annulla</button></div>`,
   f=>{const n=f.n.trim().replace(/^#/,'').replace(/\s+/g,'-');if(!n)return 'Serve un nome';let c=0;
@@ -412,15 +470,16 @@ function reportMd(){const d=reportData();let s=`# Report ${fday(d.a,{day:'numeri
   d.rows.filter(r=>r.a||r.pl).forEach(r=>s+=`- ${r.p.name}: ${fdur(r.a*H)} (pianificato ${fdur(r.pl*H)})\n`);
   if(d.th.size)s+=`\n## Temi\n${[...d.th.values()].map(v=>`${v.l} (${v.n})`).join(', ')}\n`;
   s+='\n## Appunti\n';d.rows.forEach(r=>{if(!r.ns.length)return;s+=`\n### ${r.p.name}\n`;r.ns.forEach(e=>s+=`- ${fday(e.start)} — ${e.title||'Senza titolo'}: ${e.note.replace(/\s+/g,' ').trim()}\n`)});return s}
-function reportCsv(){const d=reportData();const c=v=>'"'+String(v).replace(/"/g,'""')+'"';return 'entry;data;inizio;fine;progetto;ambito;attivita;tag;ore;appunti\n'+d.es.map(e=>[e.id,dkey(e.start),hm(e.start),e.end?hm(e.end):'',proj(e.project).name,e.amb,e.title||'',(e.tags||[]).join(' '),(dur(e)/H).toFixed(2).replace('.',','),(e.note||'').replace(/\s+/g,' ')].map(c).join(';')).join('\n')}
+function reportCsv(){const d=reportData();const c=v=>'"'+String(v).replace(/"/g,'""')+'"';return 'entry;data;inizio;fine;progetto;committente;ambito;attivita;tag;ore;appunti\n'+d.es.map(e=>[e.id,dkey(e.start),hm(e.start),e.end?hm(e.end):'',proj(e.project).name,proj(e.project).client||'',e.amb,e.title||'',(e.tags||[]).join(' '),(dur(e)/H).toFixed(2).replace('.',','),(e.note||'').replace(/\s+/g,' ')].map(c).join(';')).join('\n')}
 
-function editRule(i){const st=sett(),r=i!=null?st.rules[i]:{project:'',tag:'',ambito:''};
+function editRule(i){const st=sett(),r=i!=null?st.rules[i]:{project:'',tag:'',field:'',value:'',ambito:''};
   modal(`<h2>${i!=null?'Regola':'Nuova regola'}</h2>
-   <div class="grid2"><label>Se il progetto è<select name="p"><option value="">—</option>${list('project').sort((a,b)=>a.name.localeCompare(b.name)).map(p=>`<option${low(p.name)===low(r.project)?' selected':''}>${esc(p.name)}</option>`).join('')}</select></label><label>oppure ha il tag<input name="t" value="${esc(r.tag)}" placeholder="es. ullarc"></label></div>
+   <div class="grid2"><label>Se il progetto è<select name="p"><option value="">—</option>${list('project').sort((a,b)=>a.name.localeCompare(b.name)).map(p=>`<option${low(p.name)===low(r.project)?' selected':''}>${esc(p.name)}</option>`).join('')}</select></label><label>oppure ha il tag<input name="t" value="${esc(r.tag)}" placeholder="es. ullarc"></label>
+   <label>oppure il campo<select name="fk"><option value="">—</option>${fieldKeys().map(x=>`<option value="${esc(x.k)}"${x.k===r.field?' selected':''}>${esc(x.l)}</option>`).join('')}</select></label><label>vale<input name="fv" value="${esc(r.value||'')}" placeholder="es. Goldman Sachs"></label></div>
    <label>allora l’ambito è<input name="a" list="ambiti2" value="${esc(r.ambito)}" required placeholder="es. attivismo politico"></label><datalist id="ambiti2">${knownAmbiti().map(a=>`<option value="${esc(a)}">`).join('')}</datalist>
    <div class="row" style="justify-content:space-between"><div class="row"><button>Salva</button><button type="button" class="ghost" data-a="close">Annulla</button></div>${i!=null?`<button type="button" class="ghost" data-a="ruledel" data-i="${i}">Elimina</button>`:''}</div>`,
-  f=>{const p=f.p.trim(),t=f.t.trim().replace(/^#/,''),a=f.a.trim();if(!p&&!t)return 'Scegli un progetto o scrivi un tag';if(!a)return 'Scrivi l’ambito';
-    const rules=[...(st.rules||[])],nr={project:p,tag:p?'':t,ambito:a};if(i!=null)rules[i]=nr;else rules.push(nr);put({...st,rules})})}
+  f=>{const p=f.p.trim(),t=f.t.trim().replace(/^#/,''),a=f.a.trim(),fk=f.fk,fv=f.fv.trim();if(!p&&!t&&!(fk&&fv))return 'Scegli un progetto, un tag o un campo con il suo valore';if(!a)return 'Scrivi l’ambito';
+    const rules=[...(st.rules||[])],nr=p?{project:p,tag:'',field:'',value:'',ambito:a}:t?{project:'',tag:t,field:'',value:'',ambito:a}:{project:'',tag:'',field:fk,value:fv,ambito:a};if(i!=null)rules[i]=nr;else rules.push(nr);put({...st,rules})})}
 function editCtx(k){const st=sett(),c=k?ctxs()[k]:{hide:[]},am=knownAmbiti();
   modal(`<h2>${k?'Contesto':'Nuovo contesto'}</h2><label>Nome<input name="n" value="${esc(k||'')}" required placeholder="es. lavoro, presentazione"></label>
    <div class="small mute">Ambiti da nascondere</div><div class="row">${am.map((a,i)=>`<label style="display:flex;align-items:center;gap:6px;color:var(--ink)"><input type="checkbox" name="h${i}" value="${esc(a)}" ${(c.hide||[]).map(low).includes(low(a))?'checked':''} style="width:20px;min-height:20px">${esc(a)}</label>`).join('')}</div>
@@ -439,7 +498,7 @@ function close(){$('#ov').classList.remove('on');onSub=null}
 const sesRow=(i,s,e)=>`<div class="row ses" data-i="${i}"><input type="date" name="sd${i}" value="${dkey(s)}" style="width:auto" aria-label="Data"><input type="time" name="ss${i}" value="${hm(s)}" style="width:auto" required aria-label="Inizio"><span>–</span><input type="time" name="se${i}" value="${e?hm(e):''}" style="width:auto" aria-label="Fine"${e?'':' placeholder="in corso"'}><button type="button" class="ghost" data-a="sesdel" aria-label="Togli sessione">×</button></div>`;
 // e: entry esistente, oppure null per una nuova (withTime: con una sessione già pronta)
 function editEntry(e,withTime){const isNew=!e,now=Date.now();
-  if(isNew){const t=day===dkey(now)?now:at(fromKey(day),'09:00');e={id:newId(t),kind:'entry',at:t,sessions:withTime?[[t-H,t]]:[],title:'',project:'',tags:[],note:''}}
+  if(isNew){const t=view!=='tracker'||day===dkey(now)?now:at(fromKey(day),'09:00');e={id:newId(t),kind:'entry',at:t,sessions:withTime?[[t-H,t]]:[],title:'',project:'',tags:[],note:'',fields:{}}}
   const ths=[...themeIndex().values()].sort((a,b)=>b.es.length-a.es.length).slice(0,24),ai=ambitoInfo(e),run=(e.sessions||[]).some(s=>!s[1]);
   modal(`<h2>${isNew?(withTime?'Tempo a posteriori':'Nuovo appunto'):run?'Entry in corso':'Entry'} <span class="small mute" style="font-weight:400">${esc(e.id)}</span></h2>
    <label>Titolo<input name="t" value="${esc(e.title)}" placeholder="Es. verifica esecutivi controsoffitti"></label>
@@ -448,7 +507,10 @@ function editEntry(e,withTime){const isNew=!e,now=Date.now();
    <label>Ambito<input name="a" list="ambiti3" value="${esc(e.ambito||'')}" placeholder="automatico: ${esc(ai.a)}"></label><datalist id="ambiti3">${knownAmbiti().map(a=>`<option value="${esc(a)}">`).join('')}</datalist>
    <label>Ore previste<input name="pl" inputmode="decimal" value="${e.planned?esc(String(e.planned).replace('.',',')):''}" placeholder="es. 3 o 2,5"></label></div>
    ${!e.ambito?`<p class="small mute" style="margin:-4px 0 0">Ambito automatico: <b>${esc(ai.a)}</b> (${esc(ai.why)}).</p>`:''}
-   <div><div class="small mute">Tempo (sessioni)</div><div id="seslist">${(e.sessions||[]).map((s,i)=>sesRow(i,s[0],s[1])).join('')}</div>
+   ${fieldsForm(defs().entry,e.fields,'fe_')}
+   ${(()=>{const other=Object.entries(e.fields||{}).filter(([k])=>!defs().entry.some(d=>d.name===k));return other.length?`<p class="small mute" style="margin:0">Altre proprietà: ${other.map(([k,v])=>esc(k)+': '+esc(fstr(v))).join(' · ')}</p>`:''})()}
+   <label class="swt"><input type="checkbox" id="tson" ${(e.sessions||[]).length?'checked':''}> <span><b>Tempo registrato</b><br><span class="small mute">Spento: è un appunto senza orario, ancorato al momento in cui è nato. Acceso: ha inizio e fine.</span></span></label>
+   <div id="sesbox"${(e.sessions||[]).length?'':' hidden'}><div id="seslist">${(e.sessions||[]).map((s,i)=>sesRow(i,s[0],s[1])).join('')}</div>
    <div class="row" style="margin-top:6px"><button type="button" class="ghost" data-a="sesadd">+ Sessione</button>${!isNew&&!run?`<button type="button" class="ghost" data-a="resume" data-id="${esc(e.id)}">▶ Riprendi ora</button>`:''}</div></div>
    <label>Appunti<textarea name="n" id="nt" placeholder="Annota decisioni, problemi, riferimenti. Usa [[tema]] o #tag per collegare questo appunto ad altri progetti.">${esc(e.note)}</textarea></label>
    <div class="row"><button type="button" class="ghost" data-a="sk-new" data-id="${esc(e.id)}">✎ Schizzo a pennino</button><span class="small mute">Diventa un file SVG leggero accanto alla entry.</span></div>
@@ -465,7 +527,7 @@ function editEntry(e,withTime){const isNew=!e,now=Date.now();
     const ph=parseFloat(String(f.pl||'').replace(',','.'));
     const tags=f.g.split(/[,\n]/).map(s=>s.trim().replace(/^#/,'')).filter(Boolean);
     const cur=docs[e.id]||e;
-    const ne={...cur,at:t0,title:f.t.trim(),project:f.p,tags,note:f.n,sessions:ss};
+    const ne={...cur,at:t0,title:f.t.trim(),project:f.p,tags,note:f.n,sessions:$('#tson').checked?ss:[],fields:readFields(defs().entry,f,'fe_',cur.fields)};
     if(f.a.trim())ne.ambito=f.a.trim();else delete ne.ambito;
     if(ph>0)ne.planned=ph;else delete ne.planned;
     put(ne)})}
@@ -476,12 +538,13 @@ function editPlan(date){const t=at(fromKey(date),'09:00');
    <div class="row"><button>Salva</button><button type="button" class="ghost" data-a="close">Annulla</button></div>`,
   f=>{const h=parseFloat(String(f.h).replace(',','.'));if(!(h>0))return 'Indica le ore previste';const a=at(fromKey(f.d),f.o||'09:00');
     put({id:newId(Date.now()),kind:'entry',at:a,sessions:[],title:f.t.trim(),project:f.p,tags:[],note:'',planned:h})})}
-function editProj(p){modal(`<h2>Progetto</h2><label>Nome<input name="n" value="${esc(p.name)}" required></label><label>Commessa<input name="c" value="${esc(p.code||'')}"></label>
+function editProj(p){modal(`<h2>Progetto</h2><label>Nome<input name="n" value="${esc(p.name)}" required></label><label>Commessa<input name="c" value="${esc(p.code||'')}"></label><label>Committente<input name="cl" value="${esc(p.client||'')}"></label>
+   ${fieldsForm(defs().project,p.fields,'fp_')}
    <label>Ambito<input name="s" list="ambiti4" value="${esc(p.ambito||'lavoro')}"></label><datalist id="ambiti4">${knownAmbiti().map(a=>`<option value="${esc(a)}">`).join('')}</datalist>
    <div class="small mute">Colore</div><div class="row">${PAL.map(c=>`<label style="display:flex;align-items:center;gap:6px"><input type="radio" name="k" value="${c}" ${c===p.color?'checked':''} style="width:20px;min-height:20px"><span class="sw" style="background:${c};width:22px;height:22px"></span></label>`).join('')}</div>
    <label style="display:flex;align-items:center;gap:8px;color:var(--ink)"><input type="checkbox" name="a" ${p.archived?'checked':''} style="width:20px;min-height:20px"> Archiviato (non compare nelle nuove entry)</label>
    <div class="row" style="justify-content:space-between"><div class="row"><button>Salva</button><button type="button" class="ghost" data-a="close">Annulla</button></div><button type="button" class="ghost" data-a="projdel" data-id="${esc(p.id)}">Elimina</button></div>`,
-  f=>{if(!f.n.trim())return 'Serve un nome';const clash=list('project').find(o=>o.id!==p.id&&low(o.name)===low(f.n));if(clash)return 'Esiste già un progetto con questo nome';put({...p,name:f.n.trim(),code:f.c.trim(),color:f.k||p.color,archived:!!f.a,ambito:f.s.trim()||'lavoro'})})}
+  f=>{if(!f.n.trim())return 'Serve un nome';const clash=list('project').find(o=>o.id!==p.id&&low(o.name)===low(f.n));if(clash)return 'Esiste già un progetto con questo nome';put({...p,name:f.n.trim(),code:f.c.trim(),client:f.cl.trim(),fields:readFields(defs().project,f,'fp_',p.fields),color:f.k||p.color,archived:!!f.a,ambito:f.s.trim()||'lavoro'})})}
 function copyText(t,label){const ok=()=>status(label+' copiato negli appunti.');
   const fb=()=>modal(`<h2>${esc(label)}</h2><p class="small mute">Seleziona e copia il testo.</p><pre class="copy">${esc(t)}</pre><div class="row"><button type="button" data-a="close">Chiudi</button></div>`,null);
   try{navigator.clipboard.writeText(t).then(ok,fb)}catch(e){fb()}}
@@ -534,7 +597,8 @@ document.addEventListener('click',ev=>{const b=ev.target.closest('[data-a]');if(
    gday:()=>{day=b.dataset.d;location.hash='tracker'},
    mprev:()=>{mon=shift(mon,0,-1);dFill()},mnext:()=>{mon=shift(mon,0,1);dFill()},
    dfrmp:()=>setDf({projects:df.projects.filter(x=>x!==b.dataset.v)}),dfrmt:()=>setDf({themes:df.themes.filter(x=>x!==b.dataset.v)}),
-   dfrma:()=>setDf({ambito:''}),dfrmd:()=>setDf({per:'tutto',from:'',to:''}),dfrms:()=>setDf({solo:''}),
+   dfrma:()=>setDf({ambito:''}),dfrmf:()=>setDf({fields:df.fields.filter((_,i)=>i!==+b.dataset.v)}),dfaddf:()=>{close();setDf({fields:[...df.fields,{k:b.dataset.k,v:b.dataset.v}]})},
+   defadd:()=>editDef(b.dataset.s,null),defedit:()=>editDef(b.dataset.s,+b.dataset.i),defdel:()=>{const ds=defs(),sc=b.dataset.s;put({...sett(),defs:{...ds,[sc]:ds[sc].filter((_,i)=>i!==+b.dataset.i)}});close()},dfrmd:()=>setDf({per:'tutto',from:'',to:''}),dfrms:()=>setDf({solo:''}),
    dfreset:()=>{if(dview){dview='';location.hash='diario'}setDf(DF0())},dfsave:saveView,dmore:()=>{dlimit+=60;dFill()},
    dfupd:()=>{const st=sett();put({...st,views:views().map(v=>slug(v.name)===dview?{...v,f:JSON.parse(JSON.stringify(df))}:v)});status('Vista aggiornata.')},
    dfdel:()=>{const st=sett();put({...st,views:views().filter(v=>slug(v.name)!==dview)});dview='';location.hash='diario';status('Vista eliminata.')},
@@ -565,7 +629,9 @@ document.addEventListener('input',ev=>{if(ev.target.id==='dq'){df.q=ev.target.va
 document.addEventListener('change',ev=>{const t=ev.target;
   if(t.id==='dpick'&&t.value){day=t.value;render()}
   if(t.id==='dfp'&&t.value)setDf({projects:[...df.projects,t.value]});if(t.id==='dft'&&t.value)setDf({themes:[...df.themes,t.value]});
-  if(t.id==='dfa')setDf({ambito:t.value});if(t.id==='dfd')setDf({per:t.value});if(t.id==='dff')setDf({from:t.value});if(t.id==='dfu')setDf({to:t.value});if(t.id==='dfs')setDf({solo:t.value});
+  if(t.id==='dfa')setDf({ambito:t.value});if(t.id==='dfd')setDf({per:t.value});if(t.id==='dff')setDf({from:t.value});if(t.id==='dfu')setDf({to:t.value});if(t.id==='dfs')setDf({solo:t.value});if(t.id==='dfc'&&t.value){const k=t.value;t.value='';chooseFieldValue(k)}
+  if(t.id==='tson'){const box=$('#sesbox'),l=$('#seslist');if(t.checked){box.hidden=false;if(!l.querySelector('.ses')){const f=$('#box'),a=new Date(f.querySelector('[name=d]').value+'T'+f.querySelector('[name=h]').value).getTime()||Date.now(),n=Date.now();l.insertAdjacentHTML('beforeend',sesRow(0,a,Math.max(a+60000,Math.min(a+H,n>a?n:a+H))))}}
+    else if(!l.querySelector('.ses')||window.confirm('Togliere il tempo registrato da questa entry? Resta come appunto senza orario.')){l.innerHTML='';box.hidden=true}else t.checked=true}
   if(t.id==='rper'){rp.per=t.value;rp.off=0;render()}if(t.id==='rproj'){rp.proj=t.value;render()}
   if(t.id==='rfrom'){rp.from=t.value;render()}if(t.id==='rto'){rp.to=t.value;render()}});
 

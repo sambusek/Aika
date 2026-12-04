@@ -50,8 +50,11 @@ Tutti i campi sono facoltativi.
 | `ambito` | classificazione (lavoro, privato, attivismo politico…). Se manca la decidono le regole. |
 | `pianificata` | ore previste: `3h`, `2h30`, `90m` o un numero. Una entry con `pianificata` compare nell'agenda; avviandola dal Planner, il tempo reale si registra nella stessa entry. |
 | `tipo` | `chiusura` per la chiusura della giornata. |
+| *altri campi* | campi personalizzati, per esempio `fase: cantiere` o `urgente: true` (vedi `campi:` in `aika.md`). Anche le proprietà aggiunte da altri programmi (per esempio `stato` o `aliases`) vengono lette come campi e conservate. |
 
-Per scrivere a mano una entry con una sola sessione basta anche `inizio` + `fine`. Le proprietà aggiunte da altri programmi (per esempio `stato` o `aliases`) vengono conservate.
+Una entry **senza `sessioni`** (e senza `pianificata`) è un **appunto senza orario**: resta ancorata al momento in cui è nata (`inizio`), e nelle viste del tempo compare come un cerchiolino a quell'ora invece che come un blocco. Dall'app si trasforma in una entry con tempo accendendo "Tempo registrato".
+
+Per scrivere a mano una entry con una sola sessione basta anche `inizio` + `fine`.
 
 ## Configurazione: `aika.md`
 
@@ -61,10 +64,19 @@ tipo: configurazione
 progetti:
   - nome: Uffici Corso Venezia
     commessa: 24-118
+    committente: Goldman Sachs
+    città: Milano          # campo personalizzato dei progetti
     colore: "#2f6fde"
   - nome: Casa nuova
     ambito: privato
   - nome: Ullarc
+campi:                     # campi personalizzati
+  progetti:
+    - nome: città
+  entry:
+    - nome: fase
+      tipo: scelta          # testo, numero, data, scelta, sì/no
+      opzioni: [rilievo, progetto, cantiere]
 regole:
   - se:
       progetto: Ullarc
@@ -74,6 +86,11 @@ regole:
       tag: famiglia
     allora:
       ambito: privato
+  - se:
+      campo: progetto.committente   # campo della entry (es. fase) o del suo progetto
+      valore: Goldman Sachs
+    allora:
+      ambito: riservato
 contesti:
   completo: {}
   lavoro:
@@ -91,7 +108,9 @@ viste:                  # viste salvate del Diario (compaiono nel menu)
       progetti: [Uffici Corso Venezia]
       temi: [controsoffitto]
       periodo: mese     # tutto, settimana, mese, anno, custom (con dal/al)
-      solo: appunti     # appunti, tempo, pianificate, chiusure
+      solo: senza       # senza (appunti senza orario), appunti, tempo, pianificate, chiusure
+      campi:
+        fase: cantiere
 fasce_protette:
   - nome: Sera
     giorni: [lun, mar, mer, gio, ven, dom]
@@ -111,7 +130,7 @@ Note libere: Aika non tocca questo testo.
 In ordine, vince il primo che c'è:
 
 1. il campo `ambito` scritto nella entry;
-2. la prima regola che vale (per progetto o per tag);
+2. la prima regola che vale (per progetto, per tag o per valore di un campo);
 3. l'`ambito` del progetto;
 4. `lavoro`.
 
