@@ -155,3 +155,12 @@ test('telefono rimasto indietro: archivio unico, stato salvato, conflitti equiva
   await s2.sync();
   assert.equal(single + zips, 0);
 });
+
+test('il riepilogo per Claude non crea copie in conflitto', async () => {
+  const { root, dbx, sync } = await setup();
+  await dbx.set('/aika-riepilogo.csv', 'vecchio'); await put(root, 'aika-riepilogo.csv', 'nuovo');
+  sync.derived = k => k === 'aika-riepilogo.csv';
+  await sync.sync();
+  assert.equal(dbx.text('aika-riepilogo.csv'), 'nuovo');
+  assert.equal(tree(root).filter(p => /conflitto/.test(p)).length, 0);
+});

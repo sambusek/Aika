@@ -13,3 +13,4 @@
 - Progetti: si scelgono con `projPick()` (campo nascosto `p` + pannello con ricerca `ppOpen`), non con `<select>`. Appunti: `rnote()` rende il Markdown minimo; `mdApply()` per la barra G/C/S/elenco.
 - Sicurezza: CSP e altri header in `public/_headers` (niente script inline: l'aspetto si applica da `public/skin.js`). Nessun HTML da dati non passati da `esc()`.
 - Periodo condiviso tra le viste: un solo giorno di riferimento `day` (in sessionStorage); ogni vista ne mostra il giorno/settimana/mese/anno. Per spostarsi usare `shiftDay(n)` / `shiftPer(per, ±1)`, mai variabili di periodo proprie della vista.
+- Riepilogo per Claude: `summaryCsv()` / `scheduleSummary()` in main.js scrivono `aika-riepilogo.csv` (file ricavato, `sync.derived`: niente copie in conflitto); impostazione `settings.summary` → `riepilogo_claude:` in aika.md.

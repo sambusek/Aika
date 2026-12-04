@@ -335,6 +335,8 @@ export class DropboxSync {
     if (a.t === 'conflict') {
       // la versione locale si salva come copia in conflitto (verrà caricata al prossimo giro), l'originale prende quella di Dropbox
       const mine = await readLocal(root, a.path);
+      // file ricavati (il riepilogo per Claude): niente copie, vince la versione di questo dispositivo
+      if (this.derived && this.derived(a.k)) { const m = await api.upload('/' + a.rpath, mine, st.remote[a.k] && st.remote[a.k].rev); st.remote[a.k] = { path: m.path_display.replace(/^\/+/, ''), rev: m.rev, hash: m.content_hash }; st.base[a.k] = m.content_hash; return false; }
       const { data, meta } = await api.download('/' + a.rpath);
       let same = false; try { same = !!(this.equiv && this.equiv(a.path, mine, data)); } catch (e) { /* */ }
       if (!same) await writeLocal(root, conflictName(a.path), mine);

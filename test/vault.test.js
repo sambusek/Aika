@@ -270,3 +270,12 @@ test('colori per committente, ambito e tag in aika.md', async () => {
   const txt = await get(root, 'aika.md');
   assert.match(txt, /colori:\n  committenti:\n    Il Prisma: "#7048e8"\n  ambiti:\n    privato: "#f08c00"\n  tag:\n    VMC: "#2b8a3e"/);
 });
+
+test('riepilogo per Claude: impostazione in aika.md', async () => {
+  const root = new FakeDir();
+  await put(root, 'aika.md', '---\nriepilogo_claude:\n  attivo: true\n  escludi: [privato]\n---\n');
+  const docs = {}, v = new Vault(root, docs); await v.load();
+  assert.deepEqual(docs.settings.summary, { on: true, hide: ['privato'] });
+  docs.settings = { ...docs.settings, summary: { on: true, hide: ['privato', 'attivismo politico'] } }; v.save(docs.settings); await v.flush();
+  assert.match(await get(root, 'aika.md'), /riepilogo_claude:\n  attivo: true\n  escludi: \[privato, attivismo politico\]/);
+});

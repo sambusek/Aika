@@ -15,6 +15,7 @@ Un menu laterale (a sinistra; su telefono si apre con ☰) porta alle viste:
 - **Appunti formattati** in Markdown minimo: **grassetto**, *corsivo*, ~~barrato~~ ed elenchi a trattini (pulsanti G, C, S ed elenco; Ctrl+B, Ctrl+I; Invio continua l'elenco).
 - **Colore dei blocchi** nel Tracker per progetto, committente, ambito o tag (menu accanto al periodo); la striscia sopra il calendario diventa la legenda con le ore, e toccandola si sceglie il colore (salvato in `aika.md`).
 - **Periodo condiviso**: spostandosi su una data in una vista (Tracker, Planner, Track & Plan, Equilibrio, Report, calendario del Diario) anche le altre si aprono lì, ciascuna con la sua scala (giorno, settimana, mese, anno).
+- **Riepilogo per Claude**: un CSV con tutte le voci (`aika-riepilogo.csv`), aggiornato da Aika, che Claude legge da Dropbox per report su misura; si possono escludere ambiti.
 - **Aspetto**: automatico, chiaro, pastello o scuro; per il pastello si sceglie la tinta (otto proposte o un colore qualsiasi). Si imposta in Impostazioni e vale per il singolo dispositivo.
 - **Planner**: timeline come Toggl Plan, con una riga per progetto e una barra per ogni pianificazione, anche su più giorni (`fino:`). Ha quattro livelli di zoom (Settimana, Mese, 3 mesi, Anno). Le barre si trascinano per spostarle, si allungano dal bordo destro, e se ne disegnano di nuove trascinando su una riga; la parte più scura di ogni barra è il tempo già registrato.
 - **Track & Plan**: la settimana ora per ora, con il pianificato (riquadri tratteggiati) sopra il registrato (barre piene).

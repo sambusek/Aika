@@ -53,7 +53,7 @@ export function parseMd(text) {
   if (typeof fm !== 'object' || Array.isArray(fm)) fm = {};
   return { fm, body: text.slice(m[0].length) };
 }
-const FLOW = ['giorni', 'tag', 'tags', 'nascondi', 'temi', 'opzioni'];
+const FLOW = ['giorni', 'tag', 'tags', 'nascondi', 'temi', 'opzioni', 'escludi'];
 export function writeMd(fm, body) {
   const doc = new YAML.Document(clean(fm));
   YAML.visit(doc, {
@@ -156,8 +156,11 @@ export function parseConfig(fm, body, newId) {
   // colori dei blocchi quando si colora per committente, ambito o tag (per progetto vale colore del progetto)
   const COLK = { committenti: 'client', ambiti: 'ambito', tag: 'tag' }, colors = { client: {}, ambito: {}, tag: {} };
   if (fm.colori && typeof fm.colori === 'object') for (const [k, d] of Object.entries(COLK)) { const m = fm.colori[k]; if (m && typeof m === 'object') for (const [n, c] of Object.entries(m)) if (/^#[0-9a-f]{3,8}$/i.test(String(c))) colors[d][String(n)] = String(c); }
-  const extra = { ...fm }; ['tipo', 'progetti', 'campi', 'budget', 'obiettivi', 'fasce_protette', 'regole', 'contesti', 'viste', 'colori'].forEach(k => delete extra[k]);
-  const settings = { id: 'settings', kind: 'settings', cap: b.tetto_lavoro != null ? +b.tetto_lavoro || 0 : 35, awake: +b.ore_sveglie_giorno || 17, goals, rules, contexts: contexts || { ...DEFAULT_CONTEXTS }, views, defs, colors };
+  // riepilogo per Claude: un file con tutte le voci, aggiornato da Aika (gli ambiti esclusi non ci finiscono)
+  const rc = fm.riepilogo_claude && typeof fm.riepilogo_claude === 'object' ? fm.riepilogo_claude : null;
+  const summary = { on: !!(rc && rc.attivo), hide: rc && Array.isArray(rc.escludi) ? rc.escludi.map(String) : [] };
+  const extra = { ...fm }; ['tipo', 'progetti', 'campi', 'budget', 'obiettivi', 'fasce_protette', 'regole', 'contesti', 'viste', 'colori', 'riepilogo_claude'].forEach(k => delete extra[k]);
+  const settings = { id: 'settings', kind: 'settings', cap: b.tetto_lavoro != null ? +b.tetto_lavoro || 0 : 35, awake: +b.ore_sveglie_giorno || 17, goals, rules, contexts: contexts || { ...DEFAULT_CONTEXTS }, views, defs, colors, summary };
   return { projects, slots, settings, body, extra };
 }
 export function renderConfig(docs, body, extra = {}) {
@@ -175,6 +178,7 @@ export function renderConfig(docs, body, extra = {}) {
     obiettivi: Object.entries(st.goals || {}).filter(([pid, g]) => name(pid) && +g.h > 0).map(([pid, g]) => ({ progetto: name(pid), ore: +g.h, tipo: g.t === 'max' ? 'tetto' : 'minimo' })),
     viste: (st.views || []).map(v => ({ nome: v.name, filtri: clean({ testo: v.f.q || undefined, progetti: (v.f.projects || []).map(id => name(id) || id), temi: v.f.themes || [], ambito: v.f.ambito || undefined, periodo: v.f.per && v.f.per !== 'tutto' ? v.f.per : undefined, dal: v.f.per === 'custom' ? v.f.from || undefined : undefined, al: v.f.per === 'custom' ? v.f.to || undefined : undefined, solo: v.f.solo || undefined, campi: (v.f.fields || []).length ? Object.fromEntries(v.f.fields.map(x => [x.k, x.v])) : undefined }) })),
     colori: (() => { const c = st.colors || {}, o = clean({ committenti: c.client && Object.keys(c.client).length ? c.client : undefined, ambiti: c.ambito && Object.keys(c.ambito).length ? c.ambito : undefined, tag: c.tag && Object.keys(c.tag).length ? c.tag : undefined }); return Object.keys(o).length ? o : undefined; })(),
+    riepilogo_claude: st.summary && (st.summary.on || (st.summary.hide || []).length) ? { attivo: !!st.summary.on, escludi: st.summary.hide || [] } : undefined,
     fasce_protette: all.filter(o => o.kind === 'slot').map(s => (s.from === s.to ? { nome: s.name, giorni: s.days.map(i => GIORNI[i]), tutto_il_giorno: true } : { nome: s.name, giorni: s.days.map(i => GIORNI[i]), dalle: s.from, alle: s.to })),
     ...extra,
   };

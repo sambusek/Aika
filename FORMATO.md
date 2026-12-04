@@ -174,6 +174,16 @@ colori:
     VMC: "#2b8a3e"
 ```
 
+## Riepilogo per Claude (`riepilogo_claude:` in aika.md e `aika-riepilogo.csv`)
+
+Se attivato, Aika tiene nel vault `aika-riepilogo.csv`: una riga per ogni sessione di tempo (e una per gli appunti senza orario e le pianificazioni) con `entry, data, inizio, fine, ore, previste, fino, progetto, committente, ambito, tag, titolo, tipo, appunti`. È un file ricavato: si rigenera dopo le modifiche, non va modificato a mano, e se due dispositivi lo scrivono insieme vince l'ultimo (nessuna copia in conflitto). Gli ambiti elencati in `escludi` non ci finiscono.
+
+```yaml
+riepilogo_claude:
+  attivo: true
+  escludi: [privato]
+```
+
 ## Note sulla sincronizzazione tra dispositivi
 
 Aprire il vault non riscrive `aika.md`: se una entry cita un progetto che in `aika.md` non c'è (per esempio perché la configurazione non è ancora arrivata da Dropbox), Aika lo usa in memoria e lo scrive in `aika.md` solo quando modifichi la configurazione. Così due dispositivi non si contendono lo stesso file.

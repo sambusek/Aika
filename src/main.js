@@ -30,6 +30,20 @@ const list=k=>Object.values(docs).filter(o=>o&&o.kind===k);
 const status=t=>{$('#status').textContent=t};
 const sett=()=>{const s=docs.settings;return s&&s.kind==='settings'?s:{id:'settings',kind:'settings',cap:35,awake:17,goals:{},rules:[],contexts:{completo:{hide:[]},lavoro:{hide:['privato']}}}};
 
+/* ---------- riepilogo per Claude: un CSV con tutte le voci, rigenerato dopo le modifiche ---------- */
+const SUMMARY='aika-riepilogo.csv';
+function summaryCsv(){const st=sett(),hide=new Set(((st.summary||{}).hide||[]).map(low)),c=v=>{v=String(v??'');return /[",\n\r]/.test(v)?'"'+v.replace(/"/g,'""')+'"':v};
+  const rows=[['entry','data','inizio','fine','ore','previste','fino','progetto','committente','ambito','tag','titolo','tipo','appunti']];
+  const es=list('entry').filter(e=>!hide.has(low(ambitoOf(e)))).sort((a,b)=>a.at-b.at);
+  for(const e of es){const p=proj(e.project),base=[p.name===NOP.name?'':p.name,p.client||'',ambitoOf(e),(e.tags||[]).join(' ')],tail=[e.title||'',isClose(e)?'chiusura':(e.sessions||[]).length?'tempo':e.planned?'pianificata':'appunto',(e.note||'').replace(/\r/g,'')];
+    if((e.sessions||[]).length)e.sessions.forEach(([a,b],i)=>rows.push([e.id,dkey(a),hm(a),b?hm(b):'',b?((b-a)/H).toFixed(2):'',i===0&&e.planned?e.planned:'',i===0?e.until||'':'',...base,...tail.slice(0,2),i===0?tail[2]:'']));
+    else rows.push([e.id,dkey(e.at),hm(e.at),'','',e.planned||'',e.until||'',...base,...tail])}
+  return '\ufeff'+rows.map(r=>r.map(c).join(',')).join('\n')+'\n'}
+let sumT=0,sumLast='';
+function scheduleSummary(now){clearTimeout(sumT);if(!vault||!((sett().summary||{}).on))return;sumT=setTimeout(async()=>{try{const txt=summaryCsv();if(txt===sumLast)return;
+  let old='';try{const f=await vault.readAsset(SUMMARY);if(f)old=await f.text()}catch(e){}
+  if(old!==txt){await vault.writeAsset(SUMMARY,new Blob([txt],{type:'text/csv'}));if(sync)scheduleSync()}sumLast=txt}catch(e){console.warn('riepilogo',e)}},now?200:15000)}
+
 /* ---------- aspetto: chiaro, scuro, pastello (per dispositivo) ---------- */
 const SKINS=[['auto','Automatico'],['light','Chiaro'],['pastello','Pastello'],['dark','Scuro']];
 let skin=(()=>{try{return localStorage.getItem('aika-skin')||'auto'}catch(e){return 'auto'}})();
@@ -604,6 +618,11 @@ function vImpostazioni(){return `<h1>Impostazioni</h1>
   <h2>Vault</h2><p class="small" style="max-width:68ch">${mode==='dropbox'?`Il vault è in <b>${DROPBOX_FOLDER}</b>; questo dispositivo ne tiene una copia per lavorare anche senza rete. ${dbxLine()}`:mode==='folder'?`I dati sono file di testo nella cartella <b>${esc(vault&&vault.root.name||'')}</b>: puoi aprirla anche con Obsidian o con qualsiasi editor.`:'I dati sono file di testo nell’archivio interno di questo browser. Per sincronizzarli tra dispositivi o aprirli con Obsidian, spostali in una cartella.'} Ogni entry è un file <code>AAMMGG-HHMMSS.md</code>; progetti, regole, contesti e viste salvate sono in <code>aika.md</code>.</p>
   <div class="row"><button type="button" class="ghost" data-a="zip">Esporta vault (.zip)</button><button type="button" class="ghost" data-a="imp">Importa vault</button><button type="button" class="ghost" data-a="restore">Importa dalla prima versione</button><button type="button" class="ghost" data-a="toggl">Importa da Toggl (CSV)</button>
   ${'showDirectoryPicker' in window&&mode!=='dropbox'?`<button type="button" class="ghost" data-a="${mode==='folder'?'pick':'move'}">${mode==='folder'?'Cambia cartella':'Sposta in una cartella'}</button>`:''}${mode==='folder'?'<button type="button" class="ghost" data-a="rescan">Rileggi i file</button>':''}${mode==='dropbox'?'<button type="button" class="ghost" data-a="dbxSync">Sincronizza ora</button><button type="button" class="ghost" data-a="dbxOff">Scollega Dropbox</button>':`<button type="button" class="ghost" data-a="dbxConnect">Collega Dropbox</button>`}</div>
+  <h2>Riepilogo per Claude</h2>
+  <p class="small mute" style="margin-top:0">Aika tiene nel vault un file <code>${SUMMARY}</code> con tutte le voci (data, orari, ore, progetto, committente, ambito, tag, titolo, appunti), aggiornato dopo ogni modifica. Con Dropbox collegato a Claude, puoi chiedere report su misura: Claude legge quel file in un colpo solo invece di migliaia di entry.</p>
+  <label class="swt"><input type="checkbox" id="sumon" ${(sett().summary||{}).on?'checked':''}> <span><b>Tieni aggiornato il riepilogo</b><br><span class="small mute">Vale per tutti i dispositivi (è scritto in aika.md).</span></span></label>
+  <div class="row" style="margin-top:8px;gap:6px 14px"><span class="small mute">Non includere gli ambiti:</span>${knownAmbiti().map(a=>`<label class="swt" style="padding:4px 10px"><input type="checkbox" data-sumhide="${esc(a)}" ${((sett().summary||{}).hide||[]).map(low).includes(low(a))?'checked':''}> <span>${esc(a)}</span></label>`).join('')}</div>
+  ${(sett().summary||{}).on?`<p class="small mute">Esempi di richieste a Claude: «Leggi ${SUMMARY} nella cartella aikatime di Dropbox e dimmi quante ore ho dato a Salesforce a novembre, per tipo di attività»; «riassumi gli appunti su #VMC degli ultimi tre mesi».</p>`:''}
   <h2>Aspetto su questo dispositivo</h2><div class="seg skins" role="group" aria-label="Aspetto">${SKINS.map(([v,l])=>`<button type="button" class="${skin===v?'on':''}" data-a="skin" data-v="${v}"><i class="sk-${v}"></i>${l}</button>`).join('')}</div>
   <div class="tints" role="group" aria-label="Tinta del pastello"><span class="small mute">Tinta del pastello</span>${TINTE.map(([c,n])=>`<button type="button" class="${low(tinta)===c?'on':''}" style="--sw:${c}" data-a="tinta" data-v="${c}" title="${n}" aria-label="${n}"></button>`).join('')}<label>Altra<input type="color" id="tinta" value="${esc(tinta)}"></label></div>
   <h2>Contesto su questo dispositivo</h2><p class="small">Attivo: <b>${esc(ctx)}</b>. <button type="button" class="link" data-a="ctx">Cambia</button></p>`}
@@ -1054,6 +1073,7 @@ document.addEventListener('change',ev=>{const t=ev.target;
   if(t.id==='paddp'&&t.value){const p=t.value;t.value='';const ds=pRange(),td=dkey(Date.now());editPlan(ds.some(x=>dkey(x)===td)?td:dkey(ds[0]),{project:p})}
   if((t.id==='rstart'||t.id==='rday')&&$('#rstart').value&&$('#rday').value){const ns=new Date($('#rday').value+'T'+$('#rstart').value).getTime();if(!isNaN(ns))setRunStart(ns)}
   if(t.id==='tkcby'){tk.color=t.value;saveTk();render()}
+  if(t.id==='sumon'||t.dataset.sumhide!=null){const st=sett(),sm={on:false,hide:[],...(st.summary||{})};if(t.id==='sumon')sm.on=t.checked;else{const a=t.dataset.sumhide;sm.hide=t.checked?[...new Set([...sm.hide,a])]:sm.hide.filter(x=>low(x)!==low(a))}put({...st,summary:sm});sumLast='';scheduleSummary(true)}
   if(t.id==='tkmode'){tk.mode=t.value;saveTk();render()}
   if(t.id==='dfp'&&t.value)setDf({projects:[...df.projects,t.value]});if(t.id==='dft'&&t.value)setDf({themes:[...df.themes,t.value]});
   if(t.id==='dfa')setDf({ambito:t.value});if(t.id==='dfd')setDf({per:t.value});if(t.id==='dff')setDf({from:t.value});if(t.id==='dfu')setDf({to:t.value});if(t.id==='dfs')setDf({solo:t.value});if(t.id==='dfc'&&t.value){const k=t.value;t.value='';chooseFieldValue(k)}
@@ -1086,7 +1106,7 @@ async function openRoot(root,m){
   vault.onChange=()=>{VER++;render()};
   vault.onError=e=>status('Errore di scrittura dei file: '+(e&&e.message||e));
   vault.onProgress=(n,t)=>status(`Salvo i file: ${n} di ${t}…`);
-  vault.onSaved=()=>{const s=$('#status');if(s&&/^Salvo/.test(s.textContent))status('');if(sync)scheduleSync()};
+  vault.onSaved=()=>{scheduleSummary();const s=$('#status');if(s&&/^Salvo/.test(s.textContent))status('');if(sync)scheduleSync()};
   status('Leggo i file…');
   try{await vault.load();VER++}catch(e){status('Non riesco a leggere la cartella: '+e.message);ready=false;render();return}
   mode=m;try{localStorage.setItem('aika-mode',m)}catch(e){}
@@ -1126,7 +1146,7 @@ function connectDropbox(){
 async function openDropbox(){
   const r=await navigator.storage.getDirectory(),root=await r.getDirectoryHandle('Aika-Dropbox',{create:true});
   try{navigator.storage.persist&&navigator.storage.persist()}catch(e){}
-  sync=new DropboxSync(root,dropboxApi(dbxAuth()));sync.onStatus=badge;sync.equiv=(p,a,b)=>{if(!/\.md$/i.test(p))return false;const d=new TextDecoder();return normMd(d.decode(a))===normMd(d.decode(b))};sync.onChunk=()=>{if(vault)return vault.rescan()};
+  sync=new DropboxSync(root,dropboxApi(dbxAuth()));sync.onStatus=badge;sync.derived=k=>k===SUMMARY;sync.equiv=(p,a,b)=>{if(!/\.md$/i.test(p))return false;const d=new TextDecoder();return normMd(d.decode(a))===normMd(d.decode(b))};sync.onChunk=()=>{if(vault)return vault.rescan()};
   let empty=true;for await(const [n] of root.entries())if(!n.startsWith('.')){empty=false;break}
   if(empty){
     // dispositivo nuovo: si apre appena arrivano la configurazione e le entry più recenti; il resto continua sotto
