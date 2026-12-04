@@ -93,3 +93,18 @@ test('lo stato di sincronizzazione sopravvive a un riavvio', async () => {
   assert.equal(dbx.text('Voci/a.md'), 'cambiata dopo il riavvio');
   assert.equal(tree(root).filter(p => /conflitto/.test(p)).length, 0);
 });
+
+test('un file rifiutato da Dropbox non blocca gli altri', async () => {
+  const { root, dbx, sync } = await setup();
+  for (let i = 0; i < 30; i++) await dbx.set(`/e${i}.md`, 'x' + i);
+  await put(root, 'cattivo.md', 'no'); await put(root, 'buono.md', 'sì');
+  const up = dbx.upload.bind(dbx);
+  dbx.upload = async (path, data, rev) => { if (/cattivo/.test(path)) { const e = new Error('Dropbox 400: path/disallowed_name'); e.status = 400; throw e; } return up(path, data, rev); };
+  await sync.sync();
+  assert.equal(tree(root).filter(p => /^e\d+\.md$/.test(p)).length, 30, 'scaricati in parallelo');
+  assert.equal(dbx.text('buono.md'), 'sì');
+  assert.equal(sync.status, 'error');
+  assert.match(sync.error, /1 file non sincronizzati.*cattivo\.md/);
+  dbx.upload = up; await sync.sync();
+  assert.equal(sync.status, 'ok'); assert.equal(dbx.text('cattivo.md'), 'no');
+});

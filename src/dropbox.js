@@ -197,18 +197,31 @@ export class DropboxSync {
           const acts = this.plan(local);
           const work = acts.filter(a => a.t !== 'same' && a.t !== 'forget').length;
           let done = 0;
-          for (const a of acts) {
-            changedLocal = (await this.apply(a)) || changedLocal;
-            if (a.t === 'same' || a.t === 'forget') continue;
+          const failed = [];
+          const step = async a => {
+            try { changedLocal = (await this.apply(a)) || changedLocal; }
+            catch (e) {
+              // senza rete o senza accesso si ferma tutto; un singolo file che Dropbox rifiuta non blocca gli altri
+              if (e.auth || e instanceof TypeError || e.status === 429) throw e;
+              failed.push({ path: a.path || a.k, error: e.message });
+            }
+            if (a.t === 'same' || a.t === 'forget') return;
             done++;
             // con molti file: mostra l'avanzamento e salva lo stato ogni tanto, così un'interruzione non fa ripartire da capo
             if (work > 20 && (done % 10 === 0 || done === work)) this.set('sync', { done, total: work });
             if (done % 200 === 0) await this.saveState();
-          }
+          };
+          // gli scaricamenti vanno in parallelo (prima apertura su un dispositivo nuovo); caricamenti e cancellazioni uno alla volta
+          const downs = acts.filter(a => a.t === 'down'), rest = acts.filter(a => a.t !== 'down');
+          let next = 0;
+          await Promise.all([...Array(Math.min(6, downs.length))].map(async () => { while (next < downs.length) await step(downs[next++]); }));
+          for (const a of rest) await step(a);
+          this.failed = failed;
           await this.saveState();
           this.pending = 0;
         } while (this.again);
-        this.set('ok', { last: Date.now(), error: '', done: 0, total: 0 });
+        if (this.failed && this.failed.length) this.set('error', { last: Date.now(), done: 0, total: 0, error: `${this.failed.length} file non sincronizzati (gli altri sì). Primo: ${this.failed[0].path} — ${this.failed[0].error}` });
+        else this.set('ok', { last: Date.now(), error: '', done: 0, total: 0 });
       } catch (e) {
         const offline = e instanceof TypeError || (typeof navigator !== 'undefined' && navigator.onLine === false);
         this.set(e.auth ? 'auth' : offline ? 'offline' : 'error', { error: e.message });
