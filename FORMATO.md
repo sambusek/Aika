@@ -184,6 +184,25 @@ riepilogo_claude:
   escludi: [privato]
 ```
 
+## Vault di team
+
+Un vault di team è una normale cartella di vault (stesso formato) condivisa su Dropbox con i colleghi. Aika può tenerne aperti più d'uno insieme al vault personale.
+
+- Il suo `aika.md` ha in più il nome del team e i membri, ognuno riconosciuto dall'email del suo account Dropbox:
+
+```yaml
+team: Ufficio tecnico
+membri:
+  - nome: Mauro Sullam
+    sigla: ms
+    email: mauro@example.com
+    ruolo: amministratore   # amministratore | membro | lettore
+```
+
+- Le entry hanno la sigla dell'autore nel nome del file (`261204-093000-ms.md`, così due persone non scrivono mai lo stesso file) e la proprietà `autore: ms`.
+- Le entry di un progetto di team stanno nel vault del team; quelle dei progetti personali nel vault personale. Se una entry cambia progetto passando da un vault all'altro, Aika sposta il file (e i suoi schizzi).
+- Ruoli: l'amministratore modifica tutto (entry dei colleghi, progetti, membri); il membro registra e modifica solo le proprie entry; il lettore vede soltanto. I ruoli valgono in Aika: per impedire davvero le modifiche a un lettore, gli si condivide la cartella su Dropbox in sola lettura.
+
 ## Note sulla sincronizzazione tra dispositivi
 
 Aprire il vault non riscrive `aika.md`: se una entry cita un progetto che in `aika.md` non c'è (per esempio perché la configurazione non è ancora arrivata da Dropbox), Aika lo usa in memoria e lo scrive in `aika.md` solo quando modifichi la configurazione. Così due dispositivi non si contendono lo stesso file.

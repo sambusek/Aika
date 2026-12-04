@@ -279,3 +279,29 @@ test('riepilogo per Claude: impostazione in aika.md', async () => {
   docs.settings = { ...docs.settings, summary: { on: true, hide: ['privato', 'attivismo politico'] } }; v.save(docs.settings); await v.flush();
   assert.match(await get(root, 'aika.md'), /riepilogo_claude:\n  attivo: true\n  escludi: \[privato, attivismo politico\]/);
 });
+
+test('vault di team: sigla nei nomi, autore, membri; il vault personale ignora gli oggetti del team', async () => {
+  // vault di team
+  const troot = new FakeDir(), tdocs = {}, tv = new Vault(troot, tdocs); await tv.load(); tv.suffix = 'ms';
+  tdocs.settings = { ...tdocs.settings, team: 'Ufficio tecnico', members: [{ name: 'Mauro Sullam', sigla: 'ms', email: 'mauro@example.com', role: 'amministratore' }, { name: 'Anna Rossi', sigla: 'ar', email: 'anna@example.com', role: 'membro' }] };
+  tdocs.p1 = { id: 'p1', kind: 'project', name: 'Salesforce', client: 'Il Prisma', color: '#2f6fde', ambito: 'lavoro', fields: {} };
+  const id = tv.newEntryId(T(4, 9, 30)); assert.equal(id, '261204-093000-ms');
+  tdocs[id] = { id, kind: 'entry', at: T(4, 9, 30), sessions: [[T(4, 9, 30), T(4, 11, 0)]], title: 'Verifica controsoffitti', project: 'p1', tags: [], note: 'Appunto comune', author: 'ms' };
+  tv.save(tdocs.settings); tv.save(tdocs[id]); await tv.flush();
+  const txt = await get(troot, '261204-093000-ms.md');
+  assert.match(txt, /progetto: Salesforce\n/); assert.match(txt, /autore: ms\n/);
+  assert.match(await get(troot, 'aika.md'), /team: Ufficio tecnico\nmembri:\n  - nome: Mauro Sullam\n    sigla: ms\n    email: mauro@example.com\n    ruolo: amministratore/);
+  const d2 = {}, v2 = new Vault(troot, d2); await v2.load();
+  assert.equal(d2[id].author, 'ms'); assert.equal(d2.settings.members[1].role, 'membro'); assert.equal(d2.settings.team, 'Ufficio tecnico');
+  // vault personale con dentro anche gli oggetti del team (marcati)
+  const proot = new FakeDir(), docs = {}, pv = new Vault(proot, docs); await pv.load();
+  docs.p9 = { id: 'p9', kind: 'project', name: 'Casa', color: '#000', ambito: 'privato', fields: {} };
+  docs['tp1'] = { ...tdocs.p1, id: 'tp1', vault: 't1' };
+  docs[id] = { ...tdocs[id], project: 'tp1', vault: 't1' };
+  pv.save(docs.p9); await pv.flush();
+  const conf = await get(proot, 'aika.md');
+  assert.match(conf, /nome: Casa/); assert.doesNotMatch(conf, /Salesforce/);
+  assert.ok(!tree(proot).includes(id + '.md'));
+  await pv.load();
+  assert.ok(docs[id] && docs.tp1, 'il caricamento del personale non toglie gli oggetti del team');
+});

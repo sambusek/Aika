@@ -3,7 +3,8 @@ import YAML from 'yaml';
 
 export const GIORNI = ['lun', 'mar', 'mer', 'gio', 'ven', 'sab', 'dom'];
 export const CONFIG = 'aika.md';
-export const ENTRY_RE = /^(\d{6}-\d{6})(-\d+)?\.md$/;
+// AAMMGG-HHMMSS.md, con eventuale -2/-3 (stesso secondo) e, nei vault di team, la sigla dell'autore (-ms)
+export const ENTRY_RE = /^(\d{6}-\d{6})(-[a-z0-9]{1,8}){0,2}\.md$/i;
 const pad = n => String(n).padStart(2, '0');
 export const dkey = t => { const d = new Date(t); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`; };
 export const localIso = t => { const d = new Date(t); return `${dkey(t)}T${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`; };
@@ -67,7 +68,7 @@ export function writeMd(fm, body) {
 }
 
 // ---------- entry ----------
-export const ENTRY_KEYS = ['inizio', 'sessioni', 'fine', 'durata', 'titolo', 'progetto', 'tag', 'tags', 'ambito', 'pianificata', 'fino', 'tipo'];
+export const ENTRY_KEYS = ['inizio', 'sessioni', 'fine', 'durata', 'titolo', 'progetto', 'tag', 'tags', 'ambito', 'pianificata', 'fino', 'tipo', 'autore'];
 // projectId(nome) -> id del progetto (creandolo se serve)
 export function parseEntry(id, fm, body, projectId) {
   let note = String(body || '').replace(/^\s*\n/, '');
@@ -98,6 +99,7 @@ export function parseEntry(id, fm, body, projectId) {
   if (fm.fino != null) { const f = fm.fino instanceof Date ? fm.fino.toISOString().slice(0, 10) : String(fm.fino).trim().slice(0, 10); if (/^\d{4}-\d{2}-\d{2}$/.test(f)) e.until = f; }
   if (fm.tipo) e.tipo = String(fm.tipo).trim();
   // tutte le altre proprietà sono campi personalizzati (anche quelli aggiunti da altri programmi): si conservano
+  if (fm.autore != null && String(fm.autore).trim()) e.author = String(fm.autore).trim().toLowerCase();
   e.fields = {}; for (const [k, v] of Object.entries(fm)) if (!ENTRY_KEYS.includes(k) && v !== null && v !== undefined) e.fields[k] = v instanceof Date ? localIso(v) : v;
   return { entry: e, extra: {} };
 }
@@ -114,6 +116,7 @@ export function renderEntry(e, projectName, extra = {}) {
     pianificata: e.planned ? fhours(e.planned) : undefined,
     fino: e.until || undefined,
     tipo: e.tipo || undefined,
+    autore: e.author || undefined,
     ...Object.fromEntries(Object.entries(e.fields || {}).filter(([k]) => !ENTRY_KEYS.includes(k))),
     ...extra,
   };
@@ -159,8 +162,12 @@ export function parseConfig(fm, body, newId) {
   // riepilogo per Claude: un file con tutte le voci, aggiornato da Aika (gli ambiti esclusi non ci finiscono)
   const rc = fm.riepilogo_claude && typeof fm.riepilogo_claude === 'object' ? fm.riepilogo_claude : null;
   const summary = { on: !!(rc && rc.attivo), hide: rc && Array.isArray(rc.escludi) ? rc.escludi.map(String) : [] };
-  const extra = { ...fm }; ['tipo', 'progetti', 'campi', 'budget', 'obiettivi', 'fasce_protette', 'regole', 'contesti', 'viste', 'colori', 'riepilogo_claude'].forEach(k => delete extra[k]);
-  const settings = { id: 'settings', kind: 'settings', cap: b.tetto_lavoro != null ? +b.tetto_lavoro || 0 : 35, awake: +b.ore_sveglie_giorno || 17, goals, rules, contexts: contexts || { ...DEFAULT_CONTEXTS }, views, defs, colors, summary };
+  // vault di team: nome del team e membri con il loro ruolo (amministratore, membro, lettore)
+  const ROLES = ['amministratore', 'membro', 'lettore'];
+  const team = fm.team != null && String(fm.team).trim() ? String(fm.team).trim() : '';
+  const members = Array.isArray(fm.membri) ? fm.membri.filter(m => m && typeof m === 'object' && (m.email || m.sigla)).map(m => ({ name: String(m.nome || '').trim(), sigla: String(m.sigla || '').trim().toLowerCase(), email: String(m.email || '').trim().toLowerCase(), role: ROLES.includes(String(m.ruolo || '').toLowerCase()) ? String(m.ruolo).toLowerCase() : 'membro' })) : [];
+  const extra = { ...fm }; ['tipo', 'progetti', 'campi', 'budget', 'obiettivi', 'fasce_protette', 'regole', 'contesti', 'viste', 'colori', 'riepilogo_claude', 'team', 'membri'].forEach(k => delete extra[k]);
+  const settings = { id: 'settings', kind: 'settings', cap: b.tetto_lavoro != null ? +b.tetto_lavoro || 0 : 35, awake: +b.ore_sveglie_giorno || 17, goals, rules, contexts: contexts || { ...DEFAULT_CONTEXTS }, views, defs, colors, summary, team, members };
   return { projects, slots, settings, body, extra };
 }
 export function renderConfig(docs, body, extra = {}) {
@@ -178,6 +185,8 @@ export function renderConfig(docs, body, extra = {}) {
     obiettivi: Object.entries(st.goals || {}).filter(([pid, g]) => name(pid) && +g.h > 0).map(([pid, g]) => ({ progetto: name(pid), ore: +g.h, tipo: g.t === 'max' ? 'tetto' : 'minimo' })),
     viste: (st.views || []).map(v => ({ nome: v.name, filtri: clean({ testo: v.f.q || undefined, progetti: (v.f.projects || []).map(id => name(id) || id), temi: v.f.themes || [], ambito: v.f.ambito || undefined, periodo: v.f.per && v.f.per !== 'tutto' ? v.f.per : undefined, dal: v.f.per === 'custom' ? v.f.from || undefined : undefined, al: v.f.per === 'custom' ? v.f.to || undefined : undefined, solo: v.f.solo || undefined, campi: (v.f.fields || []).length ? Object.fromEntries(v.f.fields.map(x => [x.k, x.v])) : undefined }) })),
     colori: (() => { const c = st.colors || {}, o = clean({ committenti: c.client && Object.keys(c.client).length ? c.client : undefined, ambiti: c.ambito && Object.keys(c.ambito).length ? c.ambito : undefined, tag: c.tag && Object.keys(c.tag).length ? c.tag : undefined }); return Object.keys(o).length ? o : undefined; })(),
+    team: st.team || undefined,
+    membri: st.members && st.members.length ? st.members.map(m => clean({ nome: m.name || undefined, sigla: m.sigla || undefined, email: m.email || undefined, ruolo: m.role || 'membro' })) : undefined,
     riepilogo_claude: st.summary && (st.summary.on || (st.summary.hide || []).length) ? { attivo: !!st.summary.on, escludi: st.summary.hide || [] } : undefined,
     fasce_protette: all.filter(o => o.kind === 'slot').map(s => (s.from === s.to ? { nome: s.name, giorni: s.days.map(i => GIORNI[i]), tutto_il_giorno: true } : { nome: s.name, giorni: s.days.map(i => GIORNI[i]), dalle: s.from, alle: s.to })),
     ...extra,

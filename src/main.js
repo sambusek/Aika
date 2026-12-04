@@ -6,7 +6,7 @@ import { zipSync, unzipSync } from 'fflate';
 import { get as idbGet, set as idbSet } from 'idb-keyval';
 import { DropboxAuth, DropboxSync, dropboxApi } from './dropbox.js';
 import { readToggl, summarize } from './toggl.js';
-import { DROPBOX_APP_KEY, DROPBOX_FOLDER } from './config.js';
+import { DROPBOX_APP_KEY, DROPBOX_FOLDER, DROPBOX_TEAM_KEY } from './config.js';
 
 
 
@@ -87,7 +87,7 @@ function ambitoInfo(e){
   return {a:'lavoro',why:'predefinito'};
 }
 const ambitoOf=e=>ambitoInfo(e).a;
-const visible=e=>!hidden().has(low(ambitoOf(e)));
+const visible=e=>!hidden().has(low(ambitoOf(e)))&&mineOrAll(e);
 const projVisible=p=>!hidden().has(low(p.ambito||'lavoro'))&&!(sett().rules||[]).some(r=>r.project&&low(r.project)===low(p.name)&&hidden().has(low(r.ambito)));
 const knownAmbiti=()=>{const s=new Set(['lavoro','privato']);list('project').forEach(p=>p.ambito&&s.add(p.ambito));(sett().rules||[]).forEach(r=>s.add(r.ambito));Object.values(ctxs()).forEach(c=>(c.hide||[]).forEach(a=>s.add(a)));list('entry').forEach(e=>e.ambito&&s.add(e.ambito));return [...s]};
 const sphereOfAmbito=a=>low(a)==='lavoro'?'lavoro':'personale';
@@ -116,8 +116,121 @@ const isClose=e=>e.tipo==='chiusura';
 const closeOf=k=>list('entry').find(e=>isClose(e)&&dkey(e.at)===k);
 
 /* ---------- archivio: i file del vault ---------- */
-function put(o){docs[o.id]=o;VER++;render();if(vault)vault.save(o)}
-function del(id){const o=docs[id];if(!o)return;delete docs[id];VER++;render();if(vault)vault.remove(o)}
+/* ---------- vault di team (Dropbox con accesso completo) ----------
+   Il vault personale resta `vault` (con `docs`). Ogni vault di team ha una sua copia locale, un suo Vault e un suo
+   DropboxSync; i suoi progetti ed entry vengono copiati in `docs` con `vault: <id del team>` così le viste li vedono
+   insieme a quelli personali. put()/del() li rimandano al vault giusto, rispettando i ruoli:
+   amministratore (tutto), membro (solo le proprie entry), lettore (niente). */
+const teams=[];let me=null;
+const teamOf=id=>id?teams.find(t=>t.id===id)||null:null;
+const dbxFull=()=>{try{return localStorage.getItem('aika-dbx-full')==='1'}catch(e){return false}};
+const teamKey=()=>{try{return localStorage.getItem('aika-dropbox-team-key')||DROPBOX_TEAM_KEY}catch(e){return DROPBOX_TEAM_KEY}};
+const dbxBase=()=>{try{return localStorage.getItem('aika-dbx-base')||''}catch(e){return ''}};
+const savedTeams=()=>{try{return JSON.parse(localStorage.getItem('aika-teams')||'[]')}catch(e){return []}};
+const storeTeams=()=>{try{localStorage.setItem('aika-teams',JSON.stringify(teams.map(t=>({id:t.id,path:t.path,name:t.name}))))}catch(e){}};
+const teamIdOf=path=>{let h=0;for(const c of low(path))h=(h*31+c.charCodeAt(0))>>>0;return 't'+h.toString(36)};
+const ROLE_L={amministratore:'amministratore',membro:'membro',lettore:'lettore',ospite:'non ancora membro'};
+const mySigla=o=>{const t=teamOf(o&&o.vault);return t&&t.me?t.me.sigla:''};
+// chi può modificare cosa
+function canEdit(o){if(!o||!o.vault)return true;const t=teamOf(o.vault);if(!t)return false;
+  if(t.role==='amministratore')return true;if(t.role!=='membro'||o.kind!=='entry')return false;return !o.author||o.author===(t.me&&t.me.sigla)}
+const canAdmin=t=>!!t&&t.role==='amministratore';
+// in quale vault va un oggetto: progetti e impostazioni dal loro vault, entry dal vault del progetto
+function homeOf(o){if(o.kind==='entry'){const p=o.project&&docs[o.project];return p&&p.kind==='project'?p.vault||null:null}return o.vault||null}
+// copia gli oggetti di un team in docs (marcati con vault)
+function mergeTeam(t){for(const [k,o] of Object.entries(docs))if(o&&o.vault===t.id)delete docs[k];
+  for(const o of Object.values(t.docs))if(o&&(o.kind==='project'||o.kind==='entry'))docs[o.id]={...o,vault:t.id};
+  t.settings=t.docs.settings||{};t.name=t.settings.team||t.name||t.path.split('/').pop();
+  const ms=t.settings.members||[];t.me=me?ms.find(m=>m.email&&m.email===me.email)||null:null;t.role=t.me?t.me.role:'ospite';t.v.suffix=t.me&&t.me.sigla||'';VER++}
+// sposta gli schizzi citati negli appunti quando una entry cambia vault
+async function moveAssets(note,from,to){if(!from||!to||from===to)return;for(const m of String(note||'').matchAll(/!\[\[([^\]]+)\]\]/g)){const n=m[1];try{if(to.assetPath&&to.assetPath(n))continue;const f=await from.readAsset(n);if(f)await to.writeAsset(n,f)}catch(e){}}}
+const vaultOf=home=>home?(teamOf(home)||{}).v||null:vault;
+function deny(o){const t=teamOf(o&&o.vault);status(t?`Nel team «${t.name}» sei ${ROLE_L[t.role]}: ${t.role==='membro'?'puoi modificare solo le tue entry':t.role==='ospite'?'chiedi a un amministratore di aggiungerti ai membri':'puoi solo leggere'}.`:'Non hai i permessi per questa modifica.');VER++;render();return null}
+function put(o){
+  const prev=docs[o.id],home=homeOf(o),t=teamOf(home);
+  if(prev&&!canEdit(prev))return deny(prev);
+  if(home&&!t)return deny(o);
+  let c={...o};delete c.vault;
+  if(t&&c.kind==='entry'&&!prev)c.author=t.me&&t.me.sigla||'';
+  if(t&&c.kind==='entry'&&prev&&!c.author)c.author=prev.author||(t.me&&t.me.sigla)||'';
+  if(!t&&c.kind==='entry')delete c.author;
+  if(t&&!canEdit({...c,vault:t.id}))return deny({...c,vault:t.id});
+  // una entry nasce in un vault di team o cambia vault: nuovo file (con la sigla nel nome) e via dal vault di prima
+  if(c.kind==='entry'&&((prev&&(prev.vault||null)!==home)||(!prev&&t&&!/-[a-z]/i.test(c.id.slice(13))))){
+    if(prev)rawDel(prev);
+    const tv=vaultOf(home);c.id=tv?tv.newEntryId(c.at):c.id;moveAssets(c.note,vaultOf(prev&&prev.vault||null),tv)}
+  if(t){t.docs[c.id]=c;t.v.save(c);docs[c.id]={...c,vault:t.id}}
+  else{docs[c.id]=c;if(vault)vault.save(c)}
+  VER++;render();return docs[c.id]}
+function rawDel(o){const t=teamOf(o.vault);delete docs[o.id];if(t){delete t.docs[o.id];t.v.remove(o)}else if(vault)vault.remove(o)}
+function del(id){const o=docs[id];if(!o)return;if(!canEdit(o))return deny(o);rawDel(o);VER++;render()}
+// impostazioni del team (nome, membri): solo gli amministratori
+function putTeamSettings(t,s){if(!canAdmin(t))return deny({vault:t.id,kind:'settings'});t.docs.settings={...t.docs.settings,...s,id:'settings',kind:'settings'};t.v.save(t.docs.settings);mergeTeam(t);render()}
+
+async function teamRoot(id){const r=await navigator.storage.getDirectory();return r.getDirectoryHandle('Aika-team-'+id,{create:true})}
+async function openTeam(cfg,{first}={}){
+  if(teams.some(t=>t.id===cfg.id))return teams.find(t=>t.id===cfg.id);
+  const root=await teamRoot(cfg.id),tdocs={},v=new Vault(root,tdocs);
+  const t={id:cfg.id,path:cfg.path,name:cfg.name||cfg.path.split('/').pop(),root,v,docs:tdocs,role:'ospite',me:null,settings:{}};
+  t.sync=new DropboxSync(root,dropboxApi(dbxAuth(),cfg.path));t.sync.tag=appKey()+'|'+low(cfg.path);
+  t.sync.equiv=sync.equiv;t.sync.onStatus=()=>badge();
+  v.onChange=()=>{mergeTeam(t);render()};v.onSaved=()=>scheduleSync();v.onError=e=>status(`Errore nel vault di team «${t.name}»: `+(e&&e.message||e));
+  teams.push(t);storeTeams();
+  let empty=true;for await(const [n] of root.entries())if(!n.startsWith('.')){empty=false;break}
+  if(empty||first){status(`Scarico il vault di team «${t.name}»…`);try{await t.sync.sync()}catch(e){}}
+  await v.load();mergeTeam(t);storeTeams();render();if(!empty)t.sync.sync().then(ch=>{if(ch)v.rescan()});status('');return t}
+async function forgetTeam(t){if(!window.confirm(`Togliere «${t.name}» da questo dispositivo? I file restano su Dropbox e per gli altri membri.`))return;
+  const i=teams.indexOf(t);if(i>=0)teams.splice(i,1);for(const [k,o] of Object.entries(docs))if(o&&o.vault===t.id)delete docs[k];storeTeams();
+  try{const r=await navigator.storage.getDirectory();await r.removeEntry('Aika-team-'+t.id,{recursive:true})}catch(e){}VER++;render()}
+const initials=n=>low(String(n||'').split(/\s+/).filter(Boolean).map(w=>w[0]).join('')).normalize('NFD').replace(/[^a-z0-9]/g,'').slice(0,3)||'io';
+function createTeamDialog(){modal(`<h2>Nuovo vault di team</h2><p class="small mute" style="margin:0">Aika crea su Dropbox la cartella «Aika team …»; poi la condividi dal sito o dall’app di Dropbox con i colleghi (permesso «può modificare» per i membri, «può vedere» per i lettori).</p>
+   <label>Nome del team<input name="n" required placeholder="Ufficio tecnico"></label>
+   <div class="grid2"><label>Il tuo nome<input name="me" value="${esc(me&&me.name||'')}" required></label><label>La tua sigla (nei nomi dei file)<input name="s" value="${esc(initials(me&&me.name))}" required maxlength="6" pattern="[A-Za-z0-9]{1,6}"></label></div>
+   <div class="row"><button>Crea</button><button type="button" class="ghost" data-a="close">Annulla</button></div>`,
+  f=>{const n=f.n.trim(),s=low(f.s.trim());if(!n)return 'Serve un nome';(async()=>{try{
+    const api=dropboxApi(dbxAuth()),path='/Aika team '+n.replace(/[\\/:*?"<>|]/g,' ').trim();
+    if(await api.exists(path+'/aika.md'))throw new Error('Esiste già un vault in '+path);
+    await api.createFolder(path);const id=teamIdOf(path),root=await teamRoot(id),tv=new Vault(root,{});await tv.load();
+    tv.docs.settings={...tv.docs.settings,team:n,members:[{name:f.me.trim(),sigla:s,email:me.email,role:'amministratore'}]};tv.save(tv.docs.settings);await tv.flush();
+    const t=await openTeam({id,path,name:n});await t.sync.sync();status(`Vault di team «${n}» creato in Dropbox${path}. Ora condividi la cartella con i colleghi da Dropbox.`);render()}catch(e){status('Non riesco a creare il vault di team: '+e.message)}})()})}
+async function joinTeamDialog(){status('Cerco i vault su Dropbox…');let ps=[];try{ps=await dropboxApi(dbxAuth()).findVaults()}catch(e){status('Ricerca non riuscita: '+e.message);return}status('');
+  const mine=low(dbxBase()),open=new Set(teams.map(t=>low(t.path)));const cand=ps.filter(p=>low(p)!==mine&&!open.has(low(p)));
+  modal(`<h2>Apri un vault di team</h2><p class="small mute" style="margin:0">Cartelle del tuo Dropbox che contengono un aika.md, comprese quelle che ti hanno condiviso (se non la vedi, accetta prima la condivisione su Dropbox).</p>
+   <div class="ctxlist">${cand.map(p=>`<button type="button" class="ctxopt" data-a="teamjoin" data-p="${esc(p)}"><span class="cn"><b>${esc(p.split('/').pop())}</b><small>${esc(p)}</small></span></button>`).join('')||'<div class="empty">Nessun altro vault trovato.</div>'}</div>
+   <label>Oppure scrivi il percorso<input name="p" placeholder="/Aika team Ufficio tecnico"></label>
+   <div class="row"><button>Apri</button><button type="button" class="ghost" data-a="close">Annulla</button></div>`,
+  f=>{const p=f.p.trim();if(!p)return 'Scegli una cartella';joinTeam(p.startsWith('/')?p:'/'+p)})}
+async function joinTeam(path){close();try{const t=await openTeam({id:teamIdOf(path),path},{first:true});status(t.role==='ospite'?`Hai aperto «${t.name}» in sola lettura: chiedi a un amministratore di aggiungere ${me?me.email:'il tuo indirizzo'} ai membri.`:`Vault di team «${t.name}» aperto: sei ${ROLE_L[t.role]}.`)}catch(e){status('Non riesco ad aprire il vault: '+e.message)}}
+function membersDialog(t){const ms=(t.settings.members||[]).map(m=>({...m})),ro=!canAdmin(t);
+  const row=(m,i)=>`<div class="mrow"><input name="n${i}" value="${esc(m.name)}" placeholder="Nome" aria-label="Nome"${ro?' disabled':''}><input name="s${i}" value="${esc(m.sigla)}" placeholder="Sigla" maxlength="6" aria-label="Sigla"${ro?' disabled':''}><input name="e${i}" type="email" value="${esc(m.email)}" placeholder="Email del suo Dropbox" aria-label="Email"${ro?' disabled':''}><select name="r${i}" aria-label="Ruolo"${ro?' disabled':''}>${['amministratore','membro','lettore'].map(r=>`<option${m.role===r?' selected':''}>${r}</option>`).join('')}</select></div>`;
+  modal(`<h2>Membri di «${esc(t.name)}»</h2><p class="small mute" style="margin:0">Amministratore: modifica tutte le entry, i progetti e i membri. Membro: registra e modifica solo le sue entry. Lettore: vede soltanto. Ognuno è riconosciuto dall’email del suo account Dropbox; la sigla finisce nei nomi dei suoi file. ${ro?'<b>Solo gli amministratori possono cambiare i membri.</b>':''}</p>
+   <div class="mlist">${ms.map(row).join('')}${ro?'':row({name:'',sigla:'',email:'',role:'membro'},ms.length)}</div>
+   <p class="small mute" style="margin:0">I ruoli valgono in Aika. Per impedire davvero le modifiche a un lettore, condividigli la cartella su Dropbox con «può vedere».</p>
+   <div class="row">${ro?'':'<button>Salva</button>'}<button type="button" class="ghost" data-a="close">${ro?'Chiudi':'Annulla'}</button></div>`,
+  ro?null:f=>{const out=[];for(let i=0;i<=ms.length;i++){const n=(f['n'+i]||'').trim(),e=low((f['e'+i]||'').trim()),s=low((f['s'+i]||'').trim())||initials(n);if(!n&&!e)continue;if(!e)return 'Ogni membro ha bisogno della sua email Dropbox';out.push({name:n,sigla:s,email:e,role:f['r'+i]||'membro'})}
+    if(!out.some(m=>m.role==='amministratore'))return 'Serve almeno un amministratore';const sg=out.map(m=>m.sigla);if(new Set(sg).size!==sg.length)return 'Le sigle devono essere diverse';
+    putTeamSettings(t,{members:out})})}
+function teamSection(){
+  if(mode!=='dropbox')return `<p class="small mute">I vault di team funzionano con Dropbox: collega prima Dropbox.</p>`;
+  if(!dbxFull())return `<p class="small mute" style="max-width:70ch;margin-top:0">Un vault di team è una cartella Dropbox condivisa con i colleghi. Serve l’accesso all’intero Dropbox (l’app attuale vede solo la sua cartella): crea l’app «Aika team» su dropbox.com/developers (accesso <b>Full Dropbox</b>) e incolla qui la sua App key. Il tuo vault personale resta dov’è.</p>
+   <form class="row" data-f="teamkey"><input name="k" value="${esc(teamKey())}" placeholder="App key dell’app con accesso completo" autocomplete="off" style="max-width:320px"><button>Passa all’accesso completo</button></form>`;
+  return `<p class="small mute" style="max-width:70ch;margin-top:0">Collegato come <b>${esc(me?me.name||me.email:'…')}</b>${me?` (${esc(me.email)})`:''}. Vault personale: <code>${esc(dbxBase()||'cartella dell’app')}</code>.</p>
+   ${teams.map(t=>`<div class="entry" style="grid-template-columns:minmax(0,1fr) auto"><div><b>${esc(t.name)}</b> <span class="small mute">· ${esc(t.path)} · sei ${ROLE_L[t.role]}${t.me?` (sigla ${esc(t.me.sigla)})`:''} · ${t.sync.status==='ok'?'Dropbox ✓ '+hm(t.sync.last):t.sync.status==='sync'?'sincronizzo…':esc(t.sync.error||t.sync.status)}</span>${t.role==='ospite'?`<div class="small" style="color:#c2410c">Non sei tra i membri: chiedi a un amministratore di aggiungere ${esc(me?me.email:'')}.</div>`:''}</div>
+    <div class="d"><button type="button" class="ghost sm" data-a="teammembers" data-id="${t.id}">Membri</button><button type="button" class="ghost sm" data-a="teamforget" data-id="${t.id}">Togli</button></div></div>`).join('')}
+   <div class="row" style="margin-top:10px"><button type="button" data-a="teamnew">Crea un vault di team</button><button type="button" class="ghost" data-a="teamopen">Apri un vault di team</button></div>`}
+// passaggio all'accesso completo: stessa copia locale, nuova app; poi si cerca la cartella del vault personale
+async function goFull(k){if(!k)return;if(!window.confirm('Aika si ricollegherà a Dropbox con la nuova app. Il vault personale resta dov’è e non si riscarica. Continuare?'))return;
+  if(vault)await vault.flush();try{localStorage.setItem('aika-dropbox-team-key',k);localStorage.setItem('aika-dropbox-key',k);localStorage.setItem('aika-dbx-full','1');localStorage.removeItem('aika-dbx-base');localStorage.removeItem('aika-dropbox-token')}catch(e){}
+  auth=null;dbxAuth().begin(redirectUri())}
+async function findPersonalBase(api){let b=dbxBase();if(b)return b;
+  const ps=await api.findVaults(),c=ps.find(p=>/\/aikatime$/i.test(p))||null;
+  b=c||'/Applicazioni/aikatime';try{localStorage.setItem('aika-dbx-base',b)}catch(e){}return b}
+const authorChip=e=>{if(!e.vault||!e.author)return '';const t=teamOf(e.vault),m=t&&(t.settings.members||[]).find(x=>x.sigla===e.author);return `<span class="achip" title="${esc((m?m.name:e.author)+' · '+(t?t.name:''))}">${esc(e.author.toUpperCase())}</span>`};
+// chi mostrare nelle viste: solo le mie voci (personali e mie nei team) oppure tutto il team
+let who=(()=>{try{return localStorage.getItem('aika-chi')||'io'}catch(e){return 'io'}})();
+const mineOrAll=e=>!e.vault||who==='team'||!e.author||e.author===mySigla(e);
+function whoBadge(){const on=teams.length>0;document.querySelectorAll('.whob').forEach(b=>{b.hidden=!on||!ready;b.textContent=who==='team'?'Team':'Io';b.title=who==='team'?'Mostro le voci di tutto il team: tocca per vedere solo le tue':'Mostro solo le tue voci: tocca per vedere tutto il team';b.classList.toggle('on',who==='team')})}
+
 const newId=t=>vault?vault.newEntryId(t):uid('e');
 
 /* ---------- temi: tag, [[link]] e #tag nel testo ---------- */
@@ -195,7 +308,7 @@ function ppPlace(){if(!ppCur)return;const r=ppCur.wrap.getBoundingClientRect(),p
   pan.style.width=w+'px';pan.style.left=Math.max(8,Math.min(r.left,vw-w-8))+'px';const below=vh-r.bottom;
   if(below<320&&r.top>below){pan.style.top='auto';pan.style.bottom=(vh-r.top+4)+'px';pan.style.maxHeight=Math.min(480,r.top-12)+'px'}else{pan.style.bottom='auto';pan.style.top=(r.bottom+4)+'px';pan.style.maxHeight=Math.min(480,below-12)+'px'}}
 function ppFill(q){const words=low(q).split(/\s+/).filter(Boolean),cur=ppCur.wrap.querySelector('input').value,items=[];let html='';
-  const opt=(id,p)=>{items.push(id);return `<div class="ppo${id===cur?' cur':''}" role="option" data-pp="${esc(id)}" style="--c:${esc(p.color)}"><i></i><span>${esc(p.name)}</span>${p.code?`<small>${esc(p.code)}</small>`:''}${p.archived?'<small>archiviato</small>':''}</div>`};
+  const opt=(id,p)=>{items.push(id);return `<div class="ppo${id===cur?' cur':''}" role="option" data-pp="${esc(id)}" style="--c:${esc(p.color)}"><i></i><span>${esc(p.name)}</span>${p.vault?`<small class="tchip">team ${esc((teamOf(p.vault)||{}).name||'')}</small>`:''}${p.code?`<small>${esc(p.code)}</small>`:''}${p.archived?'<small>archiviato</small>':''}</div>`};
   const ok=p=>projVisible(p)||p.id===cur;
   if(!words.length){html+=opt('',NOP);
     // i più usati di recente, poi tutti per committente
@@ -265,7 +378,7 @@ function tkGrid(ds){const now=Date.now(),td=dkey(now),r=running();
     bl.forEach(x=>{if(cl.length&&x.a>=end)lay();cl.push(x);end=Math.max(end,x.bv)});lay();
     const blocks=bl.map(x=>{const p=proj(x.project),gc=cgroup(x).color,top=y(x.a),h=Math.max(22,y(x.b)-top),run=!x.plan&&x.end===null,full=x.plan?0:(x.end||now)-x.start;
       return `<div class="tb${x.plan?' plan':''}${run?' run':''}${h<40?' xs':h<80?' sm':''}" data-a="edit" data-id="${esc(x.id)}" data-i="${x.plan?'':x.i}" style="top:${top}px;height:${h}px;left:calc(${x.lane} * 100% / ${x.L});width:calc(100% / ${x.L} - 3px);--c:${esc(gc)}" title="${esc((x.title||p.name)+' · '+(x.plan?'previste '+fdur(x.hours*H):hm(x.start)+'–'+(x.end?hm(x.end):'in corso')))}">
-       <b>${esc(x.title||(x.plan?'Pianificato':p.name))}</b><span class="pj">${esc(p.name)}${p.client?`<i> • ${esc(p.client)}</i>`:''}</span>
+       <b>${!x.plan&&x.e.vault&&x.e.author&&x.e.author!==mySigla(x.e)?authorChip(x.e):''}${esc(x.title||(x.plan?'Pianificato':p.name))}</b><span class="pj">${esc(p.name)}${p.client?`<i> • ${esc(p.client)}</i>`:''}</span>
        <span class="du"${run?' data-clock="1"':''}>${x.plan?'previste '+fdur(x.hours*H):clock(full)}</span>${!x.plan&&x.e.note?'<em class="nn" title="Ha appunti"></em>':''}${!x.plan&&!run?'<i class="rs" title="Trascina per cambiare la fine"></i>':''}</div>`}).join('');
     const nts=notes().filter(e=>isLoose(e)&&dkey(e.at)===k).map(e=>{const tt=e.title||(e.note||'').split('\n')[0].slice(0,60)||'Appunto';
       return `<button type="button" class="tn" data-a="edit" data-id="${esc(e.id)}" style="top:${y(e.at)-9}px;--c:${esc(cgroup(e).color)}" title="Appunto delle ${hm(e.at)}: ${esc(tt)}"><i></i><span>${esc(tt)}</span></button>`}).join('');
@@ -277,7 +390,7 @@ function tkGrid(ds){const now=Date.now(),td=dkey(now),r=running();
 function tkRow(e,k){const p=proj(e.project),run=(e.sessions||[]).some(s=>!s[1]),d=(e.sessions||[]).filter(([a])=>dkey(a)===k).reduce((s,[a,b])=>s+((b||Date.now())-a),0);
   return `<div class="entry" data-a="edit" data-id="${esc(e.id)}" tabindex="0">
    <div class="t">${(e.sessions||[]).length||e.planned?spanTxt(e,k).split(', ').join('<br>'):`<span class="ndot" style="--c:${esc(proj(e.project).color)}" title="Appunto senza orario"></span>${hm(e.at)}`}</div>
-   <div><div class="ti">${esc(e.title||'Senza titolo')}${e.planned?` <span class="small mute">· previste ${fdur(e.planned*H)}</span>`:''}</div>${pchip(p)}${p.client?`<span class="small mute"> • ${esc(p.client)}</span>`:''}${ambChip(e)}${tagChips(e)}${e.note?`<div class="note clip">${rnote(e.note)}</div>`:''}</div>
+   <div><div class="ti">${authorChip(e)}${esc(e.title||'Senza titolo')}${e.planned?` <span class="small mute">· previste ${fdur(e.planned*H)}</span>`:''}</div>${pchip(p)}${p.client?`<span class="small mute"> • ${esc(p.client)}</span>`:''}${ambChip(e)}${tagChips(e)}${e.note?`<div class="note clip">${rnote(e.note)}</div>`:''}</div>
    <div class="d"><span${run?' data-run="1"':''}>${(e.sessions||[]).length?clock(d):''}</span>${run?'':`<button type="button" class="ghost res" data-a="resume" data-id="${esc(e.id)}" aria-label="Riprendi il tempo" title="Riprendi">▶</button>`}</div></div>`}
 function tkList(ds){const now=Date.now(),first=e=>{const s=(e.sessions||[]);return s.length?s[0][0]:e.at};
   const out=ds.slice().reverse().map(t=>{const k=dkey(t),t1=addDays(t,1);
@@ -509,7 +622,7 @@ function dFill(){const es=dFiltered(),shown=es.slice(0,dlimit),by=new Map();
   $('#dres').innerHTML=[...by].map(([k,list])=>`<section class="dday"><h3><span class="lk" data-a="dfday" data-d="${k}" title="Solo questo giorno">${esc(fday(fromKey(k),{weekday:'long',day:'numeric',month:'long',year:'numeric'}))}</span></h3>
      ${list.map(e=>`<article class="dent"><div class="small mute dt">${(e.sessions||[]).length||e.planned?spanTxt(e,k).split(', ').join('<br>'):`<span class="ndot" style="--c:${esc(proj(e.project).color)}" title="Appunto senza orario"></span>${hm(e.at)}`}${(e.sessions||[]).length?'<br><b>'+fdur(edur(e))+'</b>':''}${e.planned?'<br>prev. '+fdur(e.planned*H):''}</div>
       <div><div class="ti" data-a="edit" data-id="${esc(e.id)}">${isClose(e)?'<span class="amb">chiusura</span> ':''}${esc(e.title||(isClose(e)?'':'Senza titolo'))}</div>
-      <div>${e.project?pchip(proj(e.project)):''}${ambChip(e)}${tagChips(e)}</div>${e.note?`<div class="note">${rnote(e.note)}</div>`:''}</div></article>`).join('')}</section>`).join('')
+      <div>${authorChip(e)}${e.project?pchip(proj(e.project)):''}${ambChip(e)}${tagChips(e)}</div>${e.note?`<div class="note">${rnote(e.note)}</div>`:''}</div></article>`).join('')}</section>`).join('')
     +(es.length>dlimit?`<div class="row" style="margin:16px 0"><button type="button" class="ghost" data-a="dmore">Mostra altre ${Math.min(60,es.length-dlimit)}</button></div>`:'')
     ||'<div class="empty">Nessuna entry con questi filtri.</div>';
   // a lato: percorso del tema scelto, calendario del mese, ricordi
@@ -561,9 +674,9 @@ function vTrackPlan(){const tpwk=monday(fromKey(day));const now=Date.now(),days=
 function vProgetti(){const ps=projects(),tot=id=>segs().filter(e=>e.project===id).reduce((s,e)=>s+dur(e),0),st=sett();
   const tags=new Map();notes().forEach(e=>(e.tags||[]).forEach(t=>{const k=low(t);if(!tags.has(k))tags.set(k,{l:t,n:0});tags.get(k).n++}));
   const inl=[...themeIndex().values()].filter(t=>!tags.has(t.k));
-  return `<h1>Progetti e tag</h1><form class="row" data-f="padd" style="margin-bottom:18px"><input class="grow" name="n" placeholder="Nome del progetto o cantiere" required aria-label="Nome"><input name="c" placeholder="Commessa" style="width:140px" aria-label="Commessa"><input name="s" list="ambiti" placeholder="Ambito (lavoro)" style="width:180px" aria-label="Ambito"><button>Aggiungi</button></form>
+  return `<h1>Progetti e tag</h1><form class="row" data-f="padd" style="margin-bottom:18px"><input class="grow" name="n" placeholder="Nome del progetto o cantiere" required aria-label="Nome"><input name="c" placeholder="Commessa" style="width:140px" aria-label="Commessa"><input name="s" list="ambiti" placeholder="Ambito (lavoro)" style="width:180px" aria-label="Ambito">${teams.some(canAdmin)?`<select name="v" style="width:auto" aria-label="Dove"><option value="">Personale</option>${teams.filter(canAdmin).map(t=>`<option value="${t.id}">Team: ${esc(t.name)}</option>`).join('')}</select>`:''}<button>Aggiungi</button></form>
   <datalist id="ambiti">${knownAmbiti().map(a=>`<option value="${esc(a)}">`).join('')}</datalist>
-  ${ps.map(p=>`<div class="entry" tabindex="0" data-a="projedit" data-id="${esc(p.id)}" style="grid-template-columns:minmax(0,1fr) auto"><div>${pchip(p)} <span class="small mute">· ${esc(ambitoOf({project:p.id,tags:[]}))}</span> ${p.code?`<span class="small mute">· ${esc(p.code)}</span>`:''}${p.client?`<span class="small mute"> · ${esc(p.client)}</span>`:''}${p.archived?' <span class="small mute">· archiviato</span>':''}</div><div class="d"><span>${fdur(tot(p.id))}</span><button type="button" class="ghost sm" data-a="dfproj" data-id="${esc(p.id)}" title="Apri nel diario">Diario</button></div></div>`).join('')||'<div class="empty">Nessun progetto. Aggiungine uno qui sopra.</div>'}
+  ${ps.map(p=>`<div class="entry" tabindex="0" data-a="projedit" data-id="${esc(p.id)}" style="grid-template-columns:minmax(0,1fr) auto"><div>${pchip(p)} <span class="small mute">· ${esc(ambitoOf({project:p.id,tags:[]}))}</span> ${p.code?`<span class="small mute">· ${esc(p.code)}</span>`:''}${p.client?`<span class="small mute"> · ${esc(p.client)}</span>`:''}${p.archived?' <span class="small mute">· archiviato</span>':''}${p.vault?` <span class="tchip">team ${esc((teamOf(p.vault)||{}).name||'')}</span>`:''}</div><div class="d"><span>${fdur(tot(p.id))}</span><button type="button" class="ghost sm" data-a="dfproj" data-id="${esc(p.id)}" title="Apri nel diario">Diario</button></div></div>`).join('')||'<div class="empty">Nessun progetto. Aggiungine uno qui sopra.</div>'}
   <h2>Tag</h2><p class="small mute" style="max-width:68ch;margin-top:-4px">Tocca un tag per vedere il suo percorso nel diario; “Rinomina” lo cambia in tutte le entry (campo tag e #tag nel testo).</p>
   <div>${[...tags].sort((a,b)=>b[1].n-a[1].n).map(([k,v])=>`<span class="tagg"><button type="button" class="tag" data-a="theme" data-k="${esc(k)}">#${esc(v.l)} <span class="mute">&nbsp;${v.n}</span></button><button type="button" class="link sm" data-a="tagren" data-k="${esc(k)}" aria-label="Rinomina ${esc(v.l)}">Rinomina</button></span>`).join('')||'<p class="small mute">Nessun tag ancora.</p>'}</div>
   ${inl.length?`<p class="small mute" style="margin:14px 0 4px">Temi scritti solo nel testo ([[tema]] o #tag)</p><div>${inl.sort((a,b)=>b.es.length-a.es.length).map(t=>`<button type="button" class="tag" data-a="theme" data-k="${esc(t.k)}">${esc(t.l)} <span class="mute">&nbsp;${t.es.length}</span></button>`).join('')}</div>`:''}
@@ -618,6 +731,7 @@ function vImpostazioni(){return `<h1>Impostazioni</h1>
   <h2>Vault</h2><p class="small" style="max-width:68ch">${mode==='dropbox'?`Il vault è in <b>${DROPBOX_FOLDER}</b>; questo dispositivo ne tiene una copia per lavorare anche senza rete. ${dbxLine()}`:mode==='folder'?`I dati sono file di testo nella cartella <b>${esc(vault&&vault.root.name||'')}</b>: puoi aprirla anche con Obsidian o con qualsiasi editor.`:'I dati sono file di testo nell’archivio interno di questo browser. Per sincronizzarli tra dispositivi o aprirli con Obsidian, spostali in una cartella.'} Ogni entry è un file <code>AAMMGG-HHMMSS.md</code>; progetti, regole, contesti e viste salvate sono in <code>aika.md</code>.</p>
   <div class="row"><button type="button" class="ghost" data-a="zip">Esporta vault (.zip)</button><button type="button" class="ghost" data-a="imp">Importa vault</button><button type="button" class="ghost" data-a="restore">Importa dalla prima versione</button><button type="button" class="ghost" data-a="toggl">Importa da Toggl (CSV)</button>
   ${'showDirectoryPicker' in window&&mode!=='dropbox'?`<button type="button" class="ghost" data-a="${mode==='folder'?'pick':'move'}">${mode==='folder'?'Cambia cartella':'Sposta in una cartella'}</button>`:''}${mode==='folder'?'<button type="button" class="ghost" data-a="rescan">Rileggi i file</button>':''}${mode==='dropbox'?'<button type="button" class="ghost" data-a="dbxSync">Sincronizza ora</button><button type="button" class="ghost" data-a="dbxOff">Scollega Dropbox</button>':`<button type="button" class="ghost" data-a="dbxConnect">Collega Dropbox</button>`}</div>
+  <h2>Vault di team</h2>${teamSection()}
   <h2>Riepilogo per Claude</h2>
   <p class="small mute" style="margin-top:0">Aika tiene nel vault un file <code>${SUMMARY}</code> con tutte le voci (data, orari, ore, progetto, committente, ambito, tag, titolo, appunti), aggiornato dopo ogni modifica. Con Dropbox collegato a Claude, puoi chiedere report su misura: Claude legge quel file in un colpo solo invece di migliaia di entry.</p>
   <label class="swt"><input type="checkbox" id="sumon" ${(sett().summary||{}).on?'checked':''}> <span><b>Tieni aggiornato il riepilogo</b><br><span class="small mute">Vale per tutti i dispositivi (è scritto in aika.md).</span></span></label>
@@ -722,13 +836,14 @@ async function startTimer(o,force){const sl=inSlot(Date.now()),target=o.id?docs[
   day=dkey(now);return true}
 
 /* ---------- REPORT: riepilogo come in Toggl (filtri, ore per giorno, distribuzione, dettaglio) ---------- */
-const DIMS=[['progetto','Progetti'],['committente','Committenti'],['ambito','Ambiti'],['tag','Tag'],['descrizione','Descrizioni'],['giorno','Giorni']];
+const DIMS=[['progetto','Progetti'],['committente','Committenti'],['ambito','Ambiti'],['tag','Tag'],['descrizione','Descrizioni'],['giorno','Giorni'],['persona','Persone']];
 let rpx=(()=>{let o={};try{o=JSON.parse(localStorage.getItem('aika-report'))||{}}catch(e){}return {slice:o.slice||'progetto',by:o.by||'progetto',sub:o.sub??'descrizione'}})(),ropen=new Set();
 const rfil={clients:[],projects:[],tags:[],ambiti:[],q:''};
 const saveRpx=()=>{try{localStorage.setItem('aika-report',JSON.stringify(rpx))}catch(e){}};
 // gruppo di una sessione per una dimensione: chiave, etichetta, colore
 function gby(x,by){const e=x.e||x,cs=sett().colors||{};
   if(by==='descrizione'){const t=(x.title||e.title||'').trim();return {by,k:low(t),label:t||'(senza descrizione)',color:proj(x.project).color}}
+  if(by==='persona'){const t=teamOf(e.vault),a=e.vault?e.author||'':'',m=t&&(t.settings.members||[]).find(x=>x.sigla===a);return {by,k:a||'~io',label:!e.vault||a===mySigla(e)?'Io':m?m.name:a.toUpperCase()||'?',color:!e.vault||a===mySigla(e)?'#2f6fde':autoColor(a)}}
   if(by==='giorno'){const k=dkey(x.start||e.at);return {by,k,label:fday(fromKey(k),{weekday:'short',day:'numeric',month:'short'}),color:'#8a8a84'}}
   if(by==='committente'){const c=proj(x.project).client||'';return {by,k:c,label:c||'Senza committente',color:c?((cs.client||{})[c]||autoColor(c)):NOC}}
   if(by==='ambito'){const a=x.amb||ambitoOf(e);return {by,k:a,label:a,color:(cs.ambito||{})[a]||(low(a)==='lavoro'?'#2f6fde':low(a)==='privato'?'#e67700':autoColor(a))}}
@@ -944,6 +1059,8 @@ function editEntry(e,withTime,pre){const isNew=!e,now=Date.now();
     if(ph>0&&f.pu&&f.pu>dkey(t0))ne.until=f.pu;else delete ne.until;
     put(ne)});
   $('#ov').classList.add('full');const sd=$('#edside');if(sd&&window.innerWidth>=900)sd.open=true;
+  if(!isNew&&!canEdit(e)){const bx=$('#box'),t=teamOf(e.vault),m=t&&(t.settings.members||[]).find(x=>x.sigla===e.author);bx.querySelectorAll('input,textarea,select,.ppb,.mdbar button,[data-a=sk-new],[data-a=edel],[data-a=sesadd],[data-a=resume]').forEach(x=>{x.disabled=true});
+    const back=bx.querySelector('.edback');back.type='button';back.dataset.a='close';bx.querySelector('.edkind').insertAdjacentHTML('beforeend',` <span class="tchip">sola lettura · ${esc(m?m.name:e.author||'')}${t?' · '+esc(t.name):''}</span>`);return}
   setTimeout(()=>{const t=e.title?$('#nt'):$('#box [name=t]');if(t){t.focus();if(t.id==='nt'){t.selectionStart=t.selectionEnd=t.value.length;t.scrollTop=t.scrollHeight}}},40)}
 function editPlan(date,o){o=o||{};
   modal(`<h2>Pianifica</h2><div class="grid2"><label>Progetto${projPick(o.project||'')}</label><label>Dal<input type="date" name="d" value="${esc(date)}" required></label><label>Al (compreso)<input type="date" name="u" value="${esc(o.until||date)}"></label><label>Dalle<input type="time" name="o" value="09:00"></label><label>Ore previste in tutto<input name="h" inputmode="decimal" value="${o.until&&o.until!==date?8*Math.max(1,planDays({at:fromKey(date),until:o.until}).length):2}" required></label></div>
@@ -972,7 +1089,7 @@ function render(){if(!ready){$('#view').innerHTML=vWelcome();return}ctxBadge();r
   const sc=$('#tkscroll')||$('#pscroll'),keep=sc&&{k:lastTk,t:sc.scrollTop,l:sc.scrollLeft};
   try{sessionStorage.setItem('aika-day',day)}catch(e){}
   document.body.classList.toggle('wide',view==='tracker'||view==='planner'||view==='report');
-  warnBadge();
+  warnBadge();whoBadge();
   $('#view').innerHTML=V[view]();if(view==='diario')dFill();tick();hydrate();
   const ns=$('#tkscroll');if(ns){const k=tkKey();if(keep&&keep.k===k){ns.scrollTop=keep.t;ns.scrollLeft=keep.l}else tkScrollTo(ns);lastTk=k}
   const np=$('#pscroll');if(np){const k='p:'+pz.zoom+':'+dkey(pRange()[0]);if(keep&&keep.k===k){np.scrollTop=keep.t;np.scrollLeft=keep.l}else pScrollTo(np);lastTk=k}}
@@ -1009,7 +1126,7 @@ document.addEventListener('click',ev=>{const b=ev.target.closest('[data-a]');if(
    tkprev:()=>{day=dkey(addDays(fromKey(day),tk.mode==='week'?-7:-1));render()},tknext:()=>{day=dkey(addDays(fromKey(day),tk.mode==='week'?7:1));render()},
    tkpick:()=>{const i=$('#dpick');try{i.showPicker()}catch(e){i.focus();i.click()}},
    tktab:()=>{tk.tab=b.dataset.v;saveTk();render()},tkday:()=>{day=b.dataset.d;if(tk.mode==='week'){tk.mode='day';tk.tab='cal';saveTk()}render()},
-   closeday:()=>closeDay(b.dataset.d),gowarn:()=>{location.hash='impostazioni';setTimeout(()=>{const e=document.querySelector('#view .echo');e&&e.scrollIntoView({block:'start'})},60)},tkmodeset:()=>{tk.mode=b.dataset.v;saveTk();render()},gcol:()=>{const f=$('#box');f.querySelector('[name=c]').value=b.dataset.v||'#000000';if(!b.dataset.v){const [by,k]=JSON.parse(f.dataset.gk);const st=sett(),c={client:{},ambito:{},tag:{},...(st.colors||{})},key={committente:'client',ambito:'ambito',tag:'tag'}[by];c[key]={...c[key]};delete c[key][k];put({...st,colors:c});close();return}f.requestSubmit()},tkcol:()=>editGroupColor(b.dataset.by,b.dataset.k),cclean:async()=>{const r=await vault.cleanConflicts();render();status(r.removed?`Eliminate ${r.removed} copie uguali all’originale${r.left?`; ne restano ${r.left} con differenze da controllare`:''}.`:'Nessuna copia è uguale all’originale: vanno controllate a mano.')},ppopen:()=>{const w=b.closest('.pp');if(ppCur&&ppCur.wrap===w)ppClose();else ppOpen(w)},rpop:()=>{rpop=!rpop;render();if(rpop)setTimeout(()=>{const i=$('#rstart');i&&i.focus()},0)},rback:()=>{const r=running();if(r)setRunStart(r.start-(+b.dataset.v)*60000);render()},md:()=>{const t=b.closest('form,label,div').querySelector('textarea')||$('#nt');if(t)mdApply(t,b.dataset.v)},skin:()=>{setSkin(b.dataset.v);render()},tinta:()=>{setTinta(b.dataset.v,true);render()},
+   closeday:()=>closeDay(b.dataset.d),teamnew:createTeamDialog,teamopen:joinTeamDialog,teamjoin:()=>joinTeam(b.dataset.p),teammembers:()=>membersDialog(teamOf(b.dataset.id)),teamforget:()=>forgetTeam(teamOf(b.dataset.id)),who:()=>{who=who==='team'?'io':'team';try{localStorage.setItem('aika-chi',who)}catch(e){}VER++;whoBadge();render()},gowarn:()=>{location.hash='impostazioni';setTimeout(()=>{const e=document.querySelector('#view .echo');e&&e.scrollIntoView({block:'start'})},60)},tkmodeset:()=>{tk.mode=b.dataset.v;saveTk();render()},gcol:()=>{const f=$('#box');f.querySelector('[name=c]').value=b.dataset.v||'#000000';if(!b.dataset.v){const [by,k]=JSON.parse(f.dataset.gk);const st=sett(),c={client:{},ambito:{},tag:{},...(st.colors||{})},key={committente:'client',ambito:'ambito',tag:'tag'}[by];c[key]={...c[key]};delete c[key][k];put({...st,colors:c});close();return}f.requestSubmit()},tkcol:()=>editGroupColor(b.dataset.by,b.dataset.k),cclean:async()=>{const r=await vault.cleanConflicts();render();status(r.removed?`Eliminate ${r.removed} copie uguali all’originale${r.left?`; ne restano ${r.left} con differenze da controllare`:''}.`:'Nessuna copia è uguale all’originale: vanno controllate a mano.')},ppopen:()=>{const w=b.closest('.pp');if(ppCur&&ppCur.wrap===w)ppClose();else ppOpen(w)},rpop:()=>{rpop=!rpop;render();if(rpop)setTimeout(()=>{const i=$('#rstart');i&&i.focus()},0)},rback:()=>{const r=running();if(r)setRunStart(r.start-(+b.dataset.v)*60000);render()},md:()=>{const t=b.closest('form,label,div').querySelector('textarea')||$('#nt');if(t)mdApply(t,b.dataset.v)},skin:()=>{setSkin(b.dataset.v);render()},tinta:()=>{setTinta(b.dataset.v,true);render()},
    wprev:()=>{wk=addDays(wk,-7);render()},wnext:()=>{wk=addDays(wk,7);render()},wnow:()=>{wk=monday(Date.now());render()},
    padd:()=>editPlan(b.dataset.d),
    pstart:async()=>{if(await startTimer({id,go:1}))location.hash='tracker'},
@@ -1041,8 +1158,8 @@ document.addEventListener('click',ev=>{const b=ev.target.closest('[data-a]');if(
    rfil:()=>rFilterDialog(b.dataset.k),rclear:()=>{rfil.clients=[];rfil.projects=[];rfil.tags=[];rfil.ambiti=[];rfil.q='';ropen.clear();render()},
    projedit:()=>editProj(docs[id]),projdel:()=>{const n=list('entry').filter(e=>e.project===id).length;if(n&&b.dataset.sure!=='1'){b.dataset.sure='1';b.textContent=n+' entry restano senza progetto: conferma';return}del(id);close()},
    zip:exportZip,toggl:togglDialog,imp:importDialog,pick:()=>pickFolder(false),move:()=>pickFolder(true),rescan:async()=>{await vault.rescan();render();status('File riletti.')},
-   'sk-new':()=>{let n=1;while(vault.assetPath(`${id} schizzo ${n}.svg`))n++;openSketch({vault,baseName:`${id} schizzo ${n}`,onSaved:name=>insertEmbed(name)})},
-   'sk-edit':()=>{const name=b.dataset.file;if(!vault||!vault.assetPath(name)){status('File non trovato nel vault: '+name);return}openSketch({vault,file:name,onSaved:n=>{forgetAsset(n);document.querySelectorAll('img.sk').forEach(i=>{if(i.dataset.file===n){i.removeAttribute('src');delete i.dataset.l}});hydrate()}})},
+   'sk-new':()=>{const pv=$('#box [name=p]'),sv=vaultOf(homeOf({kind:'entry',project:pv?pv.value:''}))||vault;let n=1;while(sv.assetPath(`${id} schizzo ${n}.svg`))n++;openSketch({vault:sv,baseName:`${id} schizzo ${n}`,onSaved:name=>insertEmbed(name)})},
+   'sk-edit':()=>{const name=b.dataset.file,sv=[vault,...teams.map(t=>t.v)].find(v=>v&&v.assetPath(name));if(!sv){status('File non trovato nel vault: '+name);return}openSketch({vault:sv,file:name,onSaved:n=>{forgetAsset(n);document.querySelectorAll('img.sk').forEach(i=>{if(i.dataset.file===n){i.removeAttribute('src');delete i.dataset.l}});hydrate()}})},
    dbxConnect:connectDropbox,dbxSync:()=>runSync(true),dbxOff:disconnectDropbox,
    welcomePick:()=>pickFolder(false),welcomeReopen:reopenFolder,welcomeBrowser:openBrowserStore,
    restore:()=>modal(`<h2>Importa dalla prima versione</h2><p class="small mute">Nella prima versione di Aika (la pagina su claude.ai) vai in Lavori → “Copia backup (JSON)”, poi incolla qui il testo. Ogni elemento diventa un file del vault.</p><textarea name="j" required></textarea><div class="row"><button>Importa</button><button type="button" class="ghost" data-a="close">Annulla</button></div>`,
@@ -1059,10 +1176,11 @@ document.addEventListener('keydown',ev=>{if(ev.key==='Escape'&&rpop){rpop=false;
 $('#ov').addEventListener('click',ev=>{if(ev.target.id==='ov')close()});
 document.addEventListener('submit',async ev=>{ev.preventDefault();const f=ev.target,o=Object.fromEntries(new FormData(f));
   if(f.id==='box'){if(!onSub){close();return}const err=await onSub(o);if(typeof err==='string'&&err!=='keep'){status(err);let m=f.querySelector('.err');if(!m){m=document.createElement('p');m.className='err small';f.prepend(m)}m.textContent=err;return}if(err!=='keep')close();return}
+  if(f.dataset.f==='teamkey'){goFull((o.k||'').trim());return}
   if(f.dataset.f==='start'){tkDraft={t:'',p:''};startTimer({project:o.p,title:(o.t||'').trim()})}
   if(f.dataset.f==='close'){const k=day,c=closeOf(k),txt=(o.c||'').trim(),now=Date.now();
     if(c)put({...c,note:txt});else if(txt){const t=k===dkey(now)?now:at(fromKey(k),'20:00');put({id:newId(t),kind:'entry',at:t,sessions:[],title:'Chiusura della giornata',project:'',tags:[],note:txt,tipo:'chiusura'})}}
-  if(f.dataset.f==='padd'){const n=o.n.trim();if(list('project').some(p=>low(p.name)===low(n))){status('Esiste già un progetto con questo nome.');return}put({id:uid('p'),kind:'project',name:n,code:(o.c||'').trim(),ambito:(o.s||'').trim()||'lavoro',color:PAL[list('project').length%PAL.length]})}});
+  if(f.dataset.f==='padd'){const n=o.n.trim();if(list('project').some(p=>low(p.name)===low(n)&&(p.vault||'')===(o.v||''))){status('Esiste già un progetto con questo nome.');return}put({id:uid('p'),kind:'project',name:n,code:(o.c||'').trim(),ambito:(o.s||'').trim()||'lavoro',color:PAL[list('project').length%PAL.length],...(o.v?{vault:o.v}:{})})}});
 let rqT=0;document.addEventListener('input',ev=>{if(ev.target.id==='rq'){clearTimeout(rqT);const v=ev.target.value;rqT=setTimeout(()=>{rfil.q=v.trim();ropen.clear();const el=$('#rq'),pos=el&&el.selectionStart;$('#view').innerHTML=V[view]();const n=$('#rq');if(n){n.focus();try{n.setSelectionRange(pos,pos)}catch(e){}}},250);return}
   if(ev.target.id==='rfq'){const q=low(ev.target.value);document.querySelectorAll('.rfi').forEach(l=>l.hidden=!!q&&!l.dataset.l.includes(q));return}
   if(ev.target.id==='tinta'){setTinta(ev.target.value,false);document.querySelectorAll('.skins button').forEach(x=>x.classList.toggle('on',x.dataset.v==='pastello'))}
@@ -1090,7 +1208,7 @@ function skThumbs(note){const names=[...String(note||'').matchAll(/!\[\[([^\]\n]
   return names.map(n=>`<img class="sk" data-a="sk-edit" data-file="${esc(n)}" alt="Schizzo" title="Tocca per modificare">`).join('')}
 function insertEmbed(name){const t=$('#nt');if(!t)return;const s='\n![['+name+']]\n',p=t.selectionStart??t.value.length;t.value=t.value.slice(0,p)+s+t.value.slice(p);
   const l=$('#sklist');if(l)l.innerHTML=skThumbs(t.value);status('Schizzo salvato: ricordati di salvare anche la voce.')}
-function hydrate(){if(!vault)return;document.querySelectorAll('img.sk:not([data-l])').forEach(async img=>{img.dataset.l='1';const u=await assetUrl(vault,img.dataset.file);if(u)img.src=u;else{img.alt='Schizzo non trovato: '+img.dataset.file;img.classList.add('miss')}})}
+function hydrate(){if(!vault)return;document.querySelectorAll('img.sk:not([data-l])').forEach(async img=>{img.dataset.l='1';const sv=[vault,...teams.map(t=>t.v)].find(v=>v&&v.assetPath(img.dataset.file))||vault,u=await assetUrl(sv,img.dataset.file);if(u)img.src=u;else{img.alt='Schizzo non trovato: '+img.dataset.file;img.classList.add('miss')}})}
 new MutationObserver(()=>hydrate()).observe(document.body,{childList:true,subtree:true});
 
 /* ---------- vault: apertura, esportazione, importazione ---------- */
@@ -1112,7 +1230,7 @@ async function openRoot(root,m){
   status('Leggo i file…');
   try{await vault.load();VER++}catch(e){status('Non riesco a leggere la cartella: '+e.message);ready=false;render();return}
   mode=m;try{localStorage.setItem('aika-mode',m)}catch(e){}
-  ready=true;document.body.classList.add('ready');ctxBadge();warnBadge();if(vault.converted)status(`Ho convertito ${vault.converted} file del formato precedente in entry; gli originali sono nella cartella “Archivio formato precedente”.`);else status('');route();
+  ready=true;document.body.classList.add('ready');ctxBadge();warnBadge();whoBadge();if(vault.converted)status(`Ho convertito ${vault.converted} file del formato precedente in entry; gli originali sono nella cartella “Archivio formato precedente”.`);else status('');route();
 }
 async function pickFolder(move){
   let h;try{h=await window.showDirectoryPicker({id:'aika-vault',mode:'readwrite'})}catch(e){return}
@@ -1148,32 +1266,39 @@ function connectDropbox(){
 async function openDropbox(){
   const r=await navigator.storage.getDirectory(),root=await r.getDirectoryHandle('Aika-Dropbox',{create:true});
   try{navigator.storage.persist&&navigator.storage.persist()}catch(e){}
-  sync=new DropboxSync(root,dropboxApi(dbxAuth()));sync.onStatus=badge;sync.derived=k=>k===SUMMARY;sync.equiv=(p,a,b)=>{if(!/\.md$/i.test(p))return false;const d=new TextDecoder();return normMd(d.decode(a))===normMd(d.decode(b))};sync.onChunk=()=>{if(vault)return vault.rescan()};
+  let base='';if(dbxFull()){try{const a0=dropboxApi(dbxAuth());base=await findPersonalBase(a0);me=await a0.me();try{localStorage.setItem('aika-me',JSON.stringify(me))}catch(e){}}catch(e){try{me=JSON.parse(localStorage.getItem('aika-me')||'null')}catch(x){}base=dbxBase()||base;if(e.auth)status(e.message)}}
+  sync=new DropboxSync(root,dropboxApi(dbxAuth(),base));sync.tag=appKey()+'|'+low(base);sync.onStatus=badge;sync.derived=k=>k===SUMMARY;sync.equiv=(p,a,b)=>{if(!/\.md$/i.test(p))return false;const d=new TextDecoder();return normMd(d.decode(a))===normMd(d.decode(b))};sync.onChunk=()=>{if(vault)return vault.rescan()};
   let empty=true;for await(const [n] of root.entries())if(!n.startsWith('.')){empty=false;break}
   if(empty){
     // dispositivo nuovo: si apre appena arrivano la configurazione e le entry più recenti; il resto continua sotto
     status('Scarico da Dropbox la configurazione e le entry più recenti…');
     const first=new Promise(ok=>{sync.onChunk=()=>ok()});const all=sync.sync();
     await Promise.race([first,all]);sync.onChunk=()=>{if(vault)return vault.rescan()};
-    await openRoot(root,'dropbox');all.then(ch=>{if(ch&&vault)vault.rescan()});return}
+    await openRoot(root,'dropbox');all.then(ch=>{if(ch&&vault)vault.rescan()});openSavedTeams();return}
   await openRoot(root,'dropbox');
+  await openSavedTeams();
   runSync();
 }
+async function openSavedTeams(){if(!dbxFull())return;for(const c of savedTeams()){try{await openTeam(c)}catch(e){console.warn('team',e)}}whoBadge()}
 async function runSync(manual){
   if(!sync)return;clearTimeout(syncTimer);
   if(vault)await vault.flush();
   const changed=await sync.sync();
   if(changed&&vault)await vault.rescan();
+  for(const t of teams){await t.v.flush();try{if(await t.sync.sync())await t.v.rescan()}catch(e){console.warn(e)}}
   if(manual)status(sync.status==='ok'?'Sincronizzato con Dropbox.':sync.error||'');
   if(view==='impostazioni'&&!$('#ov').classList.contains('on'))render();
 }
 function scheduleSync(){clearTimeout(syncTimer);syncTimer=setTimeout(runSync,2500)}
 function dbxLine(){if(!sync)return '';const s=sync,smp=s.status==='sync'&&s.sample?`<br><span class="small mute" style="overflow-wrap:anywhere">${Object.entries(s.sample).map(([t,l])=>`${{down:'da scaricare',up:'da caricare',conflict:'da confrontare',delremote:'da cancellare su Dropbox',dellocal:'da cancellare qui'}[t]||t}: ${l.map(esc).join(', ')}`).join(' · ')}</span>`:'';return (s.status==='ok'?`Ultima sincronizzazione: ${hm(s.last)}.`:s.status==='offline'?`Senza rete: ${s.pending||'le'} modifiche in attesa, partiranno appena torna la connessione.`:s.status==='auth'?'Accesso scaduto: ricollega Dropbox.':s.status==='error'?'Errore: '+esc(s.error):s.total?`Sincronizzazione in corso: ${s.done} file su ${s.total}${s.counts?` (restano ${[s.counts.down&&s.counts.down+' da scaricare',s.counts.up&&s.counts.up+' da caricare',s.counts.conflict&&s.counts.conflict+' da confrontare',s.counts.del&&s.counts.del+' da cancellare'].filter(Boolean).join(', ')||'pochi'})`:''}. Puoi continuare a usare Aika; se chiudi l’app riprende da dove era rimasta, ma va avanti solo mentre è aperta.`:'Sincronizzazione in corso…')+smp}
-function badge(s){document.querySelectorAll('.syncb').forEach(b=>{b.hidden=false;
+function badge(){const all=[sync,...teams.map(t=>t.sync)].filter(Boolean);if(!all.length)return;
+  const run=all.filter(x=>x.status==='sync'),err=all.find(x=>x.status==='error'),au=all.find(x=>x.status==='auth'),off=all.filter(x=>x.status==='offline');
+  const s=au?{status:'auth',error:au.error}:run.length?{status:'sync',done:run.reduce((a,x)=>a+(x.done||0),0),total:run.reduce((a,x)=>a+(x.total||0),0)}:err?{status:'error',error:err.error}:off.length?{status:'offline',pending:off.reduce((a,x)=>a+(x.pending||0),0)}:{status:'ok',last:Math.min(...all.map(x=>x.last||Date.now()))};
+  document.querySelectorAll('.syncb').forEach(b=>{b.hidden=false;
   const nar=window.innerWidth<600;b.textContent=s.status==='sync'?(s.total?(nar?`↻ ${s.done}/${s.total}`:`Sincronizzo ${s.done} di ${s.total}…`):(nar?'↻':'Sincronizzo…')):s.status==='ok'?'Dropbox ✓ '+hm(s.last):s.status==='offline'?(s.pending?`Offline · ${s.pending} in attesa`:'Offline'):s.status==='auth'?'Ricollega Dropbox':'Errore di sincronizzazione';
   b.className='syncb '+s.status;b.title=s.error||'';b.dataset.a=s.status==='auth'?'dbxConnect':'dbxSync'})}
 async function disconnectDropbox(){if(!window.confirm('Scollegare Dropbox? I file restano su Dropbox; la copia su questo dispositivo viene tolta.'))return;
-  await runSync();await dbxAuth().revoke();try{localStorage.removeItem('aika-mode');const r=await navigator.storage.getDirectory();await r.removeEntry('Aika-Dropbox',{recursive:true})}catch(e){}location.reload()}
+  await runSync();await dbxAuth().revoke();try{localStorage.removeItem('aika-mode');const r=await navigator.storage.getDirectory();await r.removeEntry('Aika-Dropbox',{recursive:true});for(const t of teams)await r.removeEntry('Aika-team-'+t.id,{recursive:true}).catch(()=>{});localStorage.removeItem('aika-teams')}catch(e){}location.reload()}
 window.addEventListener('online',()=>{if(sync)runSync()});
 setInterval(()=>{if(sync&&!document.hidden&&navigator.onLine!==false)runSync()},30000);
 document.addEventListener('visibilitychange',()=>{if(!sync)return;if(document.hidden){if(sync.running)sync.saveState()}else runSync()});

@@ -55,30 +55,35 @@ export class Vault {
     this.onChange = null; this.onError = null; this.onSaved = null;
     this.conflicts = [];
     this.converted = 0;        // file del formato precedente convertiti all'ultimo avvio
+    this.vid = null;           // vault di team: id del vault (gli oggetti di altri vault in docs hanno o.vault)
+    this.suffix = '';          // vault di team: sigla dell'autore nel nome dei file (261204-093000-ms.md)
   }
+  // oggetti di questo vault: docs può contenere anche quelli di altri vault (marcati con o.vault)
+  own() { return Object.values(this.docs).filter(o => o && (o.vault || null) === this.vid); }
+  ownDocs() { const d = {}; for (const [k, o] of Object.entries(this.docs)) if (o && (o.vault || null) === this.vid) d[k] = o; return d; }
 
   // ---------- lettura ----------
   projectId(name, create = true) {
     if (!name) return '';
     const n = name.toLowerCase();
-    if (!this.pidx) { this.pidx = new Map(); for (const o of Object.values(this.docs)) if (o.kind === 'project') this.pidx.set(o.name.toLowerCase(), o.id); }
+    if (!this.pidx) { this.pidx = new Map(); for (const o of this.own()) if (o.kind === 'project') this.pidx.set(o.name.toLowerCase(), o.id); }
     const found = this.pidx.get(n);
     if (found && this.docs[found] && this.docs[found].name.toLowerCase() === n) return found;
-    const p = Object.values(this.docs).find(o => o.kind === 'project' && o.name.toLowerCase() === n);
+    const p = this.own().find(o => o.kind === 'project' && o.name.toLowerCase() === n);
     if (p) { this.pidx.set(n, p.id); return p.id; }
     if (!create) return '';
     const id = newId('p');
-    const count = Object.values(this.docs).filter(o => o.kind === 'project').length;
+    const count = this.own().filter(o => o.kind === 'project').length;
     this.docs[id] = { id, kind: 'project', name, code: '', client: '', color: PAL[count % PAL.length], ambito: 'lavoro', archived: false, fields: {} };
     this.pidx.set(n, id);
     return id;
   }
   ingestConfig(fm, body) {
     this.pidx = null;
-    const prev = new Map(Object.values(this.docs).filter(o => o.kind === 'project').map(p => [p.name.toLowerCase(), p.id]));
-    const prevObj = Object.values(this.docs).filter(o => o.kind === 'project');
-    const used = new Set(Object.values(this.docs).filter(o => o.kind === 'entry' && o.project).map(o => o.project));
-    for (const o of Object.values(this.docs)) if (o.kind === 'project' || o.kind === 'slot') delete this.docs[o.id];
+    const prev = new Map(this.own().filter(o => o.kind === 'project').map(p => [p.name.toLowerCase(), p.id]));
+    const prevObj = this.own().filter(o => o.kind === 'project');
+    const used = new Set(this.own().filter(o => o.kind === 'entry' && o.project).map(o => o.project));
+    for (const o of this.own()) if (o.kind === 'project' || o.kind === 'slot') delete this.docs[o.id];
     const c = parseConfig(fm, body, newId);
     this.projName.clear();
     c.projects.forEach((p, i) => {
@@ -99,7 +104,7 @@ export class Vault {
   }
   async load() {
     const list = await walk(this.root);
-    for (const k of Object.keys(this.docs)) delete this.docs[k];
+    for (const [k, o] of Object.entries(this.docs)) if (!o || (o.vault || null) === this.vid) delete this.docs[k];
     this.pidx = null;
     this.files.clear(); this.extra.clear(); this.projName.clear(); this.assets.clear(); this.dirty.clear();
     this.configBody = null; this.converted = 0;
@@ -136,7 +141,7 @@ export class Vault {
 
   // ---------- id delle entry: data e ora di creazione ----------
   newEntryId(t) {
-    const base = stampOf(t);
+    const base = stampOf(t) + (this.suffix ? '-' + this.suffix : '');
     let id = base, i = 2;
     while (this.docs[id] || this.files.has(id + '.md')) id = `${base}-${i++}`;
     return id;
@@ -147,12 +152,12 @@ export class Vault {
   addConverted(conv) {
     const map = new Map(); // id progetto vecchio -> nuovo
     for (const o of Object.values(conv)) if (o.kind === 'project') {
-      const ex = Object.values(this.docs).find(p => p.kind === 'project' && p.name.toLowerCase() === o.name.toLowerCase());
-      if (ex) map.set(o.id, ex.id); else { if (!o.color) o.color = PAL[Object.values(this.docs).filter(p => p.kind === 'project').length % PAL.length]; this.docs[o.id] = o; map.set(o.id, o.id); }
+      const ex = this.own().find(p => p.kind === 'project' && p.name.toLowerCase() === o.name.toLowerCase());
+      if (ex) map.set(o.id, ex.id); else { if (!o.color) o.color = PAL[this.own().filter(p => p.kind === 'project').length % PAL.length]; this.docs[o.id] = o; map.set(o.id, o.id); }
     }
     const pid = id => map.get(id) || id || '';
     for (const o of Object.values(conv)) {
-      if (o.kind === 'slot') { if (!Object.values(this.docs).some(s => s.kind === 'slot' && s.name === o.name)) this.docs[o.id] = o; }
+      if (o.kind === 'slot') { if (!this.own().some(s => s.kind === 'slot' && s.name === o.name)) this.docs[o.id] = o; }
       else if (o.kind === 'entry') { this.docs[o.id] = { ...o, project: pid(o.project) }; this.dirty.add('e:' + o.id); }
       else if (o.kind === 'settings') {
         const st = this.docs.settings, goals = {};
@@ -192,8 +197,8 @@ export class Vault {
     this.mark('c');
   }
   // un progetto rinominato o eliminato: riscrivi le entry che lo citano
-  cascade(pid) { for (const o of Object.values(this.docs)) if (o.kind === 'entry' && o.project === pid) this.dirty.add('e:' + o.id); }
-  saveAll() { for (const o of Object.values(this.docs)) if (o.kind === 'entry') this.dirty.add('e:' + o.id); this.dirty.add('c'); return this.flush(); }
+  cascade(pid) { for (const o of this.own()) if (o.kind === 'entry' && o.project === pid) this.dirty.add('e:' + o.id); }
+  saveAll() { for (const o of this.own()) if (o.kind === 'entry') this.dirty.add('e:' + o.id); this.dirty.add('c'); return this.flush(); }
   flush() {
     clearTimeout(this.timer);
     this.busy = this.busy.then(() => this._flush()).catch(e => { this.onError && this.onError(e); });
@@ -205,9 +210,9 @@ export class Vault {
     for (const unit of units) {
       if (many && this.onProgress && (++n % 25 === 0)) this.onProgress(n, units.length);
       if (unit === 'c') {
-        this.files.set(CONFIG, { mod: await writeFile(this.root, CONFIG, renderConfig(this.docs, this.configBody, this.extra.get('c'))) });
+        this.files.set(CONFIG, { mod: await writeFile(this.root, CONFIG, renderConfig(this.ownDocs(), this.configBody, this.extra.get('c'))) });
         this.projName.clear();
-        for (const o of Object.values(this.docs)) if (o.kind === 'project') this.projName.set(o.id, o.name);
+        for (const o of this.own()) if (o.kind === 'project') this.projName.set(o.id, o.name);
         continue;
       }
       const id = unit.slice(2), path = id + '.md', e = this.docs[id];
@@ -292,7 +297,7 @@ export class Vault {
   // da Toggl Track: rows di readToggl(), ambiti per committente { 'Unione': 'attivismo politico', … }
   importToggl(rows, ambitoByClient = {}) {
     const seen = new Set();
-    for (const e of Object.values(this.docs)) if (e.kind === 'entry') { (e.sessions || []).forEach(([a, b]) => seen.add(a + '|' + b)); if (!(e.sessions || []).length && e.fields && e.fields.fonte === 'toggl') seen.add(e.at + '|' + e.at); }
+    for (const e of this.own()) if (e.kind === 'entry') { (e.sessions || []).forEach(([a, b]) => seen.add(a + '|' + b)); if (!(e.sessions || []).length && e.fields && e.fields.fonte === 'toggl') seen.add(e.at + '|' + e.at); }
     let added = 0, skipped = 0, flagged = 0;
     for (const r of [...rows].sort((x, y) => x.start - y.start)) {
       const key = r.end > r.start ? r.start + '|' + r.end : r.start + '|' + r.start;
@@ -300,7 +305,7 @@ export class Vault {
       seen.add(key);
       let pid = '';
       if (r.project) {
-        const isNew = !Object.values(this.docs).some(o => o.kind === 'project' && o.name.toLowerCase() === r.project.toLowerCase());
+        const isNew = !this.own().some(o => o.kind === 'project' && o.name.toLowerCase() === r.project.toLowerCase());
         pid = this.projectId(r.project);
         const p = this.docs[pid];
         const upd = { ...p, fields: p.fields || {} };

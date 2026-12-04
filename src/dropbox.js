@@ -85,27 +85,44 @@ export class DropboxAuth {
 }
 
 // ---------- API usate dalla sincronizzazione (sostituibili nei test) ----------
-export function dropboxApi(auth) {
+// base: cartella del vault su Dropbox ('' = cartella dell'app, con l'accesso limitato; '/Applicazioni/aikatime' o
+// '/Aika team ufficio tecnico' con l'accesso all'intero Dropbox). Verso DropboxSync i percorsi sono sempre relativi.
+export function dropboxApi(auth, base = '') {
+  const B = base && base !== '/' ? '/' + String(base).replace(/^\/+|\/+$/g, '') : '', lb = B.toLowerCase();
+  const abs = p => B + (String(p).startsWith('/') ? p : '/' + p);
+  const rel = p => { if (!B || !p) return p; const l = p.toLowerCase(); return l === lb ? '' : l.startsWith(lb + '/') ? p.slice(B.length) : p; };
+  const relMeta = m => m && m.path_display ? { ...m, path_display: rel(m.path_display), path_lower: m.path_lower ? rel(m.path_lower) : m.path_lower } : m;
   const err = async r => { let t = ''; try { t = await r.text(); } catch (e) { /* */ } const e = new Error(`Dropbox ${r.status}: ${t.slice(0, 200)}`); e.status = r.status; e.body = t; return e; };
+  const rpc = async (path, json) => { const r = await auth.call(API + path, json === undefined ? {} : { json }); if (!r.ok) throw await err(r); return r.json(); };
   return {
+    base: B,
+    // chi è collegato (per i ruoli nei vault di team)
+    async me() { const j = await rpc('/users/get_current_account'); return { id: j.account_id, email: String(j.email || '').toLowerCase(), name: (j.name && j.name.display_name) || '' }; },
+    // cartelle che contengono un aika.md (vault, anche condivisi da altri)
+    async findVaults() { const j = await rpc('/files/search_v2', { query: 'aika.md', options: { filename_only: true, max_results: 100, file_status: 'active' } });
+      return (j.matches || []).map(m => m.metadata && m.metadata.metadata).filter(m => m && m['.tag'] === 'file' && m.name.toLowerCase() === 'aika.md').map(m => m.path_display.replace(/\/aika\.md$/i, '')); },
+    async createFolder(path) { const r = await auth.call(API + '/files/create_folder_v2', { json: { path, autorename: false } }); if (!r.ok && r.status !== 409) throw await err(r); },
+    async exists(path) { const r = await auth.call(API + '/files/get_metadata', { json: { path } }); if (r.ok) return (await r.json())['.tag']; if (r.status === 409) return null; throw await err(r); },
     async list(cursor) {
-      const r = cursor ? await auth.call(API + '/files/list_folder/continue', { json: { cursor } }) : await auth.call(API + '/files/list_folder', { json: { path: '', recursive: true, include_deleted: false, limit: 2000 } });
+      const r = cursor ? await auth.call(API + '/files/list_folder/continue', { json: { cursor } }) : await auth.call(API + '/files/list_folder', { json: { path: B, recursive: true, include_deleted: false, limit: 2000 } });
       if (!r.ok) throw await err(r);
-      return r.json();
+      const j = await r.json();
+      if (B) j.entries = j.entries.filter(e => (e.path_lower || '').toLowerCase() !== lb).map(relMeta);
+      return j;
     },
     async download(path) {
-      const r = await auth.call(CONTENT + '/files/download', { arg: { path } });
+      const r = await auth.call(CONTENT + '/files/download', { arg: { path: abs(path) } });
       if (!r.ok) throw await err(r);
-      const meta = JSON.parse(r.headers.get('Dropbox-API-Result') || '{}');
+      const meta = relMeta(JSON.parse(r.headers.get('Dropbox-API-Result') || '{}'));
       return { data: new Uint8Array(await r.arrayBuffer()), meta };
     },
     async upload(path, data, rev) {
-      const r = await auth.call(CONTENT + '/files/upload', { arg: { path, mode: rev ? { '.tag': 'update', update: rev } : 'add', autorename: false, mute: true, strict_conflict: true }, body: data });
+      const r = await auth.call(CONTENT + '/files/upload', { arg: { path: abs(path), mode: rev ? { '.tag': 'update', update: rev } : 'add', autorename: false, mute: true, strict_conflict: true }, body: data });
       if (!r.ok) throw await err(r);
-      return r.json();
+      return relMeta(await r.json());
     },
     async downloadZip(path) {
-      const r = await auth.call(CONTENT + '/files/download_zip', { arg: { path } });
+      const r = await auth.call(CONTENT + '/files/download_zip', { arg: { path: B || path } });
       if (!r.ok) throw await err(r);
       return new Uint8Array(await r.arrayBuffer());
     },
@@ -116,13 +133,13 @@ export function dropboxApi(auth) {
       await Promise.all([...Array(Math.min(6, items.length))].map(async () => {
         while (next < items.length) { const j = next++; const r = await auth.call(CONTENT + '/files/upload_session/start', { arg: { close: true }, body: items[j].data }); if (!r.ok) throw await err(r); ids[j] = (await r.json()).session_id; }
       }));
-      const entries = items.map((it, j) => ({ cursor: { session_id: ids[j], offset: it.data.length }, commit: { path: it.path, mode: it.rev ? { '.tag': 'update', update: it.rev } : 'add', autorename: false, mute: true, strict_conflict: true } }));
+      const entries = items.map((it, j) => ({ cursor: { session_id: ids[j], offset: it.data.length }, commit: { path: abs(it.path), mode: it.rev ? { '.tag': 'update', update: it.rev } : 'add', autorename: false, mute: true, strict_conflict: true } }));
       const r = await auth.call(API + '/files/upload_session/finish_batch_v2', { json: { entries } });
       if (!r.ok) throw await err(r);
-      return (await r.json()).entries.map(e => e['.tag'] === 'success' ? { ok: true, meta: e } : { ok: false, conflict: /conflict/.test(JSON.stringify(e)), error: 'Dropbox: ' + JSON.stringify(e.failure || e).slice(0, 160) });
+      return (await r.json()).entries.map(e => e['.tag'] === 'success' ? { ok: true, meta: relMeta(e) } : { ok: false, conflict: /conflict/.test(JSON.stringify(e)), error: 'Dropbox: ' + JSON.stringify(e.failure || e).slice(0, 160) });
     },
     async remove(path) {
-      const r = await auth.call(API + '/files/delete_v2', { json: { path } });
+      const r = await auth.call(API + '/files/delete_v2', { json: { path: abs(path) } });
       if (!r.ok && r.status !== 409) throw await err(r);
     },
   };
@@ -148,6 +165,8 @@ export class DropboxSync {
   }
   async loadState() {
     try { const t = new TextDecoder().decode(await readLocal(this.root, STATE)); this.st = { cursor: null, remote: {}, base: {}, local: {}, ...JSON.parse(t) }; } catch (e) { /* prima volta */ }
+    // cambiato collegamento (altra app Dropbox o altra cartella): l'elenco remoto va riletto da capo, le basi restano valide
+    if (this.tag && this.st.tag !== this.tag) { this.st.cursor = null; this.st.remote = {}; this.st.tag = this.tag; }
   }
   // stato salvato spesso (e mai due scritture insieme): se il telefono chiude l'app, al riavvio si riparte da lì
   saveState() { this.lastSave = Date.now(); const st = JSON.stringify(this.st); this.saving = (this.saving || Promise.resolve()).catch(() => {}).then(() => writeLocal(this.root, STATE, st)); return this.saving; }

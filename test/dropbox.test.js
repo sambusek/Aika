@@ -164,3 +164,21 @@ test('il riepilogo per Claude non crea copie in conflitto', async () => {
   assert.equal(dbx.text('aika-riepilogo.csv'), 'nuovo');
   assert.equal(tree(root).filter(p => /conflitto/.test(p)).length, 0);
 });
+
+test('cartella del vault su Dropbox: percorsi relativi verso la sincronizzazione', async () => {
+  const { dropboxApi } = await import('../src/dropbox.js');
+  const calls = [];
+  const res = (o, h = {}) => ({ ok: true, status: 200, json: async () => o, headers: { get: k => h[k] }, arrayBuffer: async () => new ArrayBuffer(0) });
+  const auth = { call: async (url, opt) => { calls.push([url.replace(/^https:\/\/[^/]+\/2/, ''), opt.json || opt.arg]);
+    if (url.endsWith('/files/list_folder')) return res({ entries: [{ '.tag': 'folder', path_lower: '/aika team ut', path_display: '/Aika team UT' }, { '.tag': 'file', path_lower: '/aika team ut/aika.md', path_display: '/Aika team UT/aika.md', rev: '1', content_hash: 'h' }], has_more: false, cursor: 'c' });
+    if (url.endsWith('/files/download')) return res(null, { 'Dropbox-API-Result': JSON.stringify({ path_display: '/Aika team UT/aika.md', content_hash: 'h' }) });
+    return res({ path_display: '/Aika team UT/261204-090000-ms.md', rev: '2', content_hash: 'k' }); } };
+  const api = dropboxApi(auth, '/Aika team UT/');
+  const l = await api.list(null);
+  assert.deepEqual(calls[0], ['/files/list_folder', { path: '/Aika team UT', recursive: true, include_deleted: false, limit: 2000 }]);
+  assert.deepEqual(l.entries.map(e => e.path_display), ['/aika.md']);
+  const d = await api.download('/aika.md');
+  assert.equal(calls[1][1].path, '/Aika team UT/aika.md'); assert.equal(d.meta.path_display, '/aika.md');
+  const u = await api.upload('/261204-090000-ms.md', new Uint8Array(1));
+  assert.equal(calls[2][1].path, '/Aika team UT/261204-090000-ms.md'); assert.equal(u.path_display, '/261204-090000-ms.md');
+});
