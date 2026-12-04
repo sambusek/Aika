@@ -747,7 +747,7 @@ function editCtx(k){const st=sett(),c=k?ctxs()[k]:{hide:[]},am=knownAmbiti();
   f=>{const n=f.n.trim();if(!n)return 'Serve un nome';const hide=[...am.filter((a,i)=>f['h'+i]),...f.x.split(',').map(s=>s.trim()).filter(Boolean)];
     const contexts={...ctxs()};if(k&&k!==n)delete contexts[k];contexts[n]={hide};if(k===ctx&&k!==n)setCtx(n);put({...st,contexts})})}
 function setCtx(k){ctx=k;try{localStorage.setItem('aika-contesto',k)}catch(e){}ctxBadge();render()}
-function ctxBadge(){const on=ctx!=='completo'&&(ctxs()[ctx]?.hide||[]).length;document.querySelectorAll('.ctxb').forEach(b=>{b.hidden=!ready;b.textContent=on?'Vista: '+ctx:'Contesto: '+ctx;b.classList.toggle('on',!!on)});document.body.classList.toggle('ctxon',!!on)}
+function ctxBadge(){const on=ctx!=='completo'&&(ctxs()[ctx]?.hide||[]).length;document.querySelectorAll('.ctxb').forEach(b=>{b.hidden=!ready;b.textContent=window.innerWidth<600?ctx:(on?'Vista: '+ctx:'Contesto: '+ctx);b.title='Contesto di visualizzazione: '+ctx;b.classList.toggle('on',!!on)});document.body.classList.toggle('ctxon',!!on)}
 function chooseCtx(){modal(`<h2>Contesto di visualizzazione</h2><p class="small mute" style="margin:-4px 0 4px">Vale solo su questo dispositivo.</p><div class="ctxlist" role="group" aria-label="Contesti">${Object.entries(ctxs()).map(([k,v])=>`<button type="button" class="ctxopt${k===ctx?' on':''}" data-a="ctxset" data-k="${esc(k)}" aria-pressed="${k===ctx}"><span class="ck" aria-hidden="true">${k===ctx?'✓':''}</span><span class="cn"><b>${esc(k)}</b><small>${(v.hide||[]).length?'nasconde '+v.hide.map(esc).join(', '):'tutto visibile'}</small></span></button>`).join('')}</div><div class="row" style="margin-top:4px"><button type="button" class="ghost" data-a="close">Chiudi</button></div>`,null)}
 
 /* ---------- finestre ---------- */
@@ -970,7 +970,7 @@ async function openRoot(root,m){
   status('Leggo i file…');
   try{await vault.load();VER++}catch(e){status('Non riesco a leggere la cartella: '+e.message);ready=false;render();return}
   mode=m;try{localStorage.setItem('aika-mode',m)}catch(e){}
-  ready=true;document.body.classList.add('ready');ctxBadge();if(vault.converted)status(`Ho convertito ${vault.converted} file del formato precedente in entry; gli originali sono nella cartella “Archivio formato precedente”.`);else status(vault.conflicts.length?`Ci sono ${vault.conflicts.length} copie in conflitto nel vault: vedi Lavori → Vault.`:'');route();
+  ready=true;document.body.classList.add('ready');ctxBadge();if(vault.converted)status(`Ho convertito ${vault.converted} file del formato precedente in entry; gli originali sono nella cartella “Archivio formato precedente”.`);else status(vault.conflicts.length?`Ci sono ${vault.conflicts.length} copie in conflitto nel vault: vedi Impostazioni.`:'');route();
 }
 async function pickFolder(move){
   let h;try{h=await window.showDirectoryPicker({id:'aika-vault',mode:'readwrite'})}catch(e){return}
@@ -1006,7 +1006,7 @@ function connectDropbox(){
 async function openDropbox(){
   const r=await navigator.storage.getDirectory(),root=await r.getDirectoryHandle('Aika-Dropbox',{create:true});
   try{navigator.storage.persist&&navigator.storage.persist()}catch(e){}
-  sync=new DropboxSync(root,dropboxApi(dbxAuth()));sync.onStatus=badge;
+  sync=new DropboxSync(root,dropboxApi(dbxAuth()));sync.onStatus=badge;sync.onChunk=()=>{if(vault)vault.rescan()};
   let empty=true;for await(const [n] of root.entries())if(!n.startsWith('.')){empty=false;break}
   if(empty){status('Scarico il vault da Dropbox…');await sync.sync()}
   await openRoot(root,'dropbox');
@@ -1023,7 +1023,7 @@ async function runSync(manual){
 function scheduleSync(){clearTimeout(syncTimer);syncTimer=setTimeout(runSync,2500)}
 function dbxLine(){if(!sync)return '';const s=sync;return s.status==='ok'?`Ultima sincronizzazione: ${hm(s.last)}.`:s.status==='offline'?`Senza rete: ${s.pending||'le'} modifiche in attesa, partiranno appena torna la connessione.`:s.status==='auth'?'Accesso scaduto: ricollega Dropbox.':s.status==='error'?'Errore: '+esc(s.error):s.total?`Sincronizzazione in corso: ${s.done} file su ${s.total}. Puoi continuare a usare Aika; se chiudi la pagina riprende da dove era rimasta.`:'Sincronizzazione in corso…'}
 function badge(s){document.querySelectorAll('.syncb').forEach(b=>{b.hidden=false;
-  b.textContent=s.status==='sync'?(s.total?`Sincronizzo ${s.done} di ${s.total}…`:'Sincronizzo…'):s.status==='ok'?'Dropbox ✓ '+hm(s.last):s.status==='offline'?(s.pending?`Offline · ${s.pending} in attesa`:'Offline'):s.status==='auth'?'Ricollega Dropbox':'Errore di sincronizzazione';
+  const nar=window.innerWidth<600;b.textContent=s.status==='sync'?(s.total?(nar?`↻ ${s.done}/${s.total}`:`Sincronizzo ${s.done} di ${s.total}…`):(nar?'↻':'Sincronizzo…')):s.status==='ok'?'Dropbox ✓ '+hm(s.last):s.status==='offline'?(s.pending?`Offline · ${s.pending} in attesa`:'Offline'):s.status==='auth'?'Ricollega Dropbox':'Errore di sincronizzazione';
   b.className='syncb '+s.status;b.title=s.error||'';b.dataset.a=s.status==='auth'?'dbxConnect':'dbxSync'})}
 async function disconnectDropbox(){if(!window.confirm('Scollegare Dropbox? I file restano su Dropbox; la copia su questo dispositivo viene tolta.'))return;
   await runSync();await dbxAuth().revoke();try{localStorage.removeItem('aika-mode');const r=await navigator.storage.getDirectory();await r.removeEntry('Aika-Dropbox',{recursive:true})}catch(e){}location.reload()}

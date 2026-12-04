@@ -209,7 +209,7 @@ export class DropboxSync {
             done++;
             // con molti file: mostra l'avanzamento e salva lo stato ogni tanto, così un'interruzione non fa ripartire da capo
             if (work > 20 && (done % 10 === 0 || done === work)) this.set('sync', { done, total: work });
-            if (done % 200 === 0) await this.saveState();
+            if (done % 200 === 0) { await this.saveState(); if (changedLocal && this.onChunk) try { await this.onChunk(); } catch (e) { /* */ } }
           };
           // gli scaricamenti vanno in parallelo (prima apertura su un dispositivo nuovo); caricamenti e cancellazioni uno alla volta
           const downs = acts.filter(a => a.t === 'down'), rest = acts.filter(a => a.t !== 'down');

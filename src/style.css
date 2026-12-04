@@ -391,3 +391,4 @@ ul.md{margin:2px 0;padding-left:1.3em}ul.md li{margin:1px 0}
 .ctxopt{display:flex;align-items:center;gap:14px;min-height:60px;padding:10px 16px;text-align:left;background:transparent;color:var(--ink);border:1px solid var(--line);border-radius:8px;white-space:normal}
 .ctxopt:hover{background:var(--plane)}.ctxopt.on{border:2px solid var(--ink);background:var(--plane)}
 .ctxopt .ck{width:18px;font-weight:700;flex:none}.ctxopt .cn{display:grid;gap:2px}.ctxopt b{font-size:17px}.ctxopt small{font-size:14px;color:var(--mute);font-weight:400}
+@media(max-width:600px){#vtitle{display:none}.mbadges button{font-size:13px;min-height:34px;padding:0 10px;max-width:42vw;overflow:hidden;text-overflow:ellipsis}}
