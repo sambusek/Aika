@@ -14,6 +14,8 @@ let seq = 0;
 const newId = p => p + '_' + Date.now().toString(36) + (++seq).toString(36) + Math.random().toString(36).slice(2, 5);
 export const ARCHIVE = 'Archivio formato precedente';
 const CACHE = '.aika-cache.json';
+// due versioni dello stesso file .md sono «uguali» se hanno le stesse proprietà e lo stesso testo (ordine e spazi a parte)
+export const normMd = t => { const { fm, body } = parseMd(t); return JSON.stringify(Object.keys(fm).sort().map(k => [k, fm[k]])) + '\n' + String(body || '').trim(); };
 
 // copie in conflitto create da Dropbox, OneDrive, Google Drive, Syncthing: non si leggono come dati
 export const CONFLICT = /\((?:[^)]*conflicted copy[^)]*|[^)]*copia in conflitto[^)]*)\)|\.sync-conflict-|-conflict-\d|\(Case Conflict\)/i;
@@ -257,7 +259,7 @@ export class Vault {
   // copie in conflitto uguali all'originale (stesse proprietà e stesso testo, anche se scritte in ordine diverso): si possono togliere
   async cleanConflicts() {
     await this.flush();
-    const norm = t => { const { fm, body } = parseMd(t); return JSON.stringify(Object.keys(fm).sort().map(k => [k, fm[k]])) + '\n' + String(body || '').trim(); };
+    const norm = normMd;
     let removed = 0;
     for (const path of [...this.conflicts]) {
       const orig = path.replace(/\s*\((?:[^)]*conflicted copy[^)]*|[^)]*copia in conflitto[^)]*)\)/i, '');

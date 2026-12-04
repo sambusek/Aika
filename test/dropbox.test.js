@@ -130,3 +130,28 @@ test('precedenza: prima aika.md, poi le entry più recenti; caricamenti a lotti'
   assert.equal(sync.status, 'ok');
   await sync.sync(); assert.equal(batches, 1, 'niente da ricaricare');
 });
+
+test('telefono rimasto indietro: archivio unico, stato salvato, conflitti equivalenti senza copia', async () => {
+  const { root, dbx, sync } = await setup();
+  const { zipSync } = await import('fflate');
+  for (let i = 0; i < 320; i++) await dbx.set(`/2611${String(i % 30 + 1).padStart(2, '0')}-${String(100000 + i)}.md`, 'entry ' + i);
+  await dbx.set('/261204-090000.md', '---\ntitolo: A\ninizio: 2026-12-04T09:00:00\n---\nTesto\n');
+  await put(root, '261204-090000.md', '---\ninizio: 2026-12-04T09:00:00\ntitolo: A\n---\nTesto\n');
+  let zips = 0, single = 0;
+  const api = { list: dbx.list.bind(dbx), upload: dbx.upload.bind(dbx), remove: dbx.remove.bind(dbx),
+    download: async p => { single++; return dbx.download(p); },
+    downloadZip: async () => { zips++; const files = {}; for (const f of dbx.files.values()) files['aikatime' + f.path_display] = f.data; return zipSync(files); } };
+  sync.api = api;
+  const { normMd } = await import('../src/vault.js');
+  sync.equiv = (p, a, b) => normMd(new TextDecoder().decode(a)) === normMd(new TextDecoder().decode(b));
+  await sync.sync();
+  assert.equal(zips, 1);
+  assert.ok(single <= 2, 'quasi niente scaricato uno per uno: ' + single);
+  assert.equal(tree(root).filter(p => /conflitto/.test(p)).length, 0, 'nessuna copia: le due versioni sono equivalenti');
+  assert.equal(sync.status, 'ok');
+  // lo stato è su disco: un nuovo avvio non rifà nulla
+  const { DropboxSync } = await import('../src/dropbox.js');
+  const s2 = new DropboxSync(root, api); single = 0; zips = 0;
+  await s2.sync();
+  assert.equal(single + zips, 0);
+});

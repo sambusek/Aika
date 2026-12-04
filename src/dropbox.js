@@ -1,3 +1,4 @@
+import { unzipSync } from 'fflate';
 // Aika — collegamento diretto a Dropbox, con copia locale per lavorare offline.
 //
 // Il vault vive in una copia locale nel browser (OPFS): Aika legge e scrive lì,
@@ -103,6 +104,11 @@ export function dropboxApi(auth) {
       if (!r.ok) throw await err(r);
       return r.json();
     },
+    async downloadZip(path) {
+      const r = await auth.call(CONTENT + '/files/download_zip', { arg: { path } });
+      if (!r.ok) throw await err(r);
+      return new Uint8Array(await r.arrayBuffer());
+    },
     // molti file insieme: ogni file in una sessione (in parallelo), poi un'unica conferma per tutto il lotto.
     // Dropbox blocca la cartella a ogni scrittura: così le scritture sono una sola invece di centinaia.
     async uploadBatch(items) {
@@ -143,7 +149,8 @@ export class DropboxSync {
   async loadState() {
     try { const t = new TextDecoder().decode(await readLocal(this.root, STATE)); this.st = { cursor: null, remote: {}, base: {}, local: {}, ...JSON.parse(t) }; } catch (e) { /* prima volta */ }
   }
-  async saveState() { await writeLocal(this.root, STATE, JSON.stringify(this.st)); }
+  // stato salvato spesso (e mai due scritture insieme): se il telefono chiude l'app, al riavvio si riparte da lì
+  saveState() { this.lastSave = Date.now(); const st = JSON.stringify(this.st); this.saving = (this.saving || Promise.resolve()).catch(() => {}).then(() => writeLocal(this.root, STATE, st)); return this.saving; }
   set(status, extra = {}) { Object.assign(this, { status }, extra); this.onStatus && this.onStatus(this); }
 
   // stato dei file locali, ricalcolando l'hash solo di quelli cambiati
@@ -211,7 +218,12 @@ export class DropboxSync {
           this.pending = this.plan(local).filter(a => a.t === 'up' || a.t === 'delremote' || a.t === 'conflict').length;
           await this.pull();
           const acts = this.plan(local).sort((a, b) => prio(a.k) - prio(b.k) || (prio(a.k) === 1 ? (b.k < a.k ? -1 : 1) : (a.k < b.k ? -1 : 1)));
+          // i file già uguali da entrambe le parti si registrano subito
+          for (const a of acts) if (a.t === 'same' || a.t === 'forget') await this.apply(a);
+          if (acts.some(a => a.t === 'same')) await this.saveState();
           const work = acts.filter(a => a.t !== 'same' && a.t !== 'forget').length;
+          this.counts = { down: 0, up: 0, conflict: 0, del: 0 };
+          acts.forEach(a => { const c = a.t === 'down' ? 'down' : a.t === 'up' ? 'up' : a.t === 'conflict' ? 'conflict' : a.t.startsWith('del') ? 'del' : null; if (c) this.counts[c]++; });
           let done = 0;
           const failed = [];
           const step = async a => {
@@ -222,10 +234,10 @@ export class DropboxSync {
               failed.push({ path: a.path || a.k, error: e.message });
             }
             if (a.t === 'same' || a.t === 'forget') return;
-            done++;
+            done++; const c = a.t === 'down' ? 'down' : a.t === 'up' ? 'up' : a.t === 'conflict' ? 'conflict' : 'del'; if (this.counts[c]) this.counts[c]--;
             // con molti file: mostra l'avanzamento e salva lo stato ogni tanto, così un'interruzione non fa ripartire da capo
             if (work > 20 && (done % 10 === 0 || done === work)) this.set('sync', { done, total: work });
-            if (done % 200 === 0) await this.saveState();
+            if (Date.now() - (this.lastSave || 0) > 6000) await this.saveState();
             // durante uno scaricamento lungo l'app mostra subito le prime entry, poi si aggiorna ogni tanto
             if ((done === 40 || done % 300 === 0) && changedLocal && this.onChunk) { this.chunks = (this.chunks || 0) + 1; try { await this.onChunk(); } catch (e) { /* */ } }
           };
@@ -233,6 +245,12 @@ export class DropboxSync {
           const downs = acts.filter(a => a.t === 'down'), ups = acts.filter(a => a.t === 'up'), rest = acts.filter(a => a.t !== 'down' && a.t !== 'up');
           // la configurazione prima di tutto, poi scaricamenti in parallelo
           for (const a of rest.filter(a => a.k === 'aika.md')) await step(a);
+          // molti file da scaricare (dispositivo nuovo o rimasto indietro): prima si prova tutto in un unico archivio
+          if (downs.length >= 300 && this.api.downloadZip) {
+            const got = await this.bulkDown(downs);
+            if (got.size) { done += got.size; this.counts.down -= got.size; changedLocal = true; this.set('sync', { done, total: work }); await this.saveState(); if (this.onChunk) try { await this.onChunk(); } catch (e) { /* */ } }
+            for (let i = downs.length - 1; i >= 0; i--) if (got.has(downs[i].k)) downs.splice(i, 1);
+          }
           let next = 0;
           await Promise.all([...Array(Math.min(6, downs.length))].map(async () => { while (next < downs.length) await step(downs[next++]); }));
           // caricamenti: a lotti quando sono tanti
@@ -259,6 +277,23 @@ export class DropboxSync {
       return changedLocal;
     })();
     return this.running;
+  }
+  async bulkDown(downs) {
+    const got = new Set();
+    try {
+      const files = unzipSync(await this.api.downloadZip(''));
+      const names = Object.keys(files).filter(n => !n.endsWith('/'));
+      const pre = names.length && names.every(n => n.includes('/') && n.split('/')[0] === names[0].split('/')[0]) ? names[0].split('/')[0] + '/' : '';
+      const byKey = new Map(names.map(n => [key(n.slice(pre.length)), n]));
+      for (const a of downs) {
+        const n = byKey.get(a.k), R = this.st.remote[a.k]; if (!n || !R) continue;
+        const data = files[n], hash = await contentHash(data);
+        if (hash !== R.hash) continue; // nel frattempo è cambiato: lo scarica da solo
+        const mod = await writeLocal(this.root, a.path, data);
+        this.st.base[a.k] = hash; this.st.local[a.k] = { mod, size: data.length, hash }; got.add(a.k);
+      }
+    } catch (e) { /* archivio non disponibile (troppi file, cartella principale…): si scarica un file alla volta */ }
+    return got;
   }
   async uploadPart(part, failed) {
     const { st } = this, items = [];
@@ -298,13 +333,14 @@ export class DropboxSync {
     if (a.t === 'conflict') {
       // la versione locale si salva come copia in conflitto (verrà caricata al prossimo giro), l'originale prende quella di Dropbox
       const mine = await readLocal(root, a.path);
-      await writeLocal(root, conflictName(a.path), mine);
       const { data, meta } = await api.download('/' + a.rpath);
+      let same = false; try { same = !!(this.equiv && this.equiv(a.path, mine, data)); } catch (e) { /* */ }
+      if (!same) await writeLocal(root, conflictName(a.path), mine);
       if (a.rpath !== a.path) await removeLocal(root, a.path);
       const mod = await writeLocal(root, a.rpath, data);
       const hash = meta.content_hash || await contentHash(data);
       st.base[a.k] = hash; st.local[a.k] = { mod, size: data.length, hash };
-      this.again = true;
+      if (!same) this.again = true;
       return true;
     }
     return false;

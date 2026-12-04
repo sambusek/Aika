@@ -1,6 +1,6 @@
 // Aika — tempo, lavori e appunti come file di testo.
 import './style.css';
-import { Vault } from './vault.js';
+import { Vault, normMd } from './vault.js';
 import { openSketch, assetUrl, forgetAsset } from './sketch.js';
 import { zipSync, unzipSync } from 'fflate';
 import { get as idbGet, set as idbSet } from 'idb-keyval';
@@ -1124,7 +1124,7 @@ function connectDropbox(){
 async function openDropbox(){
   const r=await navigator.storage.getDirectory(),root=await r.getDirectoryHandle('Aika-Dropbox',{create:true});
   try{navigator.storage.persist&&navigator.storage.persist()}catch(e){}
-  sync=new DropboxSync(root,dropboxApi(dbxAuth()));sync.onStatus=badge;sync.onChunk=()=>{if(vault)return vault.rescan()};
+  sync=new DropboxSync(root,dropboxApi(dbxAuth()));sync.onStatus=badge;sync.equiv=(p,a,b)=>{if(!/\.md$/i.test(p))return false;const d=new TextDecoder();return normMd(d.decode(a))===normMd(d.decode(b))};sync.onChunk=()=>{if(vault)return vault.rescan()};
   let empty=true;for await(const [n] of root.entries())if(!n.startsWith('.')){empty=false;break}
   if(empty){
     // dispositivo nuovo: si apre appena arrivano la configurazione e le entry più recenti; il resto continua sotto
@@ -1144,7 +1144,7 @@ async function runSync(manual){
   if(view==='impostazioni'&&!$('#ov').classList.contains('on'))render();
 }
 function scheduleSync(){clearTimeout(syncTimer);syncTimer=setTimeout(runSync,2500)}
-function dbxLine(){if(!sync)return '';const s=sync;return s.status==='ok'?`Ultima sincronizzazione: ${hm(s.last)}.`:s.status==='offline'?`Senza rete: ${s.pending||'le'} modifiche in attesa, partiranno appena torna la connessione.`:s.status==='auth'?'Accesso scaduto: ricollega Dropbox.':s.status==='error'?'Errore: '+esc(s.error):s.total?`Sincronizzazione in corso: ${s.done} file su ${s.total}. Puoi continuare a usare Aika; se chiudi la pagina riprende da dove era rimasta.`:'Sincronizzazione in corso…'}
+function dbxLine(){if(!sync)return '';const s=sync;return s.status==='ok'?`Ultima sincronizzazione: ${hm(s.last)}.`:s.status==='offline'?`Senza rete: ${s.pending||'le'} modifiche in attesa, partiranno appena torna la connessione.`:s.status==='auth'?'Accesso scaduto: ricollega Dropbox.':s.status==='error'?'Errore: '+esc(s.error):s.total?`Sincronizzazione in corso: ${s.done} file su ${s.total}${s.counts?` (restano ${[s.counts.down&&s.counts.down+' da scaricare',s.counts.up&&s.counts.up+' da caricare',s.counts.conflict&&s.counts.conflict+' da confrontare',s.counts.del&&s.counts.del+' da cancellare'].filter(Boolean).join(', ')||'pochi'})`:''}. Puoi continuare a usare Aika; se chiudi l’app riprende da dove era rimasta, ma va avanti solo mentre è aperta.`:'Sincronizzazione in corso…'}
 function badge(s){document.querySelectorAll('.syncb').forEach(b=>{b.hidden=false;
   const nar=window.innerWidth<600;b.textContent=s.status==='sync'?(s.total?(nar?`↻ ${s.done}/${s.total}`:`Sincronizzo ${s.done} di ${s.total}…`):(nar?'↻':'Sincronizzo…')):s.status==='ok'?'Dropbox ✓ '+hm(s.last):s.status==='offline'?(s.pending?`Offline · ${s.pending} in attesa`:'Offline'):s.status==='auth'?'Ricollega Dropbox':'Errore di sincronizzazione';
   b.className='syncb '+s.status;b.title=s.error||'';b.dataset.a=s.status==='auth'?'dbxConnect':'dbxSync'})}
@@ -1152,7 +1152,8 @@ async function disconnectDropbox(){if(!window.confirm('Scollegare Dropbox? I fil
   await runSync();await dbxAuth().revoke();try{localStorage.removeItem('aika-mode');const r=await navigator.storage.getDirectory();await r.removeEntry('Aika-Dropbox',{recursive:true})}catch(e){}location.reload()}
 window.addEventListener('online',()=>{if(sync)runSync()});
 setInterval(()=>{if(sync&&!document.hidden&&navigator.onLine!==false)runSync()},30000);
-document.addEventListener('visibilitychange',()=>{if(sync&&!document.hidden)runSync()});
+document.addEventListener('visibilitychange',()=>{if(!sync)return;if(document.hidden){if(sync.running)sync.saveState()}else runSync()});
+window.addEventListener('pagehide',()=>{if(sync&&sync.running)sync.saveState()});
 
 /* ---------- avvio ---------- */
 document.addEventListener('visibilitychange',()=>{if(!vault)return;if(document.hidden)vault.flush();else vault.rescan()});
