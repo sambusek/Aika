@@ -457,3 +457,27 @@ ul.md{margin:2px 0;padding-left:1.3em}ul.md li{margin:1px 0}
 .tn i{margin-left:-9px}.ndot{display:inline-block;margin-right:6px;vertical-align:-3px;width:16px;height:16px}
 .tptrack .nd{top:1px;width:15px;height:15px;margin-left:-7px}
 .tn:focus-visible i{outline:none;filter:drop-shadow(0 0 2px #2f6fde) drop-shadow(0 0 2px #2f6fde)}
+
+/* barra del tracker: controlli tutti alti uguali (40px), stesso bordo e stesso raggio */
+.tkbar{--ctl:40px}
+.tkbar .ctl,.tkbar .ctlb{height:var(--ctl);min-height:var(--ctl);box-sizing:border-box;border:1px solid var(--line);border-radius:8px;font-size:15px}
+.tkbar .tknav{padding:0 2px;gap:0}.tkbar .tknav button.ghost{border:0;height:calc(var(--ctl) - 2px);min-height:0;padding:0 10px;font-size:18px}
+.tkbar .tkdate{min-height:0;height:calc(var(--ctl) - 2px);font-size:15px}
+.tkbar .ctlb{display:inline-flex;align-items:center;gap:6px;padding:0 12px;background:transparent;color:var(--ink);font-weight:500}.tkbar .ctlb .ic{width:18px;height:18px}
+.tkbar .tkclose.done{color:var(--mute)}
+.tkctl{margin-left:auto;display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.tkbar .seg.ctl{overflow:hidden}.tkbar .seg.ctl button{height:calc(var(--ctl) - 2px);min-height:0;padding:0 14px;display:inline-flex;align-items:center;gap:6px;font-size:15px}
+.tkbar .seg.ctl .ic{width:18px;height:18px}
+.tkbar .tkcby{padding:0 4px 0 10px;background:var(--field);gap:2px}.tkbar .tkcby select{border:0;height:calc(var(--ctl) - 2px);min-height:0;padding:0 6px;background:transparent;font-size:15px}
+@media(max-width:600px){
+  .tkbar{gap:8px;margin-bottom:10px}
+  .tkctl{display:contents}
+  .tkbar .tknav{order:1;flex:1 1 60%;min-width:0}.tkbar>.ctlb[data-a=dtoday]{order:1}
+  .tkbar .tkdate{flex:1;justify-content:center;min-width:0}.tkbar .tkdate span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .tkbar .seg.ctl{order:2}.tkbar .tkclose{order:3;margin-left:auto}
+  .tktot{order:4;flex:1 1 auto;align-items:center;gap:8px}.tktot b{font-size:18px;white-space:nowrap}.tktot span{font-size:12px}
+  .tkbar .tkcby{order:5;margin-left:auto}
+  .tkbar .seg.ctl button{padding:0 10px}
+  .tkbar .seg.ctl button .ic+span{display:none}.tkbar .seg.ctl button:has(.ic){padding:0 11px}
+  .tkbar .tkclose span{display:none}.tkbar .tkclose{padding:0 11px}
+}
