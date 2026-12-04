@@ -753,7 +753,7 @@ function chooseCtx(){modal(`<h2>Contesto di visualizzazione</h2><p class="small 
 /* ---------- finestre ---------- */
 let onSub=null;
 function modal(html,fn){$('#box').innerHTML=html;onSub=fn;$('#ov').classList.add('on');setTimeout(()=>{const f=$('#box').querySelector('[autofocus],input:not([type=hidden]),textarea');f&&f.focus()},30)}
-function close(){$('#ov').classList.remove('on');onSub=null}
+function close(){$('#ov').classList.remove('on','full');onSub=null}
 const sesRow=(i,s,e)=>`<div class="row ses" data-i="${i}"><input type="date" name="sd${i}" value="${dkey(s)}" style="width:auto" aria-label="Data"><input type="time" name="ss${i}" value="${hm(s)}" style="width:auto" required aria-label="Inizio"><span>–</span><input type="time" name="se${i}" value="${e?hm(e):''}" style="width:auto" aria-label="Fine"${e?'':' placeholder="in corso"'}><button type="button" class="ghost" data-a="sesdel" aria-label="Togli sessione">×</button></div>`;
 // e: entry esistente, oppure null per una nuova (withTime: con una sessione già pronta)
 const mdBar=()=>`<span class="mdbar" role="toolbar" aria-label="Formattazione"><button type="button" data-a="md" data-v="b" title="Grassetto (Ctrl+B)" aria-label="Grassetto"><b>G</b></button><button type="button" data-a="md" data-v="i" title="Corsivo (Ctrl+I)" aria-label="Corsivo"><i>C</i></button><button type="button" data-a="md" data-v="s" title="Barrato" aria-label="Barrato"><s>S</s></button><button type="button" data-a="md" data-v="ul" title="Elenco a trattini" aria-label="Elenco a trattini">${svgi('<path d="M9 7h11M9 12h11M9 17h11M4.5 7h1M4.5 12h1M4.5 17h1"/>')}</button></span>`;
@@ -769,23 +769,34 @@ function mdApply(t,k){const a=t.selectionStart,b=t.selectionEnd,v=t.value;
 function editEntry(e,withTime,pre){const isNew=!e,now=Date.now();
   if(isNew){const t=pre?pre.start:view!=='tracker'||day===dkey(now)?now:at(fromKey(day),'09:00');e={id:newId(t),kind:'entry',at:t,sessions:withTime?[pre?[pre.start,pre.end]:[t-H,t]]:[],title:'',project:'',tags:[],note:'',fields:{}}}
   const ths=[...themeIndex().values()].sort((a,b)=>b.es.length-a.es.length).slice(0,24),ai=ambitoInfo(e),run=(e.sessions||[]).some(s=>!s[1]);
-  modal(`<h2>${isNew?(withTime?'Tempo a posteriori':'Nuovo appunto'):run?'Entry in corso':'Entry'} <span class="small mute" style="font-weight:400">${esc(e.id)}</span></h2>
-   <label>Titolo<input name="t" value="${esc(e.title)}" placeholder="Es. verifica esecutivi controsoffitti"></label>
-   <div class="grid2"><label>Progetto${projPick(e.project)}</label><label>Data<input type="date" name="d" value="${dkey(e.at)}" required></label><label>Ora<input type="time" name="h" value="${hm(e.at)}" required></label>
-   <label>Tag<input name="g" value="${esc((e.tags||[]).join(', '))}" placeholder="controsoffitto, VMC"></label>
-   <label>Ambito<input name="a" list="ambiti3" value="${esc(e.ambito||'')}" placeholder="automatico: ${esc(ai.a)}"></label><datalist id="ambiti3">${knownAmbiti().map(a=>`<option value="${esc(a)}">`).join('')}</datalist>
-   <label>Ore previste<input name="pl" inputmode="decimal" value="${e.planned?esc(String(e.planned).replace('.',',')):''}" placeholder="es. 3 o 2,5"></label><label>Pianificata fino al<input type="date" name="pu" value="${esc(e.until||'')}"></label></div>
-   ${!e.ambito?`<p class="small mute" style="margin:-4px 0 0">Ambito automatico: <b>${esc(ai.a)}</b> (${esc(ai.why)}).</p>`:''}
-   ${fieldsForm(defs().entry,e.fields,'fe_')}
-   ${(()=>{const other=Object.entries(e.fields||{}).filter(([k])=>!defs().entry.some(d=>d.name===k));return other.length?`<p class="small mute" style="margin:0">Altre proprietà: ${other.map(([k,v])=>esc(k)+': '+esc(fstr(v))).join(' · ')}</p>`:''})()}
-   <label class="swt"><input type="checkbox" id="tson" ${(e.sessions||[]).length?'checked':''}> <span><b>Tempo registrato</b><br><span class="small mute">Spento: è un appunto senza orario, ancorato al momento in cui è nato. Acceso: ha inizio e fine.</span></span></label>
-   <div id="sesbox"${(e.sessions||[]).length?'':' hidden'}><div id="seslist">${(e.sessions||[]).map((s,i)=>sesRow(i,s[0],s[1])).join('')}</div>
-   <div class="row" style="margin-top:6px"><button type="button" class="ghost" data-a="sesadd">+ Sessione</button>${!isNew&&!run?`<button type="button" class="ghost" data-a="resume" data-id="${esc(e.id)}">▶ Riprendi ora</button>`:''}</div></div>
-   <label>Appunti${mdBar()}<textarea name="n" id="nt" placeholder="Annota decisioni, problemi, riferimenti. Usa [[tema]] o #tag per collegare questo appunto ad altri progetti.">${esc(e.note)}</textarea></label>
-   <div class="row"><button type="button" class="ghost" data-a="sk-new" data-id="${esc(e.id)}">✎ Schizzo a pennino</button><span class="small mute">Diventa un file SVG leggero accanto alla entry.</span></div>
-   <div id="sklist" class="sklist">${skThumbs(e.note)}</div>
-   ${ths.length?`<div class="small mute">Inserisci un tema esistente</div><div>${ths.map(t=>`<button type="button" class="tag" data-a="ins" data-l="${esc(t.l)}">${esc(t.l)}</button>`).join('')}</div>`:''}
-   <div class="row" style="justify-content:space-between"><div class="row"><button>Salva</button><button type="button" class="ghost" data-a="close">Annulla</button></div>${isNew?'':`<button type="button" class="ghost" data-a="edel" data-id="${esc(e.id)}">Elimina</button>`}</div>${isNew?'':ctxHtml(dkey(e.at),{...e,start:e.at})}`,
+  const tot=(e.sessions||[]).reduce((x,[a,b])=>x+((b||now)-a),0);
+  const when=(e.sessions||[]).length?`${esc(fday(e.sessions[0][0],{weekday:'short',day:'numeric',month:'short'}))} · ${esc(spanTxt(e))}${run?'':' · '+fdur(tot)}`:`${esc(fday(e.at,{weekday:'short',day:'numeric',month:'short'}))} · ${hm(e.at)} · appunto senza orario`;
+  modal(`<div class="ed">
+   <div class="edtop"><button class="ghost edback" title="Salva e torna indietro (Esc)">${svgi('<path d="M15 5l-7 7 7 7"/>')}<span>Indietro</span></button>
+    <span class="edkind">${isNew?(withTime?'Tempo a posteriori':'Nuovo appunto'):run?'In corso':'Entry'} <span class="mute">${esc(e.id)}</span></span>
+    <span class="edsp"></span><button type="button" class="link" data-a="close">Annulla le modifiche</button>${isNew?'':`<button type="button" class="ghost sm" data-a="edel" data-id="${esc(e.id)}">Elimina</button>`}</div>
+   <div class="edmain">
+    <input name="t" class="edtitle" value="${esc(e.title)}" placeholder="Titolo" aria-label="Titolo">
+    <div class="edmeta"><span class="edproj">${projPick(e.project)}</span><span class="mute">${when}</span>${ambChip(e)}</div>
+    ${mdBar()}
+    <textarea name="n" id="nt" class="ednote" placeholder="Scrivi qui. Usa [[tema]] o #tag per collegare questo appunto ad altri lavori; **grassetto**, *corsivo*, elenchi con “- ”." aria-label="Appunti">${esc(e.note)}</textarea>
+    <div id="sklist" class="sklist">${skThumbs(e.note)}</div>
+    <div class="edtools"><button type="button" class="ghost sm" data-a="sk-new" data-id="${esc(e.id)}">✎ Schizzo a pennino</button>
+     ${ths.length?`<span class="small mute">Temi:</span>${ths.slice(0,12).map(t=>`<button type="button" class="tag" data-a="ins" data-l="${esc(t.l)}">${esc(t.l)}</button>`).join('')}`:''}</div>
+   </div>
+   <details class="edside" id="edside"><summary>Dettagli: data, tempo, tag, ambito, pianificazione</summary>
+    <div class="grid2"><label>Data<input type="date" name="d" value="${dkey(e.at)}" required></label><label>Ora<input type="time" name="h" value="${hm(e.at)}" required></label></div>
+    <label>Tag<input name="g" value="${esc((e.tags||[]).join(', '))}" placeholder="controsoffitto, VMC"></label>
+    <label>Ambito<input name="a" list="ambiti3" value="${esc(e.ambito||'')}" placeholder="automatico: ${esc(ai.a)}"></label><datalist id="ambiti3">${knownAmbiti().map(a=>`<option value="${esc(a)}">`).join('')}</datalist>
+    ${!e.ambito?`<p class="small mute" style="margin:-6px 0 0">Automatico: <b>${esc(ai.a)}</b> (${esc(ai.why)}).</p>`:''}
+    <label class="swt"><input type="checkbox" id="tson" ${(e.sessions||[]).length?'checked':''}> <span><b>Tempo registrato</b><br><span class="small mute">Spento: appunto senza orario. Acceso: ha inizio e fine.</span></span></label>
+    <div id="sesbox"${(e.sessions||[]).length?'':' hidden'}><div id="seslist">${(e.sessions||[]).map((s,i)=>sesRow(i,s[0],s[1])).join('')}</div>
+    <div class="row" style="margin-top:6px"><button type="button" class="ghost sm" data-a="sesadd">+ Sessione</button>${!isNew&&!run?`<button type="button" class="ghost sm" data-a="resume" data-id="${esc(e.id)}">▶ Riprendi ora</button>`:''}</div></div>
+    <div class="grid2"><label>Ore previste<input name="pl" inputmode="decimal" value="${e.planned?esc(String(e.planned).replace('.',',')):''}" placeholder="es. 3 o 2,5"></label><label>Pianificata fino al<input type="date" name="pu" value="${esc(e.until||'')}"></label></div>
+    ${fieldsForm(defs().entry,e.fields,'fe_')}
+    ${(()=>{const other=Object.entries(e.fields||{}).filter(([k])=>!defs().entry.some(d=>d.name===k));return other.length?`<p class="small mute" style="margin:0">Altre proprietà: ${other.map(([k,v])=>esc(k)+': '+esc(fstr(v))).join(' · ')}</p>`:''})()}
+    ${isNew?'':ctxHtml(dkey(e.at),{...e,start:e.at})}
+   </details></div>`,
   f=>{const t0=f.d===dkey(e.at)&&f.h===hm(e.at)?e.at:new Date(f.d+'T'+f.h).getTime();if(isNaN(t0))return 'Data o ora non valida';
     const rows=[...document.querySelectorAll('#seslist .ses')].map(r=>r.dataset.i),ss=[];
     for(const i of rows){const d=f['sd'+i],a=new Date(d+'T'+f['ss'+i]).getTime();if(isNaN(a))return 'Sessione non valida';let b=f['se'+i]?new Date(d+'T'+f['se'+i]).getTime():null;if(b!==null&&b<=a)b=addDays(b,1);ss.push([a,b])}
@@ -796,11 +807,13 @@ function editEntry(e,withTime,pre){const isNew=!e,now=Date.now();
     const ph=parseFloat(String(f.pl||'').replace(',','.'));
     const tags=f.g.split(/[,\n]/).map(s=>s.trim().replace(/^#/,'')).filter(Boolean);
     const cur=docs[e.id]||e;
-    const ne={...cur,at:t0,title:f.t.trim(),project:f.p,tags,note:f.n,sessions:$('#tson').checked?ss:[],fields:readFields(defs().entry,f,'fe_',cur.fields)};
+    const ne={...cur,at:t0,title:f.t.trim(),project:f.p,tags,note:f.n.replace(/(\n[ \t]*-[ \t]*)+\s*$/,'').replace(/\s+$/,''),sessions:$('#tson').checked?ss:[],fields:readFields(defs().entry,f,'fe_',cur.fields)};
     if(f.a.trim())ne.ambito=f.a.trim();else delete ne.ambito;
     if(ph>0)ne.planned=ph;else delete ne.planned;
     if(ph>0&&f.pu&&f.pu>dkey(t0))ne.until=f.pu;else delete ne.until;
-    put(ne)})}
+    put(ne)});
+  $('#ov').classList.add('full');const sd=$('#edside');if(sd&&window.innerWidth>=900)sd.open=true;
+  setTimeout(()=>{const t=e.title?$('#nt'):$('#box [name=t]');if(t){t.focus();if(t.id==='nt'){t.selectionStart=t.selectionEnd=t.value.length;t.scrollTop=t.scrollHeight}}},40)}
 function editPlan(date,o){o=o||{};
   modal(`<h2>Pianifica</h2><div class="grid2"><label>Progetto${projPick(o.project||'')}</label><label>Dal<input type="date" name="d" value="${esc(date)}" required></label><label>Al (compreso)<input type="date" name="u" value="${esc(o.until||date)}"></label><label>Dalle<input type="time" name="o" value="09:00"></label><label>Ore previste in tutto<input name="h" inputmode="decimal" value="${o.until&&o.until!==date?8*Math.max(1,planDays({at:fromKey(date),until:o.until}).length):2}" required></label></div>
    <label>Cosa<input name="t" placeholder="Es. revisione computo"></label>
@@ -904,7 +917,7 @@ document.addEventListener('keydown',ev=>{if(ev.key==='Escape'&&rpop){rpop=false;
     if((ev.ctrlKey||ev.metaKey)&&!ev.altKey&&/^[bi]$/i.test(ev.key)){ev.preventDefault();mdApply(t,ev.key.toLowerCase());return}
     if(ev.key==='Enter'&&!ev.shiftKey&&t.selectionStart===t.selectionEnd){const v=t.value,a=t.selectionStart,ls=v.lastIndexOf('\n',a-1)+1,line=v.slice(ls,a),m=line.match(/^(\s*)- (.*)$/);
       if(m){ev.preventDefault();if(!m[2].trim()){t.value=v.slice(0,ls)+v.slice(a);t.selectionStart=t.selectionEnd=ls}else{const ins='\n'+m[1]+'- ';t.value=v.slice(0,a)+ins+v.slice(a);t.selectionStart=t.selectionEnd=a+ins.length}return}}}
-  if(ev.key==='Escape'&&$('#ov').classList.contains('on'))close();
+  if(ev.key==='Escape'&&$('#ov').classList.contains('on')){if($('#ov').classList.contains('full')&&!ppCur&&!document.querySelector('.skov')){ev.preventDefault();$('#box').requestSubmit()}else close()}
   if((ev.key==='Enter'||ev.key===' ')&&ev.target.matches('.entry[data-a]')){ev.preventDefault();ev.target.click()}});
 $('#ov').addEventListener('click',ev=>{if(ev.target.id==='ov')close()});
 document.addEventListener('submit',async ev=>{ev.preventDefault();const f=ev.target,o=Object.fromEntries(new FormData(f));
