@@ -13,6 +13,7 @@ const PAL = ['#2f6fde', '#d9480f', '#2b8a3e', '#ae3ec9', '#0c8599', '#c92a2a', '
 let seq = 0;
 const newId = p => p + '_' + Date.now().toString(36) + (++seq).toString(36) + Math.random().toString(36).slice(2, 5);
 export const ARCHIVE = 'Archivio formato precedente';
+const CACHE = '.aika-cache.json';
 
 // copie in conflitto create da Dropbox, OneDrive, Google Drive, Syncthing: non si leggono come dati
 export const CONFLICT = /\((?:[^)]*conflicted copy[^)]*|[^)]*copia in conflitto[^)]*)\)|\.sync-conflict-|-conflict-\d|\(Case Conflict\)/i;
@@ -58,16 +59,21 @@ export class Vault {
   projectId(name, create = true) {
     if (!name) return '';
     const n = name.toLowerCase();
+    if (!this.pidx) { this.pidx = new Map(); for (const o of Object.values(this.docs)) if (o.kind === 'project') this.pidx.set(o.name.toLowerCase(), o.id); }
+    const found = this.pidx.get(n);
+    if (found && this.docs[found] && this.docs[found].name.toLowerCase() === n) return found;
     const p = Object.values(this.docs).find(o => o.kind === 'project' && o.name.toLowerCase() === n);
-    if (p) return p.id;
+    if (p) { this.pidx.set(n, p.id); return p.id; }
     if (!create) return '';
     const id = newId('p');
     const count = Object.values(this.docs).filter(o => o.kind === 'project').length;
     this.docs[id] = { id, kind: 'project', name, code: '', client: '', color: PAL[count % PAL.length], ambito: 'lavoro', archived: false, fields: {} };
+    this.pidx.set(n, id);
     this.dirty.add('c'); this.schedule();
     return id;
   }
   ingestConfig(fm, body) {
+    this.pidx = null;
     const prev = new Map(Object.values(this.docs).filter(o => o.kind === 'project').map(p => [p.name.toLowerCase(), p.id]));
     for (const o of Object.values(this.docs)) if (o.kind === 'project' || o.kind === 'slot') delete this.docs[o.id];
     const c = parseConfig(fm, body, newId);
@@ -89,19 +95,29 @@ export class Vault {
   async load() {
     const list = await walk(this.root);
     for (const k of Object.keys(this.docs)) delete this.docs[k];
+    this.pidx = null;
     this.files.clear(); this.extra.clear(); this.projName.clear(); this.assets.clear(); this.dirty.clear();
     this.configBody = null; this.converted = 0;
     this.conflicts = list.filter(f => CONFLICT.test(baseName(f.path))).map(f => f.path);
     const legacy = [], entries = [];
     let config = null;
+    // cache delle entry già lette (file nascosto, non sincronizzato): si rilegge solo ciò che è cambiato
+    let cache = {}; try { cache = JSON.parse(await (await readFile(this.root, CACHE)).text()).files || {}; } catch (e) { cache = {}; }
+    const fresh = {};
+    // metadati dei file letti in parallelo (molto più veloce con migliaia di entry)
+    const want = list.filter(f => { const n = baseName(f.path), rt = !f.path.includes('/'); return /\.md$/i.test(n) && !CONFLICT.test(n) && !f.path.startsWith(ARCHIVE + '/') && ((rt && (n === CONFIG || ENTRY_RE.test(n))) || isLegacyPath(f.path)); });
+    const meta = new Map();
+    for (let i = 0; i < want.length; i += 200) { const part = want.slice(i, i + 200); (await Promise.all(part.map(f => f.handle.getFile()))).forEach((file, j) => meta.set(part[j].path, file)); }
     for (const f of list) {
       const name = baseName(f.path), root = !f.path.includes('/');
       if (CONFLICT.test(name) || f.path.startsWith(ARCHIVE + '/')) continue;
       if (ASSET.test(name)) { this.assets.set(name, f.path); continue; }
       if (!/\.md$/i.test(name)) continue;
       if (!(root && (name === CONFIG || ENTRY_RE.test(name))) && !isLegacyPath(f.path)) continue; // note libere: si lasciano stare
-      const file = await f.handle.getFile();
-      const item = { path: f.path, mod: file.lastModified, ...parseMd(await file.text()) };
+      const file = meta.get(f.path) || await f.handle.getFile(), c = cache[f.path];
+      const parsed = c && c.mod === file.lastModified && c.size === file.size ? { fm: c.fm, body: c.body } : parseMd(await file.text());
+      const item = { path: f.path, mod: file.lastModified, ...parsed };
+      fresh[f.path] = { mod: file.lastModified, size: file.size, fm: parsed.fm, body: parsed.body };
       if (root && name === CONFIG) config = item;
       else if (root && ENTRY_RE.test(name)) entries.push(item);
       else legacy.push(item);
@@ -110,6 +126,7 @@ export class Vault {
     else this.docs.settings = { id: 'settings', kind: 'settings', cap: 35, awake: 17, goals: {}, rules: [], contexts: { ...DEFAULT_CONTEXTS }, views: [], defs: { project: [], entry: [] } };
     for (const f of entries) { this.ingestEntry(baseName(f.path).replace(/\.md$/, ''), f.fm, f.body); this.files.set(f.path, { mod: f.mod }); }
     if (legacy.length) await this.migrate(legacy);
+    try { await writeFile(this.root, CACHE, JSON.stringify({ v: 1, files: fresh })); } catch (e) { /* la cache è facoltativa */ }
   }
 
   // ---------- id delle entry: data e ora di creazione ----------
@@ -248,6 +265,35 @@ export class Vault {
     for (const f of files) if (f.path && !f.path.split('/').some(s => s.startsWith('.') || s === '..')) await writeFile(this.root, f.path, f.data);
     await this.load();
   }
+  // da Toggl Track: rows di readToggl(), ambiti per committente { 'Unione': 'attivismo politico', … }
+  importToggl(rows, ambitoByClient = {}) {
+    const seen = new Set();
+    for (const e of Object.values(this.docs)) if (e.kind === 'entry') { (e.sessions || []).forEach(([a, b]) => seen.add(a + '|' + b)); if (!(e.sessions || []).length && e.fields && e.fields.fonte === 'toggl') seen.add(e.at + '|' + e.at); }
+    let added = 0, skipped = 0, flagged = 0;
+    for (const r of [...rows].sort((x, y) => x.start - y.start)) {
+      const key = r.end > r.start ? r.start + '|' + r.end : r.start + '|' + r.start;
+      if (seen.has(key)) { skipped++; continue; } // già importata
+      seen.add(key);
+      let pid = '';
+      if (r.project) {
+        const isNew = !Object.values(this.docs).some(o => o.kind === 'project' && o.name.toLowerCase() === r.project.toLowerCase());
+        pid = this.projectId(r.project);
+        const p = this.docs[pid];
+        const upd = { ...p, fields: p.fields || {} };
+        if (r.client && !p.client) upd.client = r.client;
+        if (isNew && ambitoByClient[r.client]) upd.ambito = ambitoByClient[r.client];
+        this.docs[pid] = upd; this.dirty.add('c');
+      }
+      const bad = !(r.end > r.start) || r.end - r.start > 12 * 36e5;
+      const id = this.newEntryId(r.start);
+      this.docs[id] = { id, kind: 'entry', at: r.start, sessions: r.end > r.start ? [[r.start, r.end]] : [], title: r.desc, project: pid, tags: bad ? [...r.tags, 'da-verificare'] : r.tags, note: '', fields: { fonte: 'toggl' } };
+      if (!pid && r.client) this.docs[id].fields.committente = r.client;
+      this.dirty.add('e:' + id); added++; if (bad) flagged++;
+    }
+    this.schedule();
+    return { added, skipped, flagged };
+  }
+
   // dal backup JSON della prima versione di Aika (pagina su claude.ai)
   importBackup(arr) {
     const old = {};

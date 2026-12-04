@@ -57,6 +57,10 @@ Vite, JavaScript senza framework. Dipendenze: `yaml` (frontmatter), `perfect-fre
 
 Una volta aperta, si installa come app: Chrome/Edge → menu → *Installa Aika* (su Android: *Aggiungi a schermata Home*). Da installata, Chrome ricorda il permesso sulla cartella.
 
+## Importare da Toggl Track
+
+Impostazioni → *Importa da Toggl (CSV)*: si scelgono uno o più export "Detailed" di Toggl (Reports → Detailed → Export → CSV). Ogni riga diventa una entry con una sessione (campo `fonte: toggl`); il committente diventa il committente del progetto e per ogni committente si può indicare l'ambito. Le righe già importate vengono saltate, quindi si può ripetere l'importazione con export più recenti. Righe con durata nulla o oltre 12 ore ricevono il tag `da-verificare`.
+
 ## Importare i dati dalla prima versione
 
 Nella prima versione (la pagina su claude.ai): Lavori → *Copia backup (JSON)*. In Aika: Progetti → *Importa dalla prima versione*, incolla, fatto: ogni elemento diventa un file.

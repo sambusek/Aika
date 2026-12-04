@@ -5,6 +5,7 @@ import { openSketch, assetUrl, forgetAsset } from './sketch.js';
 import { zipSync, unzipSync } from 'fflate';
 import { get as idbGet, set as idbSet } from 'idb-keyval';
 import { DropboxAuth, DropboxSync, dropboxApi } from './dropbox.js';
+import { readToggl, summarize } from './toggl.js';
 import { DROPBOX_APP_KEY, DROPBOX_FOLDER } from './config.js';
 
 
@@ -73,9 +74,10 @@ const projects=()=>list('project').filter(projVisible).sort((a,b)=>String(a.name
 const NOP={id:'',name:'Senza progetto',color:'#8a8a84'};
 const proj=id=>(docs[id]&&docs[id].kind==='project')?docs[id]:NOP;
 // una per entry, con start = momento della entry
-const notes=()=>list('entry').filter(visible).map(e=>({...e,start:e.at})).sort((a,b)=>a.start-b.start);
+let VER=0;const memo=(f)=>{let v=-1,c='',val;return ()=>{if(v!==VER||c!==ctx){val=f();v=VER;c=ctx}return val}};
+const notes=memo(()=>list('entry').filter(visible).map(e=>({...e,start:e.at})).sort((a,b)=>a.start-b.start));
 // una per sessione di tempo
-const segs=()=>{const out=[];for(const e of list('entry'))if(visible(e)){const a=ambitoOf(e);(e.sessions||[]).forEach(([s,f],i)=>out.push({id:e.id,i,e,project:e.project,title:e.title,note:e.note,tags:e.tags,start:s,end:f,amb:a}))}return out.sort((x,y)=>x.start-y.start)};
+const segs=memo(()=>{const out=[];for(const e of list('entry'))if(visible(e)){const a=ambitoOf(e);(e.sessions||[]).forEach(([s,f],i)=>out.push({id:e.id,i,e,project:e.project,title:e.title,note:e.note,tags:e.tags,start:s,end:f,amb:a}))}return out.sort((x,y)=>x.start-y.start)});
 // entries() = sessioni di tempo (nome storico usato dalle viste)
 const entries=segs;
 const plans=()=>list('entry').filter(e=>e.planned>0&&visible(e)).map(e=>({id:e.id,e,date:dkey(e.at),project:e.project,hours:e.planned,title:e.title}));
@@ -89,8 +91,8 @@ const isClose=e=>e.tipo==='chiusura';
 const closeOf=k=>list('entry').find(e=>isClose(e)&&dkey(e.at)===k);
 
 /* ---------- archivio: i file del vault ---------- */
-function put(o){docs[o.id]=o;render();if(vault)vault.save(o)}
-function del(id){const o=docs[id];if(!o)return;delete docs[id];render();if(vault)vault.remove(o)}
+function put(o){docs[o.id]=o;VER++;render();if(vault)vault.save(o)}
+function del(id){const o=docs[id];if(!o)return;delete docs[id];VER++;render();if(vault)vault.remove(o)}
 const newId=t=>vault?vault.newEntryId(t):uid('e');
 
 /* ---------- temi: tag, [[link]] e #tag nel testo ---------- */
@@ -99,9 +101,9 @@ function themesOf(t,tags){const m=new Map();(tags||[]).forEach(x=>{x=String(x).t
   t.replace(/(^|[\s(,;])#([\p{L}\p{N}_\-]{2,40})/gu,(_,a,x)=>{if(!/^\d+$/.test(x)&&!m.has(x.toLowerCase()))m.set(x.toLowerCase(),x);return _});
   return m}
 const thOf=e=>themesOf((e.title||'')+'\n'+(e.note||''),e.tags);
-function themeIndex(){const idx=new Map();
+const themeIndex=memo(()=>{const idx=new Map();
   for(const e of notes())for(const [k,l] of thOf(e)){if(!idx.has(k))idx.set(k,{k,l,es:[]});idx.get(k).es.push(e)}
-  return idx}
+  return idx});
 function rnote(t){return esc(t).replace(/!\[\[([^\]\n]+?)\]\]/g,(m,x)=>/\.(svg|webp|png|jpe?g|gif)$/i.test(x)?`<img class="sk" data-a="sk-edit" data-file="${x}" alt="Schizzo">`:m).replace(/\[\[([^\]\n]{1,80})\]\]/g,(m,x)=>`<a class="lk" data-a="theme" data-k="${x.trim().toLowerCase()}">${x}</a>`)
   .replace(/(^|[\s(,;])#([\p{L}\p{N}_\-]{2,40})/gu,(m,a,x)=>/^\d+$/.test(x)?m:`${a}<a class="lk" data-a="theme" data-k="${x.toLowerCase()}">#${x}</a>`).replace(/\n/g,'<br>')}
 const tagChips=e=>(e.tags||[]).length?' '+e.tags.map(t=>`<a class="lk" data-a="theme" data-k="${esc(low(t))}">#${esc(t)}</a>`).join(' '):'';
@@ -320,6 +322,19 @@ function editDef(sc,i){const st=sett(),ds=defs(),d=i!=null?ds[sc][i]:{name:'',ty
 function chooseFieldValue(k){const l=(fieldKeys().find(x=>x.k===k)||{l:k}).l,vals=fieldValues(k);
   modal(`<h2>Filtra per ${esc(l)}</h2>${vals.length?`<div>${vals.map(v=>`<button type="button" class="tag" data-a="dfaddf" data-k="${esc(k)}" data-v="${esc(v)}">${esc(v)}</button>`).join('')}</div>`:'<p class="small mute">Nessun valore ancora usato.</p>'}<label>Oppure scrivi il valore<input name="v"></label><div class="row"><button>Filtra</button><button type="button" class="ghost" data-a="close">Annulla</button></div>`,
   f=>{if(!f.v.trim())return 'Scegli o scrivi un valore';setDf({fields:[...df.fields,{k,v:f.v.trim()}]})})}
+let tglRows=[];
+function togglDialog(){tglRows=[];modal(`<h2>Importa da Toggl Track</h2><p class="small mute">In Toggl: Reports → Detailed → Export → CSV. Puoi scegliere più file insieme (per esempio un anno ciascuno). Ogni riga diventa una entry con il suo tempo; il committente diventa il committente del progetto. Le righe già importate vengono saltate, quindi puoi ripetere l’importazione con export più recenti.</p>
+   <label>File CSV<input type="file" id="tglf" accept=".csv,text/csv" multiple></label><div id="tglsum"></div>
+   <div class="row"><button id="tglgo" disabled>Importa</button><button type="button" class="ghost" data-a="close">Annulla</button></div>`,
+  f=>{if(!tglRows.length)return 'Scegli prima i file';const map={};summarize(tglRows).clients.forEach((c,i)=>{const a=(f['am_'+i]||'').trim();if(a&&low(a)!=='lavoro')map[c.client]=a});
+    const res=vault.importToggl(tglRows,map);VER++;render();status(`Importate ${res.added} entry da Toggl${res.skipped?`, ${res.skipped} già presenti`:''}${res.flagged?`; ${res.flagged} con durata strana hanno il tag #da-verificare`:''}.`)})}
+async function togglFiles(files){const out=[];try{for(const f of files)out.push(...readToggl(await f.text()))}catch(e){$('#tglsum').innerHTML=`<p class="err small">${esc(e.message)}</p>`;return}
+  tglRows=out;const s=summarize(out),am=knownAmbiti();
+  $('#tglsum').innerHTML=`<p><b>${s.rows}</b> righe, <b>${fdur(s.hours*H)}</b>, dal ${esc(fday(s.from,{day:'numeric',month:'short',year:'numeric'}))} al ${esc(fday(s.to,{day:'numeric',month:'short',year:'numeric'}))}.</p>
+   <div class="small mute">Ambito per committente (vuoto = lavoro). Vale per i progetti nuovi; poi lo cambi quando vuoi in Progetti e tag.</div>
+   <datalist id="ambiti5">${am.map(a=>`<option value="${esc(a)}">`).join('')}</datalist>
+   ${s.clients.map((c,i)=>`<div class="row" style="margin:4px 0"><span class="grow" style="flex:1 1 200px"><b>${esc(c.client||'(nessun committente)')}</b> <span class="small mute">${fdur(c.hours*H)} · ${[...c.projects].slice(0,4).map(esc).join(', ')}${c.projects.size>4?'…':''}</span></span><input name="am_${i}" list="ambiti5" placeholder="lavoro" style="width:200px" aria-label="Ambito di ${esc(c.client)}"></div>`).join('')}`;
+  $('#tglgo').disabled=false}
 function renameTag(k){const cur=[...notes()].flatMap(e=>e.tags||[]).find(t=>low(t)===k)||k;
   modal(`<h2>Rinomina tag</h2><label>Nuovo nome per #${esc(cur)}<input name="n" value="${esc(cur)}" required></label><p class="small mute">Cambia il tag in tutte le entry (anche quelle nascoste dal contesto) e i #${esc(cur)} scritti nel testo.</p><div class="row"><button>Rinomina</button><button type="button" class="ghost" data-a="close">Annulla</button></div>`,
   f=>{const n=f.n.trim().replace(/^#/,'').replace(/\s+/g,'-');if(!n)return 'Serve un nome';let c=0;
@@ -332,7 +347,7 @@ function renameTag(k){const cur=[...notes()].flatMap(e=>e.tags||[]).find(t=>low(
 function vImpostazioni(){return `<h1>Impostazioni</h1>
   ${vault&&vault.conflicts.length?`<div class="echo" style="grid-template-columns:1fr"><div><b>${vault.conflicts.length} ${vault.conflicts.length===1?'copia':'copie'} in conflitto nel vault</b><p class="small" style="margin:4px 0">Il servizio di sincronizzazione ha trovato modifiche contemporanee da due dispositivi. Aika ignora queste copie: confrontale con l’originale (per esempio in Obsidian), tieni la versione giusta e cancella la copia.</p>${vault.conflicts.map(p=>`<div class="small mute" style="overflow-wrap:anywhere">${esc(p)}</div>`).join('')}</div></div>`:''}
   <h2>Vault</h2><p class="small" style="max-width:68ch">${mode==='dropbox'?`Il vault è in <b>${DROPBOX_FOLDER}</b>; questo dispositivo ne tiene una copia per lavorare anche senza rete. ${dbxLine()}`:mode==='folder'?`I dati sono file di testo nella cartella <b>${esc(vault&&vault.root.name||'')}</b>: puoi aprirla anche con Obsidian o con qualsiasi editor.`:'I dati sono file di testo nell’archivio interno di questo browser. Per sincronizzarli tra dispositivi o aprirli con Obsidian, spostali in una cartella.'} Ogni entry è un file <code>AAMMGG-HHMMSS.md</code>; progetti, regole, contesti e viste salvate sono in <code>aika.md</code>.</p>
-  <div class="row"><button type="button" class="ghost" data-a="zip">Esporta vault (.zip)</button><button type="button" class="ghost" data-a="imp">Importa vault</button><button type="button" class="ghost" data-a="restore">Importa dalla prima versione</button>
+  <div class="row"><button type="button" class="ghost" data-a="zip">Esporta vault (.zip)</button><button type="button" class="ghost" data-a="imp">Importa vault</button><button type="button" class="ghost" data-a="restore">Importa dalla prima versione</button><button type="button" class="ghost" data-a="toggl">Importa da Toggl (CSV)</button>
   ${'showDirectoryPicker' in window&&mode!=='dropbox'?`<button type="button" class="ghost" data-a="${mode==='folder'?'pick':'move'}">${mode==='folder'?'Cambia cartella':'Sposta in una cartella'}</button>`:''}${mode==='folder'?'<button type="button" class="ghost" data-a="rescan">Rileggi i file</button>':''}${mode==='dropbox'?'<button type="button" class="ghost" data-a="dbxSync">Sincronizza ora</button><button type="button" class="ghost" data-a="dbxOff">Scollega Dropbox</button>':`<button type="button" class="ghost" data-a="dbxConnect">Collega Dropbox</button>`}</div>
   <h2>Contesto su questo dispositivo</h2><p class="small">Attivo: <b>${esc(ctx)}</b>. <button type="button" class="link" data-a="ctx">Cambia</button></p>`}
 
@@ -608,13 +623,13 @@ document.addEventListener('click',ev=>{const b=ev.target.closest('[data-a]');if(
    rprev:()=>{rp.off--;render()},rnext:()=>{rp.off++;render()},
    cmd:()=>copyText(reportMd(),'Report'),ccsv:()=>copyText(reportCsv(),'CSV'),
    projedit:()=>editProj(docs[id]),projdel:()=>{const n=list('entry').filter(e=>e.project===id).length;if(n&&b.dataset.sure!=='1'){b.dataset.sure='1';b.textContent=n+' entry restano senza progetto: conferma';return}del(id);close()},
-   zip:exportZip,imp:importDialog,pick:()=>pickFolder(false),move:()=>pickFolder(true),rescan:async()=>{await vault.rescan();render();status('File riletti.')},
+   zip:exportZip,toggl:togglDialog,imp:importDialog,pick:()=>pickFolder(false),move:()=>pickFolder(true),rescan:async()=>{await vault.rescan();render();status('File riletti.')},
    'sk-new':()=>{let n=1;while(vault.assetPath(`${id} schizzo ${n}.svg`))n++;openSketch({vault,baseName:`${id} schizzo ${n}`,onSaved:name=>insertEmbed(name)})},
    'sk-edit':()=>{const name=b.dataset.file;if(!vault||!vault.assetPath(name)){status('File non trovato nel vault: '+name);return}openSketch({vault,file:name,onSaved:n=>{forgetAsset(n);document.querySelectorAll('img.sk').forEach(i=>{if(i.dataset.file===n){i.removeAttribute('src');delete i.dataset.l}});hydrate()}})},
    dbxConnect:connectDropbox,dbxSync:()=>runSync(true),dbxOff:disconnectDropbox,
    welcomePick:()=>pickFolder(false),welcomeReopen:reopenFolder,welcomeBrowser:openBrowserStore,
    restore:()=>modal(`<h2>Importa dalla prima versione</h2><p class="small mute">Nella prima versione di Aika (la pagina su claude.ai) vai in Lavori → “Copia backup (JSON)”, poi incolla qui il testo. Ogni elemento diventa un file del vault.</p><textarea name="j" required></textarea><div class="row"><button>Importa</button><button type="button" class="ghost" data-a="close">Annulla</button></div>`,
-     f=>{let arr;try{arr=JSON.parse(f.j)}catch(e){return 'Testo non valido'}if(!Array.isArray(arr))return 'Testo non valido';const n=vault.importBackup(arr);render();status(n+' elementi importati e salvati come file.')})};
+     f=>{let arr;try{arr=JSON.parse(f.j)}catch(e){return 'Testo non valido'}if(!Array.isArray(arr))return 'Testo non valido';const n=vault.importBackup(arr);VER++;render();status(n+' elementi importati e salvati come file.')})};
   act[a]&&act[a]()});
 document.addEventListener('keydown',ev=>{if(ev.key==='Escape'&&$('#ov').classList.contains('on'))close();
   if((ev.key==='Enter'||ev.key===' ')&&ev.target.matches('.entry[data-a]')){ev.preventDefault();ev.target.click()}});
@@ -655,11 +670,11 @@ function vWelcome(){const fsa='showDirectoryPicker' in window;
 async function openRoot(root,m){
   if(vault)await vault.flush();
   vault=new Vault(root,docs);
-  vault.onChange=()=>render();
+  vault.onChange=()=>{VER++;render()};
   vault.onError=e=>status('Errore di scrittura dei file: '+(e&&e.message||e));
   vault.onSaved=()=>{const s=$('#status');if(s&&/^Salvo/.test(s.textContent))status('');if(sync)scheduleSync()};
   status('Leggo i file…');
-  try{await vault.load()}catch(e){status('Non riesco a leggere la cartella: '+e.message);ready=false;render();return}
+  try{await vault.load();VER++}catch(e){status('Non riesco a leggere la cartella: '+e.message);ready=false;render();return}
   mode=m;try{localStorage.setItem('aika-mode',m)}catch(e){}
   ready=true;document.body.classList.add('ready');ctxBadge();if(vault.converted)status(`Ho convertito ${vault.converted} file del formato precedente in entry; gli originali sono nella cartella “Archivio formato precedente”.`);else status(vault.conflicts.length?`Ci sono ${vault.conflicts.length} copie in conflitto nel vault: vedi Lavori → Vault.`:'');route();
 }
@@ -677,8 +692,9 @@ function importDialog(){modal(`<h2>Importa vault</h2><p class="small mute">I fil
   <label>Da un file .zip<input type="file" id="impzip" accept=".zip,application/zip"></label><label>Da una cartella<input type="file" id="impdir" webkitdirectory multiple></label>
   <div class="row"><button type="button" class="ghost" data-a="close">Chiudi</button></div>`,null)}
 const stripTop=l=>{const f=l.map(x=>x.path.split('/')[0]);return l.every(x=>x.path.includes('/'))&&f.every(x=>x===f[0])?l.map(x=>({...x,path:x.path.slice(f[0].length+1)})):l};
-async function doImport(list){close();status('Importo '+list.length+' file…');await vault.importFiles(stripTop(list));render();status(list.length+' file importati.')}
+async function doImport(list){close();status('Importo '+list.length+' file…');await vault.importFiles(stripTop(list));VER++;render();status(list.length+' file importati.')}
 document.addEventListener('change',async ev=>{const t=ev.target;
+  if(t.id==='tglf'&&t.files.length){togglFiles([...t.files]);return}
   if(t.id==='impzip'&&t.files[0]){const z=unzipSync(new Uint8Array(await t.files[0].arrayBuffer()));doImport(Object.entries(z).filter(([p])=>!p.endsWith('/')).map(([path,data])=>({path,data})))}
   if(t.id==='impdir'&&t.files.length){const l=[];for(const f of t.files)l.push({path:f.webkitRelativePath||f.name,data:new Uint8Array(await f.arrayBuffer())});doImport(l)}});
 

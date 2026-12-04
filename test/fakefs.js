@@ -12,4 +12,4 @@ export class FakeDir { constructor(name = '') { this.kind = 'directory'; this.na
 }
 export async function put(root, path, text) { const parts = path.split('/'); const name = parts.pop(); let d = root; for (const p of parts) d = await d.getDirectoryHandle(p, { create: true }); const f = await d.getFileHandle(name, { create: true }); const w = await f.createWritable(); await w.write(text); await w.close(); }
 export async function get(root, path) { const parts = path.split('/'); const name = parts.pop(); let d = root; for (const p of parts) d = await d.getDirectoryHandle(p); return (await (await d.getFileHandle(name)).getFile()).text(); }
-export function tree(d, pre = '') { let out = []; for (const [n, k] of d.kids) { const p = pre ? pre + '/' + n : n; if (k.kind === 'directory') out = out.concat(tree(k, p)); else out.push(p); } return out.sort(); }
+export function tree(d, pre = '') { let out = []; for (const [n, k] of d.kids) { if (n.startsWith('.')) continue; const p = pre ? pre + '/' + n : n; if (k.kind === 'directory') out = out.concat(tree(k, p)); else out.push(p); } return out.sort(); }

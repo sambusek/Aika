@@ -203,3 +203,23 @@ test('campi personalizzati: committente, campi di progetto e di entry, regole e 
   assert.equal(d2.settings.rules[0].field, 'progetto.committente');
   assert.deepEqual(d2.settings.views[0].f.fields, [{ k: 'fase', v: 'cantiere' }]);
 });
+
+test('importa da Toggl: una entry per riga, committente nel progetto, ambito per committente, niente doppioni', async () => {
+  const { readToggl } = await import('../src/toggl.js');
+  const csv = '\uFEFF"User","Email","Client","Project","Task","Description","Billable","Start date","Start time","End date","End time","Duration","Tags"\n'
+    + '"Mauro","m@x","Il Prisma","Salesforce","","Riunione UT per PCSA","No","2026-12-03","09:30:00","2026-12-03","10:45:00","75:00 min",""\n'
+    + '"Mauro","m@x","Unione","Unione","","Assemblea, mozione","No","2026-12-03","18:00:00","2026-12-03","20:00:00","120:00 min",""\n'
+    + '"Mauro","m@x","Il Prisma","Salesforce","","Timer dimenticato","No","2026-12-02","08:00:00","2026-12-02","08:00:00","0:00 min",""\n';
+  const rows = readToggl(csv);
+  assert.equal(rows.length, 3); assert.equal(rows[1].desc, 'Assemblea, mozione');
+  const root = new FakeDir(), docs = {}, v = new Vault(root, docs); await v.load();
+  const r1 = v.importToggl(rows, { Unione: 'attivismo politico' }); await v.flush();
+  assert.deepEqual(r1, { added: 3, skipped: 0, flagged: 1 });
+  const e = await get(root, '261203-093000.md');
+  assert.match(e, /progetto: Salesforce/); assert.match(e, /titolo: Riunione UT per PCSA/); assert.match(e, /fonte: toggl/); assert.match(e, /durata: 1h15/);
+  assert.match(await get(root, '261202-080000.md'), /tag: \[da-verificare\]/);
+  const cfg = await get(root, 'aika.md');
+  assert.match(cfg, /nome: Salesforce\n\s+committente: Il Prisma/);
+  assert.match(cfg, /nome: Unione\n\s+committente: Unione\n\s+colore: [^\n]+\n\s+ambito: attivismo politico/);
+  const r2 = v.importToggl(rows, {}); assert.deepEqual(r2, { added: 0, skipped: 3, flagged: 0 });
+});

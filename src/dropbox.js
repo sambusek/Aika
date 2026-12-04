@@ -67,13 +67,15 @@ export class DropboxAuth {
   async revoke() { try { await this.call(API + '/auth/token/revoke', {}); } catch (e) { /* già scollegato */ } this.tokens = null; }
   // chiamata API con rinnovo automatico del token
   async call(url, { json, arg, body } = {}) {
-    for (let attempt = 0; attempt < 2; attempt++) {
+    for (let attempt = 0, waits = 0; attempt < 2; attempt++) {
       const headers = { Authorization: 'Bearer ' + await this.access(attempt > 0) };
       let payload;
       if (arg !== undefined) { headers['Dropbox-API-Arg'] = argHeader(arg); if (body !== undefined) { headers['Content-Type'] = 'application/octet-stream'; payload = body; } }
       else if (json !== undefined) { headers['Content-Type'] = 'application/json'; payload = JSON.stringify(json); }
       const r = await fetch(url, { method: 'POST', headers, body: payload });
       if (r.status === 401 && attempt === 0) continue;
+      // troppe scritture insieme (succede con importazioni grandi): si aspetta quanto chiede Dropbox e si riprova
+      if (r.status === 429 && waits < 5) { waits++; attempt--; await new Promise(ok => setTimeout(ok, Math.min(60, +(r.headers.get('Retry-After') || 2 * waits)) * 1000)); continue; }
       return r;
     }
   }
