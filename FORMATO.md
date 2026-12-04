@@ -159,3 +159,7 @@ I vault del formato precedente (cartelle `Voci/`, `Lavori/`, `Diario/`, `Planner
 - lavori e impostazioni passano in `aika.md`, e la "sfera personale" diventa ambito `privato`.
 
 Gli originali vengono spostati, non cancellati, nella cartella `Archivio formato precedente/`.
+
+## Note sulla sincronizzazione tra dispositivi
+
+Aprire il vault non riscrive `aika.md`: se una entry cita un progetto che in `aika.md` non c'è (per esempio perché la configurazione non è ancora arrivata da Dropbox), Aika lo usa in memoria e lo scrive in `aika.md` solo quando modifichi la configurazione. Così due dispositivi non si contendono lo stesso file.

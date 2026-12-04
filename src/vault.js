@@ -69,12 +69,13 @@ export class Vault {
     const count = Object.values(this.docs).filter(o => o.kind === 'project').length;
     this.docs[id] = { id, kind: 'project', name, code: '', client: '', color: PAL[count % PAL.length], ambito: 'lavoro', archived: false, fields: {} };
     this.pidx.set(n, id);
-    this.dirty.add('c'); this.schedule();
     return id;
   }
   ingestConfig(fm, body) {
     this.pidx = null;
     const prev = new Map(Object.values(this.docs).filter(o => o.kind === 'project').map(p => [p.name.toLowerCase(), p.id]));
+    const prevObj = Object.values(this.docs).filter(o => o.kind === 'project');
+    const used = new Set(Object.values(this.docs).filter(o => o.kind === 'entry' && o.project).map(o => o.project));
     for (const o of Object.values(this.docs)) if (o.kind === 'project' || o.kind === 'slot') delete this.docs[o.id];
     const c = parseConfig(fm, body, newId);
     this.projName.clear();
@@ -84,6 +85,8 @@ export class Vault {
       if (!p.color) p.color = PAL[i % PAL.length];
       this.docs[p.id] = p; this.projName.set(p.id, p.name);
     });
+    const names = new Set(c.projects.map(p => p.name.toLowerCase()));
+    for (const p of prevObj) if (used.has(p.id) && !names.has(p.name.toLowerCase())) { this.docs[p.id] = p; this.projName.set(p.id, p.name); }
     c.slots.forEach(s => { this.docs[s.id] = s; });
     this.docs.settings = c.settings;
     this.configBody = body; this.extra.set('c', c.extra);
@@ -251,6 +254,22 @@ export class Vault {
     return changed;
   }
 
+  // copie in conflitto uguali all'originale (stesse proprietà e stesso testo, anche se scritte in ordine diverso): si possono togliere
+  async cleanConflicts() {
+    await this.flush();
+    const norm = t => { const { fm, body } = parseMd(t); return JSON.stringify(Object.keys(fm).sort().map(k => [k, fm[k]])) + '\n' + String(body || '').trim(); };
+    let removed = 0;
+    for (const path of [...this.conflicts]) {
+      const orig = path.replace(/\s*\((?:[^)]*conflicted copy[^)]*|[^)]*copia in conflitto[^)]*)\)/i, '');
+      if (orig === path) continue;
+      let a, b; try { a = await (await readFile(this.root, path)).text(); b = await (await readFile(this.root, orig)).text(); } catch (e) { continue; }
+      const same = a === b || (/\.md$/i.test(path) && norm(a) === norm(b));
+      if (same) { await removeFile(this.root, path); removed++; }
+    }
+    await this.rescan();
+    return { removed, left: this.conflicts.length };
+  }
+
   // ---------- schizzi e immagini (nella radice del vault, accanto alle entry) ----------
   async writeAsset(name, data) { await this.busy; await writeFile(this.root, name, data); this.assets.set(baseName(name), name); return baseName(name); }
   async readAsset(name) { const p = this.assets.get(name); if (!p) return null; try { return await readFile(this.root, p); } catch (e) { return null; } }
@@ -293,6 +312,7 @@ export class Vault {
       if (!pid && r.client) this.docs[id].fields.committente = r.client;
       this.dirty.add('e:' + id); added++; if (bad) flagged++;
     }
+    if (added) this.dirty.add('c');
     this.schedule();
     return { added, skipped, flagged };
   }

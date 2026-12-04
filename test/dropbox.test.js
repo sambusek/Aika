@@ -108,3 +108,25 @@ test('un file rifiutato da Dropbox non blocca gli altri', async () => {
   dbx.upload = up; await sync.sync();
   assert.equal(sync.status, 'ok'); assert.equal(dbx.text('cattivo.md'), 'no');
 });
+
+test('precedenza: prima aika.md, poi le entry più recenti; caricamenti a lotti', async () => {
+  const { root, dbx, sync } = await setup();
+  for (const id of ['240101-090000', '261204-090000', '250615-120000', '261130-080000']) await dbx.set(`/${id}.md`, id);
+  await dbx.set('/aika.md', 'config'); await dbx.set('/schizzo.svg', '<svg/>');
+  const order = [], down = dbx.download.bind(dbx);
+  dbx.download = async p => { order.push(p); return down(p); };
+  sync.api = { ...dbx, list: dbx.list.bind(dbx), download: async p => { order.push(p); return down(p); }, upload: dbx.upload.bind(dbx), remove: dbx.remove.bind(dbx) };
+  await sync.sync();
+  assert.equal(order[0], '/aika.md');
+  // le entry partono in ordine dalla più recente (6 alla volta: l'ordine di avvio è quello)
+  assert.deepEqual(order.filter(p => /\d{6}-/.test(p)), ['/261204-090000.md', '/261130-080000.md', '/250615-120000.md', '/240101-090000.md']);
+  // caricamento a lotti
+  let batches = 0;
+  sync.api.uploadBatch = async items => { batches++; const out = []; for (const it of items) { try { out.push({ ok: true, meta: await dbx.upload(it.path, it.data, it.rev) }); } catch (e) { out.push({ ok: false, conflict: e.status === 409, error: e.message }); } } return out; };
+  for (let i = 0; i < 12; i++) await put(root, `2612${String(10 + i)}-100000.md`, 'nuova ' + i);
+  await sync.sync();
+  assert.equal(batches, 1);
+  assert.equal(dbx.text('261221-100000.md'), 'nuova 11');
+  assert.equal(sync.status, 'ok');
+  await sync.sync(); assert.equal(batches, 1, 'niente da ricaricare');
+});

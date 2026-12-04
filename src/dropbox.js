@@ -28,6 +28,8 @@ export async function contentHash(data) {
   return hex(await crypto.subtle.digest('SHA-256', cat));
 }
 const key = p => p.replace(/^\/+/, '').toLowerCase();
+// precedenza: prima la configurazione, poi le entry dalla più recente (il nome è la data), poi il resto
+const prio = k => k === 'aika.md' ? 0 : /^\d{6}-\d{6}/.test(k) ? 1 : 2;
 const pad = n => String(n).padStart(2, '0');
 
 // ---------- accesso (OAuth 2 con PKCE: nessun server, nessun segreto) ----------
@@ -101,6 +103,18 @@ export function dropboxApi(auth) {
       if (!r.ok) throw await err(r);
       return r.json();
     },
+    // molti file insieme: ogni file in una sessione (in parallelo), poi un'unica conferma per tutto il lotto.
+    // Dropbox blocca la cartella a ogni scrittura: così le scritture sono una sola invece di centinaia.
+    async uploadBatch(items) {
+      const ids = new Array(items.length); let next = 0;
+      await Promise.all([...Array(Math.min(6, items.length))].map(async () => {
+        while (next < items.length) { const j = next++; const r = await auth.call(CONTENT + '/files/upload_session/start', { arg: { close: true }, body: items[j].data }); if (!r.ok) throw await err(r); ids[j] = (await r.json()).session_id; }
+      }));
+      const entries = items.map((it, j) => ({ cursor: { session_id: ids[j], offset: it.data.length }, commit: { path: it.path, mode: it.rev ? { '.tag': 'update', update: it.rev } : 'add', autorename: false, mute: true, strict_conflict: true } }));
+      const r = await auth.call(API + '/files/upload_session/finish_batch_v2', { json: { entries } });
+      if (!r.ok) throw await err(r);
+      return (await r.json()).entries.map(e => e['.tag'] === 'success' ? { ok: true, meta: e } : { ok: false, conflict: /conflict/.test(JSON.stringify(e)), error: 'Dropbox: ' + JSON.stringify(e.failure || e).slice(0, 160) });
+    },
     async remove(path) {
       const r = await auth.call(API + '/files/delete_v2', { json: { path } });
       if (!r.ok && r.status !== 409) throw await err(r);
@@ -134,9 +148,11 @@ export class DropboxSync {
 
   // stato dei file locali, ricalcolando l'hash solo di quelli cambiati
   async scanLocal() {
-    const list = await walk(this.root), out = {}, cache = {};
-    for (const f of list) {
-      const file = await f.handle.getFile(), k = key(f.path), old = this.st.local[k];
+    const list = await walk(this.root), out = {}, cache = {}, files = [];
+    // metadati in parallelo a blocchi: con migliaia di file è molto più veloce, soprattutto sul telefono
+    for (let i = 0; i < list.length; i += 200) files.push(...await Promise.all(list.slice(i, i + 200).map(f => f.handle.getFile())));
+    for (let i = 0; i < list.length; i++) {
+      const f = list[i], file = files[i], k = key(f.path), old = this.st.local[k];
       const hash = old && old.mod === file.lastModified && old.size === file.size ? old.hash : await contentHash(new Uint8Array(await file.arrayBuffer()));
       out[k] = { path: f.path, hash };
       cache[k] = { mod: file.lastModified, size: file.size, hash };
@@ -194,7 +210,7 @@ export class DropboxSync {
           const local = await this.scanLocal();
           this.pending = this.plan(local).filter(a => a.t === 'up' || a.t === 'delremote' || a.t === 'conflict').length;
           await this.pull();
-          const acts = this.plan(local);
+          const acts = this.plan(local).sort((a, b) => prio(a.k) - prio(b.k) || (prio(a.k) === 1 ? (b.k < a.k ? -1 : 1) : (a.k < b.k ? -1 : 1)));
           const work = acts.filter(a => a.t !== 'same' && a.t !== 'forget').length;
           let done = 0;
           const failed = [];
@@ -209,13 +225,26 @@ export class DropboxSync {
             done++;
             // con molti file: mostra l'avanzamento e salva lo stato ogni tanto, così un'interruzione non fa ripartire da capo
             if (work > 20 && (done % 10 === 0 || done === work)) this.set('sync', { done, total: work });
-            if (done % 200 === 0) { await this.saveState(); if (changedLocal && this.onChunk) try { await this.onChunk(); } catch (e) { /* */ } }
+            if (done % 200 === 0) await this.saveState();
+            // durante uno scaricamento lungo l'app mostra subito le prime entry, poi si aggiorna ogni tanto
+            if ((done === 40 || done % 300 === 0) && changedLocal && this.onChunk) { this.chunks = (this.chunks || 0) + 1; try { await this.onChunk(); } catch (e) { /* */ } }
           };
           // gli scaricamenti vanno in parallelo (prima apertura su un dispositivo nuovo); caricamenti e cancellazioni uno alla volta
-          const downs = acts.filter(a => a.t === 'down'), rest = acts.filter(a => a.t !== 'down');
+          const downs = acts.filter(a => a.t === 'down'), ups = acts.filter(a => a.t === 'up'), rest = acts.filter(a => a.t !== 'down' && a.t !== 'up');
+          // la configurazione prima di tutto, poi scaricamenti in parallelo
+          for (const a of rest.filter(a => a.k === 'aika.md')) await step(a);
           let next = 0;
           await Promise.all([...Array(Math.min(6, downs.length))].map(async () => { while (next < downs.length) await step(downs[next++]); }));
-          for (const a of rest) await step(a);
+          // caricamenti: a lotti quando sono tanti
+          if (ups.length >= 4 && this.api.uploadBatch) {
+            for (let i = 0; i < ups.length; i += 100) {
+              const part = ups.slice(i, i + 100);
+              await this.uploadPart(part, failed);
+              done += part.length; if (work > 20) this.set('sync', { done, total: work });
+              await this.saveState();
+            }
+          } else for (const a of ups) await step(a);
+          for (const a of rest.filter(a => a.k !== 'aika.md')) await step(a);
           this.failed = failed;
           await this.saveState();
           this.pending = 0;
@@ -230,6 +259,17 @@ export class DropboxSync {
       return changedLocal;
     })();
     return this.running;
+  }
+  async uploadPart(part, failed) {
+    const { st } = this, items = [];
+    for (const a of part) { try { items.push({ a, path: '/' + a.path, data: await readLocal(this.root, a.path), rev: a.rev }); } catch (e) { /* sparito nel frattempo */ } }
+    if (!items.length) return;
+    const res = await this.api.uploadBatch(items);
+    res.forEach((r, j) => { const { a } = items[j];
+      if (r.ok) { st.remote[a.k] = { path: r.meta.path_display.replace(/^\/+/, ''), rev: r.meta.rev, hash: r.meta.content_hash }; st.base[a.k] = r.meta.content_hash; }
+      else if (r.conflict) this.again = true; // cambiato su Dropbox nel frattempo: si riprova al prossimo giro
+      else failed.push({ path: a.path, error: r.error });
+    });
   }
   async loadStateOnce() { if (!this.loaded) { await this.loadState(); this.loaded = true; } }
   async apply(a) {

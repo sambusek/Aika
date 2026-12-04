@@ -101,7 +101,14 @@ test('legge entry scritte a mano e conserva proprietà e note libere', async () 
   v.save(e); await v.flush();
   const txt = await get(root, '261130-140000.md');
   assert.match(txt, /stato: da rivedere/);
-  assert.match(await get(root, 'aika.md'), /nome: Showroom Brera/);
+  // aprire il vault non riscrive aika.md: un progetto citato solo nelle entry vive in memoria
+  // (un dispositivo che riceve le entry prima di aika.md non deve creare copie in conflitto)
+  assert.ok(!tree(root).includes('aika.md'));
+  // se poi arriva un aika.md da un altro dispositivo, il progetto delle entry resta collegato
+  await put(root, 'aika.md', '---\nprogetti:\n  - nome: Altro\n---\n');
+  await v.rescan();
+  assert.equal(docs[docs['261130-140000'].project].name, 'Showroom Brera');
+  assert.ok(Object.values(docs).some(o => o.kind === 'project' && o.name === 'Altro'));
   assert.equal(await get(root, 'Appunti liberi.md'), 'una nota qualunque');
 });
 
@@ -239,4 +246,17 @@ test('pianificazione su più giorni: fino al giorno compreso', async () => {
   await put(root, '261214-090000.md', '---\ninizio: 2026-12-14T09:00:00\npianificata: 8h\nfino: 2026-12-15\n---\n');
   const d3 = {}, v3 = new Vault(root, d3); await v3.load();
   assert.equal(d3['261214-090000'].until, '2026-12-15');
+});
+
+test('copie in conflitto: si tolgono solo quelle uguali all’originale', async () => {
+  const root = new FakeDir();
+  await put(root, '261204-090000.md', '---\ninizio: 2026-12-04T09:00:00\ntitolo: A\n---\nTesto\n');
+  await put(root, '261204-090000 (copia in conflitto di Aika 2026-12-04 1002).md', '---\ntitolo: A\ninizio: 2026-12-04T09:00:00\n---\nTesto\n');
+  await put(root, '261204-100000.md', '---\ninizio: 2026-12-04T10:00:00\ntitolo: B\n---\n');
+  await put(root, '261204-100000 (copia in conflitto di Aika 2026-12-04 1002).md', '---\ninizio: 2026-12-04T10:00:00\ntitolo: B diverso\n---\n');
+  const docs = {}, v = new Vault(root, docs); await v.load();
+  assert.equal(v.conflicts.length, 2);
+  const r = await v.cleanConflicts();
+  assert.deepEqual(r, { removed: 1, left: 1 });
+  assert.ok(tree(root).includes('261204-100000 (copia in conflitto di Aika 2026-12-04 1002).md'));
 });
