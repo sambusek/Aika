@@ -224,6 +224,8 @@ export class DropboxSync {
           const work = acts.filter(a => a.t !== 'same' && a.t !== 'forget').length;
           this.counts = { down: 0, up: 0, conflict: 0, del: 0 };
           acts.forEach(a => { const c = a.t === 'down' ? 'down' : a.t === 'up' ? 'up' : a.t === 'conflict' ? 'conflict' : a.t.startsWith('del') ? 'del' : null; if (c) this.counts[c]++; });
+          // qualche nome per capire cosa sta succedendo (mostrato in Impostazioni)
+          this.sample = {}; acts.forEach(a => { if (a.t === 'same' || a.t === 'forget') return; const l = this.sample[a.t] = this.sample[a.t] || []; if (l.length < 4) l.push(a.path || a.k); });
           let done = 0;
           const failed = [];
           const step = async a => {
