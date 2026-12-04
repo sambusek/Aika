@@ -153,8 +153,11 @@ export function parseConfig(fm, body, newId) {
     const f = v.filtri || {};
     return { name: String(v.nome), f: { q: f.testo ? String(f.testo) : '', projects: list(f.progetti).map(n => byName(n) || n), themes: list(f.temi).map(t => t.toLowerCase()), ambito: f.ambito ? String(f.ambito) : '', per: f.periodo ? String(f.periodo) : 'tutto', from: f.dal ? String(f.dal) : '', to: f.al ? String(f.al) : '', solo: f.solo ? String(f.solo) : '', fields: f.campi && typeof f.campi === 'object' ? Object.entries(f.campi).map(([k, v]) => ({ k, v: String(v) })) : [] } };
   }).filter(Boolean);
-  const extra = { ...fm }; ['tipo', 'progetti', 'campi', 'budget', 'obiettivi', 'fasce_protette', 'regole', 'contesti', 'viste'].forEach(k => delete extra[k]);
-  const settings = { id: 'settings', kind: 'settings', cap: b.tetto_lavoro != null ? +b.tetto_lavoro || 0 : 35, awake: +b.ore_sveglie_giorno || 17, goals, rules, contexts: contexts || { ...DEFAULT_CONTEXTS }, views, defs };
+  // colori dei blocchi quando si colora per committente, ambito o tag (per progetto vale colore del progetto)
+  const COLK = { committenti: 'client', ambiti: 'ambito', tag: 'tag' }, colors = { client: {}, ambito: {}, tag: {} };
+  if (fm.colori && typeof fm.colori === 'object') for (const [k, d] of Object.entries(COLK)) { const m = fm.colori[k]; if (m && typeof m === 'object') for (const [n, c] of Object.entries(m)) if (/^#[0-9a-f]{3,8}$/i.test(String(c))) colors[d][String(n)] = String(c); }
+  const extra = { ...fm }; ['tipo', 'progetti', 'campi', 'budget', 'obiettivi', 'fasce_protette', 'regole', 'contesti', 'viste', 'colori'].forEach(k => delete extra[k]);
+  const settings = { id: 'settings', kind: 'settings', cap: b.tetto_lavoro != null ? +b.tetto_lavoro || 0 : 35, awake: +b.ore_sveglie_giorno || 17, goals, rules, contexts: contexts || { ...DEFAULT_CONTEXTS }, views, defs, colors };
   return { projects, slots, settings, body, extra };
 }
 export function renderConfig(docs, body, extra = {}) {
@@ -171,6 +174,7 @@ export function renderConfig(docs, body, extra = {}) {
     budget: { tetto_lavoro: st.cap, ore_sveglie_giorno: st.awake },
     obiettivi: Object.entries(st.goals || {}).filter(([pid, g]) => name(pid) && +g.h > 0).map(([pid, g]) => ({ progetto: name(pid), ore: +g.h, tipo: g.t === 'max' ? 'tetto' : 'minimo' })),
     viste: (st.views || []).map(v => ({ nome: v.name, filtri: clean({ testo: v.f.q || undefined, progetti: (v.f.projects || []).map(id => name(id) || id), temi: v.f.themes || [], ambito: v.f.ambito || undefined, periodo: v.f.per && v.f.per !== 'tutto' ? v.f.per : undefined, dal: v.f.per === 'custom' ? v.f.from || undefined : undefined, al: v.f.per === 'custom' ? v.f.to || undefined : undefined, solo: v.f.solo || undefined, campi: (v.f.fields || []).length ? Object.fromEntries(v.f.fields.map(x => [x.k, x.v])) : undefined }) })),
+    colori: (() => { const c = st.colors || {}, o = clean({ committenti: c.client && Object.keys(c.client).length ? c.client : undefined, ambiti: c.ambito && Object.keys(c.ambito).length ? c.ambito : undefined, tag: c.tag && Object.keys(c.tag).length ? c.tag : undefined }); return Object.keys(o).length ? o : undefined; })(),
     fasce_protette: all.filter(o => o.kind === 'slot').map(s => (s.from === s.to ? { nome: s.name, giorni: s.days.map(i => GIORNI[i]), tutto_il_giorno: true } : { nome: s.name, giorni: s.days.map(i => GIORNI[i]), dalle: s.from, alle: s.to })),
     ...extra,
   };

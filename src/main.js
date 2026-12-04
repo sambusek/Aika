@@ -139,7 +139,7 @@ const popts=(sel,all)=>[NOP,...list('project').filter(p=>(all||!p.archived||p.id
 
 /* ---------- TRACKER: calendario settimanale o giornaliero, come in Toggl Track ---------- */
 const isLoose=e=>!(e.sessions||[]).length&&!e.planned&&!isClose(e);
-let tk=(()=>{let o={};try{o=JSON.parse(localStorage.getItem('aika-tracker'))||{}}catch(e){}return {mode:o.mode||(window.innerWidth<760?'day':'week'),tab:o.tab||'cal'}})();
+let tk=(()=>{let o={};try{o=JSON.parse(localStorage.getItem('aika-tracker'))||{}}catch(e){}return {mode:o.mode||(window.innerWidth<760?'day':'week'),tab:o.tab||'cal',color:o.color||'progetto'}})();
 const saveTk=()=>{try{localStorage.setItem('aika-tracker',JSON.stringify(tk))}catch(e){}};
 const PXH=60; // pixel per ora: un pixel al minuto
 const clock=ms=>{const s=Math.max(0,Math.floor(ms/1000));return Math.floor(s/3600)+':'+pad(Math.floor(s/60)%60)+':'+pad(s%60)};
@@ -201,6 +201,21 @@ function ppClose(){if(ppCur){ppCur.pan.remove();ppCur=null}}
 document.addEventListener('pointerdown',ev=>{if(!ppCur)return;const o=ev.target.closest('.ppo');if(o){ev.preventDefault();ppChoose(o.dataset.pp);return}if(!ev.target.closest('#pppanel,.pp'))ppClose()});
 window.addEventListener('resize',()=>ppPlace());document.addEventListener('scroll',ev=>{if(ppCur&&!ev.target.closest?.('#pppanel'))ppPlace()},true);
 
+// colore dei blocchi: per progetto (colore del progetto), committente, ambito o primo tag
+const CBY=[['progetto','Progetto'],['committente','Committente'],['ambito','Ambito'],['tag','Tag']];
+const CPAL=['#2f6fde','#d9480f','#2b8a3e','#ae3ec9','#0c8599','#c92a2a','#5c940d','#1864ab','#e67700','#7048e8','#c2255c','#087f5b','#9c36b5','#364fc7','#a61e4d','#5f3dc4'];
+const NOC='#8a8a84';
+const autoColor=n=>{let h=0;for(const c of String(n))h=(h*31+c.charCodeAt(0))>>>0;return CPAL[h%CPAL.length]};
+function cgroup(x){const e=x.e||x,by=tk.color,cs=sett().colors||{};
+  if(by==='committente'){const c=proj(x.project).client||'';return {by,k:c,label:c||'Senza committente',color:c?((cs.client||{})[c]||autoColor(c)):NOC}}
+  if(by==='ambito'){const a=x.amb||ambitoOf(e);return {by,k:a,label:a,color:(cs.ambito||{})[a]||(low(a)==='lavoro'?'#2f6fde':low(a)==='privato'?'#e67700':autoColor(a))}}
+  if(by==='tag'){const t=(e.tags||[])[0]||'';return {by,k:t,label:t?'#'+t:'Senza tag',color:t?((cs.tag||{})[t]||autoColor(t)):NOC}}
+  const p=proj(x.project);return {by:'progetto',k:x.project||'',label:p.name,sub:p.client,color:p.color}}
+function editGroupColor(by,k){const cs=sett().colors||{client:{},ambito:{},tag:{}},key={committente:'client',ambito:'ambito',tag:'tag'}[by],cur=(cs[key]||{})[k]||cgroup(by==='tag'?{e:{tags:[k]},project:''}:by==='ambito'?{amb:k,project:''}:{project:Object.values(docs).find(p=>p.kind==='project'&&p.client===k)?.id||''}).color;
+  modal(`<h2>Colore: ${esc(by==='tag'?'#'+k:k)}</h2><p class="small mute" style="margin:0">Vale su tutti i dispositivi (è scritto in aika.md).</p><div class="tints">${CPAL.map(c=>`<button type="button" class="${c===cur?'on':''}" style="--sw:${c}" data-a="gcol" data-v="${c}" aria-label="${c}"></button>`).join('')}<label>Altro<input type="color" name="c" value="${esc(cur)}"></label></div>
+   <div class="row"><button>Salva</button><button type="button" class="ghost" data-a="close">Annulla</button>${(cs[key]||{})[k]?'<button type="button" class="link" data-a="gcol" data-v="">Torna al colore automatico</button>':''}</div>`,
+  f=>{const st=sett(),c={client:{},ambito:{},tag:{},...(st.colors||{})};c[key]={...c[key]};if(f.c)c[key][k]=f.c;else delete c[key][k];put({...st,colors:c})});
+  $('#box').dataset.gk=JSON.stringify([by,k])}
 function tkTop(){const r=running();if(!r)rpop=false;
   const side=`<div class="tkside"><button type="button" class="iconb" data-a="new" title="Aggiungi tempo a posteriori" aria-label="Aggiungi tempo a posteriori">${svgi(I_PLUS)}</button><button type="button" class="iconb" data-a="newnote" title="Appunto senza orario" aria-label="Appunto senza orario">${svgi(I_NOTE)}</button></div>`;
   if(r){const p=proj(r.project),sl=sph(r)==='lavoro'&&inSlot(Date.now());
@@ -218,12 +233,13 @@ function tkBar(ds,tot,base){const a=ds[0],b=ds[ds.length-1],td=dkey(Date.now()),
   return `<div class="tkbar"><div class="tknav"><button type="button" class="ghost sm" data-a="tkprev" aria-label="${w?'Settimana':'Giorno'} precedente">‹</button><button type="button" class="tkdate" data-a="tkpick">${svgi(I_CAL)}<span>${esc(lbl)}</span></button><input type="date" id="dpick" class="vh" value="${day}" tabindex="-1" aria-label="Vai alla data"><button type="button" class="ghost sm" data-a="tknext" aria-label="${w?'Settimana':'Giorno'} successivo">›</button>${cur?'':'<button type="button" class="ghost sm" data-a="dtoday">Oggi</button>'}</div>
    <div class="tktot"><span>${w?'Totale settimana':'Totale giorno'}</span><b${base!=null?` data-base="${base}" data-fmt="tot"`:''}>${ftot(tot)}</b></div>
    <div class="tkright">${ck?`<button type="button" class="ghost sm" data-a="closeday" data-d="${ck}">${c?'Giornata chiusa ✓':'Chiudi la giornata'}</button>`:''}
+    <label class="tkcby">${svgi('<circle cx="8" cy="9" r="3"/><circle cx="16" cy="9" r="3"/><circle cx="12" cy="16" r="3"/>')}<select id="tkcby" aria-label="Colora i blocchi per">${CBY.map(([v,l])=>`<option value="${v}"${tk.color===v?' selected':''}>${l}</option>`).join('')}</select></label>
     <select id="tkmode" aria-label="Periodo"><option value="week"${w?' selected':''}>Settimana</option><option value="day"${w?'':' selected'}>Giorno</option></select>
     <div class="seg" role="group" aria-label="Vista"><button type="button" class="${tk.tab==='cal'?'on':''}" data-a="tktab" data-v="cal">Calendario</button><button type="button" class="${tk.tab==='list'?'on':''}" data-a="tktab" data-v="list">Elenco</button></div></div></div>`}
 
 // striscia dei progetti del periodo, larga quanto il tempo di ciascuno
-function tkStrip(ss){const by=new Map();ss.forEach(x=>by.set(x.project,(by.get(x.project)||0)+x.ms));const tot=[...by.values()].reduce((s,v)=>s+v,0);if(!tot)return '';
-  return `<div class="tkstrip">${[...by].sort((p,q)=>q[1]-p[1]).map(([id,ms])=>{const p=proj(id);return `<button type="button" style="flex:${Math.max(ms/tot,.04)} 1 0;--c:${esc(p.color)}" ${id?`data-a="dfproj" data-id="${esc(id)}"`:''} title="${esc(p.name)}${p.client?' • '+esc(p.client):''}: ${fdur(ms)}"><span>${esc(p.name)}${p.client?`<i> • ${esc(p.client)}</i>`:''}</span></button>`}).join('')}</div>`}
+function tkStrip(ss){const by=new Map();ss.forEach(x=>{const g=cgroup(x),o=by.get(g.k)||{g,ms:0};o.ms+=x.ms;by.set(g.k,o)});const tot=[...by.values()].reduce((s,v)=>s+v.ms,0);if(!tot)return '';
+  return `<div class="tkstrip">${[...by.values()].sort((p,q)=>q.ms-p.ms).map(({g,ms})=>`<button type="button" style="flex:${Math.max(ms/tot,.04)} 1 0;--c:${esc(g.color)}" ${g.by==='progetto'?(g.k?`data-a="dfproj" data-id="${esc(g.k)}"`:''):(g.k?`data-a="tkcol" data-by="${g.by}" data-k="${esc(g.k)}"`:'')} title="${esc(g.label)}${g.sub?' • '+esc(g.sub):''}: ${fdur(ms)}${g.by!=='progetto'&&g.k?' — tocca per cambiare colore':''}"><span>${esc(g.label)}${g.sub?`<i> • ${esc(g.sub)}</i>`:''} <i>${fdur(ms)}</i></span></button>`).join('')}</div>`}
 
 function tkGrid(ds){const now=Date.now(),td=dkey(now),r=running();
   const head=ds.map(t=>{const k=dkey(t),t1=addDays(t,1),ms=segs().reduce((s,x)=>s+inSpan(x,t,t1,now),0),d=new Date(t),runs=r&&r.start>=t&&r.start<t1;
@@ -235,12 +251,12 @@ function tkGrid(ds){const now=Date.now(),td=dkey(now),r=running();
     // corsie: solo i blocchi che si sovrappongono si dividono la colonna
     let cl=[],end=0;const lay=()=>{const ends=[];cl.forEach(x=>{let i=ends.findIndex(e=>e<=x.a);if(i<0){i=ends.length;ends.push(0)}ends[i]=x.bv;x.lane=i});cl.forEach(x=>x.L=ends.length);cl=[]};
     bl.forEach(x=>{if(cl.length&&x.a>=end)lay();cl.push(x);end=Math.max(end,x.bv)});lay();
-    const blocks=bl.map(x=>{const p=proj(x.project),top=y(x.a),h=Math.max(22,y(x.b)-top),run=!x.plan&&x.end===null,full=x.plan?0:(x.end||now)-x.start;
-      return `<div class="tb${x.plan?' plan':''}${run?' run':''}${h<40?' xs':h<80?' sm':''}" data-a="edit" data-id="${esc(x.id)}" data-i="${x.plan?'':x.i}" style="top:${top}px;height:${h}px;left:calc(${x.lane} * 100% / ${x.L});width:calc(100% / ${x.L} - 3px);--c:${esc(p.color)}" title="${esc((x.title||p.name)+' · '+(x.plan?'previste '+fdur(x.hours*H):hm(x.start)+'–'+(x.end?hm(x.end):'in corso')))}">
+    const blocks=bl.map(x=>{const p=proj(x.project),gc=cgroup(x).color,top=y(x.a),h=Math.max(22,y(x.b)-top),run=!x.plan&&x.end===null,full=x.plan?0:(x.end||now)-x.start;
+      return `<div class="tb${x.plan?' plan':''}${run?' run':''}${h<40?' xs':h<80?' sm':''}" data-a="edit" data-id="${esc(x.id)}" data-i="${x.plan?'':x.i}" style="top:${top}px;height:${h}px;left:calc(${x.lane} * 100% / ${x.L});width:calc(100% / ${x.L} - 3px);--c:${esc(gc)}" title="${esc((x.title||p.name)+' · '+(x.plan?'previste '+fdur(x.hours*H):hm(x.start)+'–'+(x.end?hm(x.end):'in corso')))}">
        <b>${esc(x.title||(x.plan?'Pianificato':p.name))}</b><span class="pj">${esc(p.name)}${p.client?`<i> • ${esc(p.client)}</i>`:''}</span>
        <span class="du"${run?' data-clock="1"':''}>${x.plan?'previste '+fdur(x.hours*H):clock(full)}</span>${!x.plan&&x.e.note?'<em class="nn" title="Ha appunti"></em>':''}${!x.plan&&!run?'<i class="rs" title="Trascina per cambiare la fine"></i>':''}</div>`}).join('');
     const nts=notes().filter(e=>isLoose(e)&&dkey(e.at)===k).map(e=>{const tt=e.title||(e.note||'').split('\n')[0].slice(0,60)||'Appunto';
-      return `<button type="button" class="tn" data-a="edit" data-id="${esc(e.id)}" style="top:${y(e.at)-9}px;--c:${esc(proj(e.project).color)}" title="Appunto delle ${hm(e.at)}: ${esc(tt)}"><i></i><span>${esc(tt)}</span></button>`}).join('');
+      return `<button type="button" class="tn" data-a="edit" data-id="${esc(e.id)}" style="top:${y(e.at)-9}px;--c:${esc(cgroup(e).color)}" title="Appunto delle ${hm(e.at)}: ${esc(tt)}"><i></i><span>${esc(tt)}</span></button>`}).join('');
     return `<div class="tkcol${k===td?' td':''}" data-d="${k}" data-t0="${t}">${blocks}${nts}${k===td?`<div class="tknow" style="top:${y(now)}px"></div>`:''}</div>`});
   const hours=[...Array(24)].map((_,h)=>`<span style="top:${h*PXH}px">${h?pad(h)+':00':''}</span>`).join('');
   return `<div class="tkscroll" id="tkscroll"><div class="tkgrid" style="--n:${ds.length}"><div class="tkhead"><div class="tkcorner"></div>${head}</div>
@@ -876,7 +892,7 @@ document.addEventListener('click',ev=>{const b=ev.target.closest('[data-a]');if(
    tkprev:()=>{day=dkey(addDays(fromKey(day),tk.mode==='week'?-7:-1));render()},tknext:()=>{day=dkey(addDays(fromKey(day),tk.mode==='week'?7:1));render()},
    tkpick:()=>{const i=$('#dpick');try{i.showPicker()}catch(e){i.focus();i.click()}},
    tktab:()=>{tk.tab=b.dataset.v;saveTk();render()},tkday:()=>{day=b.dataset.d;if(tk.mode==='week'){tk.mode='day';tk.tab='cal';saveTk()}render()},
-   closeday:()=>closeDay(b.dataset.d),cclean:async()=>{const r=await vault.cleanConflicts();render();status(r.removed?`Eliminate ${r.removed} copie uguali all’originale${r.left?`; ne restano ${r.left} con differenze da controllare`:''}.`:'Nessuna copia è uguale all’originale: vanno controllate a mano.')},ppopen:()=>{const w=b.closest('.pp');if(ppCur&&ppCur.wrap===w)ppClose();else ppOpen(w)},rpop:()=>{rpop=!rpop;render();if(rpop)setTimeout(()=>{const i=$('#rstart');i&&i.focus()},0)},rback:()=>{const r=running();if(r)setRunStart(r.start-(+b.dataset.v)*60000);render()},md:()=>{const t=b.closest('form,label,div').querySelector('textarea')||$('#nt');if(t)mdApply(t,b.dataset.v)},skin:()=>{setSkin(b.dataset.v);render()},tinta:()=>{setTinta(b.dataset.v,true);render()},
+   closeday:()=>closeDay(b.dataset.d),gcol:()=>{const f=$('#box');f.querySelector('[name=c]').value=b.dataset.v||'#000000';if(!b.dataset.v){const [by,k]=JSON.parse(f.dataset.gk);const st=sett(),c={client:{},ambito:{},tag:{},...(st.colors||{})},key={committente:'client',ambito:'ambito',tag:'tag'}[by];c[key]={...c[key]};delete c[key][k];put({...st,colors:c});close();return}f.requestSubmit()},tkcol:()=>editGroupColor(b.dataset.by,b.dataset.k),cclean:async()=>{const r=await vault.cleanConflicts();render();status(r.removed?`Eliminate ${r.removed} copie uguali all’originale${r.left?`; ne restano ${r.left} con differenze da controllare`:''}.`:'Nessuna copia è uguale all’originale: vanno controllate a mano.')},ppopen:()=>{const w=b.closest('.pp');if(ppCur&&ppCur.wrap===w)ppClose();else ppOpen(w)},rpop:()=>{rpop=!rpop;render();if(rpop)setTimeout(()=>{const i=$('#rstart');i&&i.focus()},0)},rback:()=>{const r=running();if(r)setRunStart(r.start-(+b.dataset.v)*60000);render()},md:()=>{const t=b.closest('form,label,div').querySelector('textarea')||$('#nt');if(t)mdApply(t,b.dataset.v)},skin:()=>{setSkin(b.dataset.v);render()},tinta:()=>{setTinta(b.dataset.v,true);render()},
    wprev:()=>{wk=addDays(wk,-7);render()},wnext:()=>{wk=addDays(wk,7);render()},wnow:()=>{wk=monday(Date.now());render()},
    padd:()=>editPlan(b.dataset.d),
    pstart:async()=>{if(await startTimer({id,go:1}))location.hash='tracker'},
@@ -935,6 +951,7 @@ document.addEventListener('change',ev=>{const t=ev.target;
   if(t.id==='ppick'&&t.value){pday=t.value;render()}
   if(t.id==='paddp'&&t.value){const p=t.value;t.value='';const ds=pRange(),td=dkey(Date.now());editPlan(ds.some(x=>dkey(x)===td)?td:dkey(ds[0]),{project:p})}
   if((t.id==='rstart'||t.id==='rday')&&$('#rstart').value&&$('#rday').value){const ns=new Date($('#rday').value+'T'+$('#rstart').value).getTime();if(!isNaN(ns))setRunStart(ns)}
+  if(t.id==='tkcby'){tk.color=t.value;saveTk();render()}
   if(t.id==='tkmode'){tk.mode=t.value;saveTk();render()}
   if(t.id==='dfp'&&t.value)setDf({projects:[...df.projects,t.value]});if(t.id==='dft'&&t.value)setDf({themes:[...df.themes,t.value]});
   if(t.id==='dfa')setDf({ambito:t.value});if(t.id==='dfd')setDf({per:t.value});if(t.id==='dff')setDf({from:t.value});if(t.id==='dfu')setDf({to:t.value});if(t.id==='dfs')setDf({solo:t.value});if(t.id==='dfc'&&t.value){const k=t.value;t.value='';chooseFieldValue(k)}

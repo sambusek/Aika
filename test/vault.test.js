@@ -260,3 +260,13 @@ test('copie in conflitto: si tolgono solo quelle uguali all’originale', async 
   assert.deepEqual(r, { removed: 1, left: 1 });
   assert.ok(tree(root).includes('261204-100000 (copia in conflitto di Aika 2026-12-04 1002).md'));
 });
+
+test('colori per committente, ambito e tag in aika.md', async () => {
+  const root = new FakeDir();
+  await put(root, 'aika.md', '---\nprogetti:\n  - nome: Salesforce\n    committente: Il Prisma\ncolori:\n  committenti:\n    Il Prisma: "#7048e8"\n  ambiti:\n    privato: "#f08c00"\n    attivismo politico: "rosso"\n---\n');
+  const docs = {}, v = new Vault(root, docs); await v.load();
+  assert.deepEqual(docs.settings.colors, { client: { 'Il Prisma': '#7048e8' }, ambito: { privato: '#f08c00' }, tag: {} });
+  docs.settings = { ...docs.settings, colors: { ...docs.settings.colors, tag: { VMC: '#2b8a3e' } } }; v.save(docs.settings); await v.flush();
+  const txt = await get(root, 'aika.md');
+  assert.match(txt, /colori:\n  committenti:\n    Il Prisma: "#7048e8"\n  ambiti:\n    privato: "#f08c00"\n  tag:\n    VMC: "#2b8a3e"/);
+});

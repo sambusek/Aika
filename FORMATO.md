@@ -160,6 +160,20 @@ I vault del formato precedente (cartelle `Voci/`, `Lavori/`, `Diario/`, `Planner
 
 Gli originali vengono spostati, non cancellati, nella cartella `Archivio formato precedente/`.
 
+## Colori per committente, ambito e tag (`colori:` in aika.md)
+
+Nel Tracker i blocchi si possono colorare per progetto (vale `colore` del progetto), per committente, per ambito o per il primo tag. I colori scelti per committenti, ambiti e tag stanno in `aika.md`; chi non ha un colore ne riceve uno automatico, sempre lo stesso per lo stesso nome.
+
+```yaml
+colori:
+  committenti:
+    Il Prisma: "#7048e8"
+  ambiti:
+    privato: "#f08c00"
+  tag:
+    VMC: "#2b8a3e"
+```
+
 ## Note sulla sincronizzazione tra dispositivi
 
 Aprire il vault non riscrive `aika.md`: se una entry cita un progetto che in `aika.md` non c'è (per esempio perché la configurazione non è ancora arrivata da Dropbox), Aika lo usa in memoria e lo scrive in `aika.md` solo quando modifichi la configurazione. Così due dispositivi non si contendono lo stesso file.

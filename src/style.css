@@ -392,3 +392,5 @@ ul.md{margin:2px 0;padding-left:1.3em}ul.md li{margin:1px 0}
 .ctxopt:hover{background:var(--plane)}.ctxopt.on{border:2px solid var(--ink);background:var(--plane)}
 .ctxopt .ck{width:18px;font-weight:700;flex:none}.ctxopt .cn{display:grid;gap:2px}.ctxopt b{font-size:17px}.ctxopt small{font-size:14px;color:var(--mute);font-weight:400}
 @media(max-width:600px){#vtitle{display:none}.mbadges button{font-size:13px;min-height:34px;padding:0 10px;max-width:42vw;overflow:hidden;text-overflow:ellipsis}}
+.tkcby{display:flex;flex-direction:row;align-items:center;gap:4px;color:var(--mute)}.tkcby .ic{width:20px;height:20px}.tkcby select{width:auto;min-height:40px}
+.tkstrip button i{font-style:normal}
