@@ -30,6 +30,12 @@ const list=k=>Object.values(docs).filter(o=>o&&o.kind===k);
 const status=t=>{$('#status').textContent=t};
 const sett=()=>{const s=docs.settings;return s&&s.kind==='settings'?s:{id:'settings',kind:'settings',cap:35,awake:17,goals:{},rules:[],contexts:{completo:{hide:[]},lavoro:{hide:['privato']}}}};
 
+/* ---------- aspetto: chiaro, scuro, pastello (per dispositivo) ---------- */
+const SKINS=[['auto','Automatico'],['light','Chiaro'],['pastello','Pastello'],['dark','Scuro']];
+let skin=(()=>{try{return localStorage.getItem('aika-skin')||'auto'}catch(e){return 'auto'}})();
+function setSkin(v){skin=v;try{localStorage.setItem('aika-skin',v)}catch(e){}const r=document.documentElement;if(v==='auto')delete r.dataset.theme;else r.dataset.theme=v;
+  const m=document.querySelector('meta[name=theme-color]');if(m)m.content=getComputedStyle(document.body).backgroundColor}
+
 /* ---------- ambiti, regole e contesti ---------- */
 let ctx=(()=>{try{return localStorage.getItem('aika-contesto')||'completo'}catch(e){return 'completo'}})();
 const low=s=>String(s||'').trim().toLowerCase();
@@ -111,50 +117,136 @@ const ambChip=e=>{const a=ambitoOf(e);return a==='lavoro'?'':` <span class="amb"
 const pchip=p=>`<span class="chip"><span class="sw" style="background:${esc(p.color)}"></span>${esc(p.name)}</span>`;
 const popts=(sel,all)=>[NOP,...list('project').filter(p=>(all||!p.archived||p.id===sel)&&(projVisible(p)||p.id===sel)).sort((a,b)=>a.name.localeCompare(b.name))].map(p=>`<option value="${esc(p.id)}"${p.id===sel?' selected':''}>${esc(p.name)}</option>`).join('');
 
-/* ---------- giornata verticale: blocchi di tempo e appunti senza orario ---------- */
+/* ---------- TRACKER: calendario settimanale o giornaliero, come in Toggl Track ---------- */
 const isLoose=e=>!(e.sessions||[]).length&&!e.planned&&!isClose(e);
-function dayTimeline(k){const t0=fromKey(k),t1=addDays(t0,1),now=Date.now(),PX=56;
-  const ss=segs().filter(x=>x.start<t1&&(x.end||now)>t0).map(x=>({...x,a:Math.max(x.start,t0),b:Math.min(x.end||now,t1)}));
-  const ps=plans().filter(p=>p.date===k&&!(p.e.sessions||[]).length).map(p=>({...p,a:p.e.at,b:p.e.at+p.hours*H,plan:1}));
-  const ns=notes().filter(e=>isLoose(e)&&dkey(e.at)===k);
-  let lo=8,hi=19;
-  [...ss,...ps].forEach(x=>{lo=Math.min(lo,Math.floor((x.a-t0)/H));hi=Math.max(hi,Math.ceil((x.b-t0)/H))});
-  ns.forEach(e=>{const h=(e.at-t0)/H;lo=Math.min(lo,Math.floor(h));hi=Math.max(hi,Math.floor(h)+1)});
-  if(k===dkey(now)){const h=(now-t0)/H;lo=Math.min(lo,Math.floor(h));hi=Math.max(hi,Math.ceil(h))}
-  lo=Math.max(0,lo);hi=Math.min(24,Math.max(hi,lo+1));
-  const y=t=>Math.round((t-(t0+lo*H))/H*PX);
-  const blocks=[...ps,...ss].sort((p,q)=>p.a-q.a),ends=[];blocks.forEach(x=>{let i=ends.findIndex(e=>e<=x.a);if(i<0){i=ends.length;ends.push(0)}ends[i]=x.b;x.lane=i});const L=Math.max(1,ends.length);
-  const hours=[...Array(hi-lo+1)].map((_,i)=>`<div class="hl" style="top:${i*PX}px"><span>${lo+i}</span></div>`).join('');
-  const bl=blocks.map(x=>{const p=proj(x.project),h=Math.max(22,y(x.b)-y(x.a));
-    return `<div class="blk${x.plan?' plan':''}${x.end===null?' run':''}" data-a="edit" data-id="${esc(x.id)}" style="top:${y(x.a)}px;height:${h}px;left:calc(64px + (100% - 72px)*${x.lane}/${L});width:calc((100% - 72px)/${L} - 4px);--c:${esc(p.color)}"><b>${esc(x.title||p.name)}</b>${h>36?`<span>${x.plan?'previste '+fdur(x.hours*H):hm(x.a)+'–'+(x.end?hm(x.b):'in corso')}${x.title&&x.project?' · '+esc(p.name):''}</span>`:''}</div>`}).join('');
-  const nt=ns.map(e=>`<button type="button" class="nt" data-a="edit" data-id="${esc(e.id)}" style="top:${y(e.at)-11}px;--c:${esc(proj(e.project).color)}" title="Appunto delle ${hm(e.at)}"><i></i><span>${esc(e.title||(e.note||'').split('\n')[0].slice(0,60)||'Appunto')}</span></button>`).join('');
-  const nl=k===dkey(now)?`<div class="nowl" style="top:${y(now)}px"></div>`:'';
-  return `<div class="dtl" style="height:${(hi-lo)*PX}px">${hours}${bl}${nt}${nl}</div>`}
+let tk=(()=>{let o={};try{o=JSON.parse(localStorage.getItem('aika-tracker'))||{}}catch(e){}return {mode:o.mode||(window.innerWidth<760?'day':'week'),tab:o.tab||'cal'}})();
+const saveTk=()=>{try{localStorage.setItem('aika-tracker',JSON.stringify(tk))}catch(e){}};
+const PXH=60; // pixel per ora: un pixel al minuto
+const clock=ms=>{const s=Math.max(0,Math.floor(ms/1000));return Math.floor(s/3600)+':'+pad(Math.floor(s/60)%60)+':'+pad(s%60)};
+const ftot=ms=>{const m=Math.max(0,Math.floor(ms/60000));return Math.floor(m/60)+'h '+pad(m%60)+'min'};
+const tkDays=()=>{const w=tk.mode==='week',a=w?monday(fromKey(day)):fromKey(day);return [...Array(w?7:1)].map((_,i)=>addDays(a,i))};
+const tkKey=()=>tk.mode+':'+dkey(tkDays()[0]);
+// quanto di una sessione cade nell'intervallo [t0,t1)
+const inSpan=(x,t0,t1,now)=>Math.max(0,Math.min(x.end||now,t1)-Math.max(x.start,t0));
+const svgi=d=>`<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
+const I_PLUS='<path d="M12 5v14M5 12h14"/>',I_NOTE='<circle cx="12" cy="12" r="7.5"/><path d="M9 10.5h6M9 13.5h4"/>',I_FOLD='<path d="M3.5 7.5a1.5 1.5 0 0 1 1.5-1.5h4l2 2h8a1.5 1.5 0 0 1 1.5 1.5v8a1.5 1.5 0 0 1-1.5 1.5H5a1.5 1.5 0 0 1-1.5-1.5z"/>',I_CAL='<rect x="4" y="5.5" width="16" height="14" rx="1.5"/><path d="M4 9.5h16M8.5 3.5v4M15.5 3.5v4"/>';
+// titoli recenti per riprendere un'attività scrivendone l'inizio
+const recent=memo(()=>{const m=new Map();for(const e of list('entry').filter(e=>e.title&&(e.sessions||[]).length&&visible(e)).sort((a,b)=>b.at-a.at)){if(!m.has(e.title))m.set(e.title,e.project);if(m.size>=200)break}return m});
 
-/* ---------- OGGI ---------- */
-function vOggi(){
-  const r=running(),dayEntries=notes().filter(e=>!isClose(e)&&(dkey(e.at)===day||(e.sessions||[]).some(([a,b])=>dkey(a)===day||(b&&dkey(b)===day)))&&!(e.planned&&!(e.sessions||[]).length&&e.at>Date.now()&&dkey(e.at)!==day));
-  const daySegs=segs().filter(x=>dkey(x.start)===day),tot=daySegs.reduce((s,x)=>s+dur(x),0);
-  const pl=plans().filter(p=>p.date===day).reduce((s,p)=>s+(+p.hours||0),0);
-  const timer=r?`<section class="timer on"><div class="lab"><span class="dot"></span>In corso · ${esc(proj(r.project).name)}${r.title?' — '+esc(r.title):''}</div>
-    <div class="big" id="elapsed">0:00:00</div>${sph(r)==='lavoro'&&inSlot(Date.now())?`<div class="warn">Stai lavorando nella fascia protetta “${esc(inSlot(Date.now()).s.name)}”.</div>`:''}<div class="row" style="margin-top:12px"><button type="button" data-a="stop">Pausa / Ferma</button><button type="button" class="ghost" data-a="edit" data-id="${esc(r.id)}">Appunti</button></div></section>`
-   :`<section class="timer"><div class="lab">Nessun tempo in corso</div><div class="big mute">0:00:00</div>
-    <form class="row" data-f="start"><select name="p" aria-label="Progetto">${popts('')}</select><input class="grow" name="t" placeholder="Cosa stai facendo?" aria-label="Attività"><button>Avvia</button></form>
-    ${projects().length?'':'<p class="small">Crea i tuoi progetti in <a href="#progetti">Progetti e tag</a>.</p>'}</section>`;
-  const isT=day===dkey(Date.now()),c=closeOf(day);
-  const row=e=>{const p=proj(e.project),run=(e.sessions||[]).some(s=>!s[1]),d=(e.sessions||[]).filter(([a])=>dkey(a)===day).reduce((s,[a,b])=>s+((b||Date.now())-a),0);
-    return `<div class="entry" data-a="edit" data-id="${esc(e.id)}" tabindex="0">
-     <div class="t">${(e.sessions||[]).length||e.planned?spanTxt(e,day).split(', ').join('<br>'):`<span class="ndot" title="Appunto senza orario"></span>${hm(e.at)}`}</div>
-     <div><div class="ti">${esc(e.title||'Senza titolo')}${e.planned?` <span class="small mute">· previste ${fdur(e.planned*H)}</span>`:''}</div>${pchip(p)}${ambChip(e)}${tagChips(e)}${e.note?`<div class="note clip">${rnote(e.note)}</div>`:''}</div>
-     <div class="d"><span${run?' data-run="1"':''}>${(e.sessions||[]).length?fdur(d):''}</span>${run?'':`<button type="button" class="ghost res" data-a="resume" data-id="${esc(e.id)}" aria-label="Riprendi il tempo" title="Riprendi">▶</button>`}</div></div>`};
-  return `${timer}<div class="row" style="justify-content:space-between"><h1 style="margin:0">${isT?'Oggi':esc(fday(fromKey(day),{weekday:'long',day:'numeric',month:'long'}))}</h1>
-   <div class="row"><button type="button" class="ghost" data-a="dprev" aria-label="Giorno precedente">‹</button><input type="date" id="dpick" value="${day}" style="width:auto" aria-label="Data"><button type="button" class="ghost" data-a="dnext" aria-label="Giorno successivo">›</button>${isT?'':'<button type="button" class="ghost" data-a="dtoday">Oggi</button>'}</div></div>
-   <div class="sum"><span>Effettivo <b>${fdur(tot)}</b></span><span>Pianificato <b>${fdur(pl*H)}</b></span><span class="mute">${dayEntries.length} entry</span></div>
-   ${dayTimeline(day)}
-   <h2 style="margin-top:26px">Entry del giorno</h2>
-   ${dayEntries.map(row).join('')||'<div class="empty">Nessuna entry in questo giorno.</div>'}
-   <div class="row" style="margin-top:16px"><button type="button" class="ghost" data-a="newnote">+ Appunto senza orario</button><button type="button" class="ghost" data-a="new">+ Tempo a posteriori</button></div>
-   <h2>Chiudi la giornata</h2><form data-f="close" style="display:grid;gap:8px;max-width:760px"><textarea name="c" style="min-height:120px" placeholder="Cosa lascio in sospeso, cosa riprendo domani, cosa è andato bene. Anche qui puoi usare [[temi]] e #tag.">${esc(c&&c.note)}</textarea><div class="row"><button>${c?'Aggiorna':'Chiudi la giornata'}</button>${c?`<span class="small mute">Chiusa alle ${hm(c.at)}</span>`:''}</div></form>`}
+function tkTop(){const r=running();
+  const side=`<div class="tkside"><button type="button" class="iconb" data-a="new" title="Aggiungi tempo a posteriori" aria-label="Aggiungi tempo a posteriori">${svgi(I_PLUS)}</button><button type="button" class="iconb" data-a="newnote" title="Appunto senza orario" aria-label="Appunto senza orario">${svgi(I_NOTE)}</button></div>`;
+  if(r){const p=proj(r.project),sl=sph(r)==='lavoro'&&inSlot(Date.now());
+    return `<section class="tktop on"><button type="button" class="tkwhat" data-a="edit" data-id="${esc(r.id)}"><b>${esc(r.title||'Senza titolo')}</b><span class="pj" style="--c:${esc(p.color)}">${esc(p.name)}${p.client?`<i> • ${esc(p.client)}</i>`:''}</span></button>
+     <span class="tktime" id="elapsed">0:00:00</span><button type="button" class="playb stop" data-a="stop" aria-label="Ferma il tempo" title="Ferma"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="7" width="10" height="10" rx="1.5" fill="currentColor"/></svg></button>${side}
+     ${sl?`<p class="tkwarn">Stai lavorando nella fascia protetta “${esc(sl.s.name)}”.</p>`:''}</section>`}
+  return `<form class="tktop" data-f="start"><input name="t" class="tkin" list="tkrec" placeholder="Su cosa stai lavorando?" aria-label="Attività" autocomplete="off">
+   <label class="tkproj" title="Progetto">${svgi(I_FOLD)}<select name="p" aria-label="Progetto">${popts('')}</select></label>
+   <span class="tktime mute">0:00:00</span><button class="playb" aria-label="Avvia il tempo" title="Avvia"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6.5v11l9-5.5z" fill="currentColor"/></svg></button>${side}
+   <datalist id="tkrec">${[...recent().keys()].map(t=>`<option value="${esc(t)}">`).join('')}</datalist></form>`}
+
+function tkBar(ds,tot,base){const a=ds[0],b=ds[ds.length-1],td=dkey(Date.now()),cur=ds.some(t=>dkey(t)===td),w=tk.mode==='week';
+  const lbl=w?fday(a,{day:'numeric',month:'short'})+' – '+fday(b,{day:'numeric',month:'short',year:'numeric'}):fday(a,{weekday:'long',day:'numeric',month:'long',year:'numeric'});
+  const ck=w?(cur?td:''):day,c=ck&&closeOf(ck);
+  return `<div class="tkbar"><div class="tknav"><button type="button" class="ghost sm" data-a="tkprev" aria-label="${w?'Settimana':'Giorno'} precedente">‹</button><button type="button" class="tkdate" data-a="tkpick">${svgi(I_CAL)}<span>${esc(lbl)}</span></button><input type="date" id="dpick" class="vh" value="${day}" tabindex="-1" aria-label="Vai alla data"><button type="button" class="ghost sm" data-a="tknext" aria-label="${w?'Settimana':'Giorno'} successivo">›</button>${cur?'':'<button type="button" class="ghost sm" data-a="dtoday">Oggi</button>'}</div>
+   <div class="tktot"><span>${w?'Totale settimana':'Totale giorno'}</span><b${base!=null?` data-base="${base}" data-fmt="tot"`:''}>${ftot(tot)}</b></div>
+   <div class="tkright">${ck?`<button type="button" class="ghost sm" data-a="closeday" data-d="${ck}">${c?'Giornata chiusa ✓':'Chiudi la giornata'}</button>`:''}
+    <select id="tkmode" aria-label="Periodo"><option value="week"${w?' selected':''}>Settimana</option><option value="day"${w?'':' selected'}>Giorno</option></select>
+    <div class="seg" role="group" aria-label="Vista"><button type="button" class="${tk.tab==='cal'?'on':''}" data-a="tktab" data-v="cal">Calendario</button><button type="button" class="${tk.tab==='list'?'on':''}" data-a="tktab" data-v="list">Elenco</button></div></div></div>`}
+
+// striscia dei progetti del periodo, larga quanto il tempo di ciascuno
+function tkStrip(ss){const by=new Map();ss.forEach(x=>by.set(x.project,(by.get(x.project)||0)+x.ms));const tot=[...by.values()].reduce((s,v)=>s+v,0);if(!tot)return '';
+  return `<div class="tkstrip">${[...by].sort((p,q)=>q[1]-p[1]).map(([id,ms])=>{const p=proj(id);return `<button type="button" style="flex:${Math.max(ms/tot,.04)} 1 0;--c:${esc(p.color)}" ${id?`data-a="dfproj" data-id="${esc(id)}"`:''} title="${esc(p.name)}${p.client?' • '+esc(p.client):''}: ${fdur(ms)}"><span>${esc(p.name)}${p.client?`<i> • ${esc(p.client)}</i>`:''}</span></button>`}).join('')}</div>`}
+
+function tkGrid(ds){const now=Date.now(),td=dkey(now),r=running();
+  const head=ds.map(t=>{const k=dkey(t),t1=addDays(t,1),ms=segs().reduce((s,x)=>s+inSpan(x,t,t1,now),0),d=new Date(t),runs=r&&r.start>=t&&r.start<t1;
+    return `<button type="button" class="tkdh${k===td?' td':''}" data-a="tkday" data-d="${k}" title="${esc(fday(t,{weekday:'long',day:'numeric',month:'long'}))}"><span class="n">${d.getDate()}</span><span class="w"><b>${esc(d.toLocaleDateString('it-IT',{weekday:'short'}))}${closeOf(k)?' ✓':''}</b><small${runs?` data-base="${ms-inSpan(r,t,t1,now)}"`:''}>${clock(ms)}</small></span></button>`}).join('');
+  const cols=ds.map(t=>{const k=dkey(t),t1=addDays(t,1),y=v=>(v-t)/H*PXH;
+    const ss=segs().filter(x=>x.start<t1&&(x.end||now)>t).map(x=>({...x,a:Math.max(x.start,t),b:Math.min(x.end||now,t1)}));
+    const ps=plans().filter(p=>p.date===k&&!(p.e.sessions||[]).length).map(p=>({...p,a:p.e.at,b:Math.min(t1,p.e.at+p.hours*H),plan:1}));
+    const bl=[...ps,...ss].sort((p,q)=>p.a-q.a||q.b-p.b);bl.forEach(x=>x.bv=Math.max(x.b,x.a+22/PXH*H));
+    // corsie: solo i blocchi che si sovrappongono si dividono la colonna
+    let cl=[],end=0;const lay=()=>{const ends=[];cl.forEach(x=>{let i=ends.findIndex(e=>e<=x.a);if(i<0){i=ends.length;ends.push(0)}ends[i]=x.bv;x.lane=i});cl.forEach(x=>x.L=ends.length);cl=[]};
+    bl.forEach(x=>{if(cl.length&&x.a>=end)lay();cl.push(x);end=Math.max(end,x.bv)});lay();
+    const blocks=bl.map(x=>{const p=proj(x.project),top=y(x.a),h=Math.max(22,y(x.b)-top),run=!x.plan&&x.end===null,full=x.plan?0:(x.end||now)-x.start;
+      return `<div class="tb${x.plan?' plan':''}${run?' run':''}${h<40?' xs':h<80?' sm':''}" data-a="edit" data-id="${esc(x.id)}" data-i="${x.plan?'':x.i}" style="top:${top}px;height:${h}px;left:calc(${x.lane} * 100% / ${x.L});width:calc(100% / ${x.L} - 3px);--c:${esc(p.color)}" title="${esc((x.title||p.name)+' · '+(x.plan?'previste '+fdur(x.hours*H):hm(x.start)+'–'+(x.end?hm(x.end):'in corso')))}">
+       <b>${esc(x.title||(x.plan?'Pianificato':p.name))}</b><span class="pj">${esc(p.name)}${p.client?`<i> • ${esc(p.client)}</i>`:''}</span>
+       <span class="du"${run?' data-clock="1"':''}>${x.plan?'previste '+fdur(x.hours*H):clock(full)}</span>${!x.plan&&x.e.note?'<em class="nn" title="Ha appunti"></em>':''}${!x.plan&&!run?'<i class="rs" title="Trascina per cambiare la fine"></i>':''}</div>`}).join('');
+    const nts=notes().filter(e=>isLoose(e)&&dkey(e.at)===k).map(e=>{const tt=e.title||(e.note||'').split('\n')[0].slice(0,60)||'Appunto';
+      return `<button type="button" class="tn" data-a="edit" data-id="${esc(e.id)}" style="top:${y(e.at)-9}px;--c:${esc(proj(e.project).color)}" title="Appunto delle ${hm(e.at)}: ${esc(tt)}"><i></i><span>${esc(tt)}</span></button>`}).join('');
+    return `<div class="tkcol${k===td?' td':''}" data-d="${k}" data-t0="${t}">${blocks}${nts}${k===td?`<div class="tknow" style="top:${y(now)}px"></div>`:''}</div>`});
+  const hours=[...Array(24)].map((_,h)=>`<span style="top:${h*PXH}px">${h?pad(h)+':00':''}</span>`).join('');
+  return `<div class="tkscroll" id="tkscroll"><div class="tkgrid" style="--n:${ds.length}"><div class="tkhead"><div class="tkcorner"></div>${head}</div>
+   <div class="tkbody" style="height:${24*PXH}px;--px:${PXH}px"><div class="tkrail">${hours}</div>${cols.join('')}</div></div></div>`}
+
+function tkRow(e,k){const p=proj(e.project),run=(e.sessions||[]).some(s=>!s[1]),d=(e.sessions||[]).filter(([a])=>dkey(a)===k).reduce((s,[a,b])=>s+((b||Date.now())-a),0);
+  return `<div class="entry" data-a="edit" data-id="${esc(e.id)}" tabindex="0">
+   <div class="t">${(e.sessions||[]).length||e.planned?spanTxt(e,k).split(', ').join('<br>'):`<span class="ndot" title="Appunto senza orario"></span>${hm(e.at)}`}</div>
+   <div><div class="ti">${esc(e.title||'Senza titolo')}${e.planned?` <span class="small mute">· previste ${fdur(e.planned*H)}</span>`:''}</div>${pchip(p)}${p.client?`<span class="small mute"> • ${esc(p.client)}</span>`:''}${ambChip(e)}${tagChips(e)}${e.note?`<div class="note clip">${rnote(e.note)}</div>`:''}</div>
+   <div class="d"><span${run?' data-run="1"':''}>${(e.sessions||[]).length?clock(d):''}</span>${run?'':`<button type="button" class="ghost res" data-a="resume" data-id="${esc(e.id)}" aria-label="Riprendi il tempo" title="Riprendi">▶</button>`}</div></div>`}
+function tkList(ds){const now=Date.now(),first=e=>{const s=(e.sessions||[]);return s.length?s[0][0]:e.at};
+  const out=ds.slice().reverse().map(t=>{const k=dkey(t),t1=addDays(t,1);
+    const es=notes().filter(e=>!isClose(e)&&((e.sessions||[]).some(([a])=>dkey(a)===k)||(!(e.sessions||[]).length&&dkey(e.at)===k))).sort((a,b)=>first(b)-first(a));
+    if(!es.length)return '';const ms=segs().reduce((s,x)=>s+inSpan(x,t,t1,now),0),c=closeOf(k);
+    return `<section class="tkday"><h3><span>${esc(fday(t,{weekday:'long',day:'numeric',month:'long'}))}</span><span>${clock(ms)}</span></h3>${es.map(e=>tkRow(e,k)).join('')}${c?`<div class="entry" data-a="closeday" data-d="${k}" tabindex="0"><div class="t">${hm(c.at)}</div><div><div class="ti">Chiusura della giornata</div><div class="note clip">${rnote(c.note)}</div></div><div></div></div>`:''}</section>`}).join('');
+  return out||'<div class="empty">Nessuna entry in questo periodo.</div>'}
+
+function vTracker(){const ds=tkDays(),now=Date.now(),a=ds[0],b=addDays(ds[ds.length-1],1),r=running();
+  const ss=segs().filter(x=>x.start<b&&(x.end||now)>a).map(x=>({...x,ms:inSpan(x,a,b,now)})),tot=ss.reduce((s,x)=>s+x.ms,0);
+  const base=r&&r.start>=a&&r.start<b?tot-inSpan(r,a,b,now):null;
+  return `${tkTop()}${tkBar(ds,tot,base)}${tkStrip(ss)}${tk.tab==='list'?tkList(ds):tkGrid(ds)}`}
+
+function closeDay(k){const c=closeOf(k);
+  modal(`<h2>Chiudi la giornata</h2><p class="small mute" style="margin:0">${esc(fday(fromKey(k),{weekday:'long',day:'numeric',month:'long'}))}</p><textarea name="c" style="min-height:160px" placeholder="Cosa lascio in sospeso, cosa riprendo domani, cosa è andato bene. Anche qui puoi usare [[temi]] e #tag.">${esc(c&&c.note)}</textarea>
+   <div class="row"><button>${c?'Aggiorna':'Chiudi la giornata'}</button><button type="button" class="ghost" data-a="close">Annulla</button>${c?`<span class="small mute">Chiusa alle ${hm(c.at)}</span>`:''}</div>`,
+  f=>{const txt=(f.c||'').trim(),now=Date.now();if(c){if(txt)put({...c,note:txt});else del(c.id)}else if(txt){const t=k===dkey(now)?now:at(fromKey(k),'20:00');put({id:newId(t),kind:'entry',at:t,sessions:[],title:'Chiusura della giornata',project:'',tags:[],note:txt,tipo:'chiusura'})}})}
+
+// posizione iniziale del calendario: dalla prima attività del periodo, o da poco prima di adesso
+function tkScrollTo(sc){const ds=tkDays(),now=Date.now(),a=ds[0],b=addDays(ds[ds.length-1],1);let h=24;
+  segs().forEach(x=>{if(x.start<b&&(x.end||now)>a){const d0=fromKey(dkey(Math.max(x.start,a)));h=Math.min(h,(Math.max(x.start,a)-d0)/H)}});
+  if(h===24)h=8;const tdc=ds.findIndex(t=>dkey(t)===dkey(now));if(tdc>=0){const hn=(now-fromKey(dkey(now)))/H;if(hn-h>(sc.clientHeight-60)/PXH)h=hn-4}
+  sc.scrollTop=Math.max(0,(Math.floor(h)-.4)*PXH);const c=sc.querySelector('.tkcol.td');if(c&&sc.scrollWidth>sc.clientWidth)sc.scrollLeft=Math.max(0,c.offsetLeft-56)}
+
+/* trascinare nel calendario: spostare un blocco (anche su un altro giorno), allungarlo o accorciarlo, disegnarne uno nuovo.
+   Col mouse si trascina subito; col dito o col pennino si tiene premuto un attimo. */
+let drag=null,dragEnd=0;
+const SNAP=5*60000,snap=(t,s)=>Math.round(t/(s||SNAP))*(s||SNAP);
+const colT=(col,y)=>+col.dataset.t0+(y-col.getBoundingClientRect().top)/PXH*H;
+document.addEventListener('pointerdown',ev=>{
+  if(view!=='tracker'||tk.tab!=='cal'||ev.button>0||drag)return;
+  const col=ev.target.closest('.tkcol');if(!col||ev.target.closest('.tn'))return;
+  const blk=ev.target.closest('.tb');
+  if(blk){if(blk.classList.contains('plan')||blk.dataset.i==='')return;const e=docs[blk.dataset.id],i=+blk.dataset.i,s=e&&(e.sessions||[])[i];if(!s)return;
+    const kind=ev.target.closest('.rs')?'resize':'move';if(kind==='resize'&&!s[1])return;
+    drag={kind,id:e.id,i,s0:s[0],s1:s[1],x0:ev.clientX,y0:ev.clientY,el:blk,col,top0:parseFloat(blk.style.top),h0:parseFloat(blk.style.height),touch:ev.pointerType!=='mouse',live:false};
+    if(kind==='resize'){drag.live=true;blk.classList.add('drag');ev.preventDefault()}
+    else if(drag.touch)drag.timer=setTimeout(()=>{if(drag&&!drag.live){drag.live=true;blk.classList.add('drag');try{navigator.vibrate&&navigator.vibrate(12)}catch(e){}}},380);
+    return}
+  drag={kind:'new',col,x0:ev.clientX,y0:ev.clientY,a:snap(colT(col,ev.clientY),15*60000),touch:ev.pointerType!=='mouse',live:false}});
+document.addEventListener('pointermove',ev=>{const d=drag;if(!d)return;const dx=ev.clientX-d.x0,dy=ev.clientY-d.y0;
+  if(!d.live){if(Math.abs(dx)<5&&Math.abs(dy)<5)return;if(d.touch){clearTimeout(d.timer);drag=null;return}d.live=true;if(d.el)d.el.classList.add('drag')}
+  ev.preventDefault();const dt=dy/PXH*H;
+  if(d.kind==='move'){const cols=[...document.querySelectorAll('.tkcol')],c0=cols.indexOf(d.col);let ci=cols.findIndex(c=>{const r=c.getBoundingClientRect();return ev.clientX>=r.left&&ev.clientX<r.right});if(ci<0)ci=c0+(d.dd||0);
+    d.dd=ci-c0;const sh=snap(dt);d.na=addDays(d.s0,d.dd)+sh;d.nb=d.s1?addDays(d.s1,d.dd)+sh:null;
+    if(d.el.parentNode!==cols[ci])cols[ci].appendChild(d.el);d.el.style.top=(d.top0+sh/H*PXH)+'px';
+    d.el.querySelector('.du').textContent=hm(d.na)+' – '+(d.nb?hm(d.nb):'…')}
+  else if(d.kind==='resize'){d.nb=Math.max(d.s0+SNAP,snap(d.s1+dt));d.el.style.height=Math.max(22,d.h0+(d.nb-d.s1)/H*PXH)+'px';d.el.querySelector('.du').textContent=hm(d.s0)+' – '+hm(d.nb)+' · '+clock(d.nb-d.s0)}
+  else{const t=snap(colT(d.col,ev.clientY),15*60000);d.lo=Math.min(d.a,t);d.hi=Math.max(d.a,t);if(d.hi-d.lo<15*60000)d.hi=d.lo+15*60000;
+    if(!d.g){d.g=document.createElement('div');d.g.className='tb ghost';d.col.appendChild(d.g)}const t0=+d.col.dataset.t0;
+    Object.assign(d.g.style,{top:(d.lo-t0)/H*PXH+'px',height:(d.hi-d.lo)/H*PXH+'px',left:0,width:'calc(100% - 3px)'});d.g.innerHTML=`<span class="du">${hm(d.lo)} – ${hm(d.hi)}</span>`}});
+document.addEventListener('touchmove',ev=>{if(drag&&drag.live)ev.preventDefault()},{passive:false});
+document.addEventListener('contextmenu',ev=>{if(drag&&drag.live)ev.preventDefault()});
+document.addEventListener('pointerup',()=>{const d=drag;if(!d)return;drag=null;clearTimeout(d.timer);
+  if(!d.live){if(d.kind==='new'){dragEnd=Date.now();editEntry(null,true,{start:d.a,end:d.a+30*60000})}return}
+  dragEnd=Date.now();
+  if(d.kind==='new'){d.g&&d.g.remove();editEntry(null,true,{start:d.lo,end:d.hi});return}
+  const e=docs[d.id];if(!e){render();return}
+  const na=d.kind==='move'?d.na:d.s0,nb=d.kind==='move'?d.nb:d.nb;
+  if(na==null||(na===d.s0&&nb===d.s1)){render();return}
+  const ss=e.sessions.map((s,j)=>j===d.i?[na,s[1]?nb:null]:s);
+  put({...e,sessions:ss,...(e.at===d.s0?{at:na}:{})});status(`Spostato: ${hm(na)}–${nb?hm(nb):'in corso'}${dkey(na)!==dkey(d.s0)?' di '+fday(na):''}.`)});
+document.addEventListener('pointercancel',()=>{if(!drag)return;const d=drag;drag=null;clearTimeout(d.timer);if(d.live){d.g&&d.g.remove();render()}});
+// dopo un trascinamento il clic non apre la entry
+document.addEventListener('click',ev=>{if(Date.now()-dragEnd<350&&ev.target.closest('.tkcol')){ev.stopPropagation();ev.preventDefault()}},true);
 
 /* ---------- PLANNER ---------- */
 function vPlanner(){
@@ -352,6 +444,7 @@ function vImpostazioni(){return `<h1>Impostazioni</h1>
   <h2>Vault</h2><p class="small" style="max-width:68ch">${mode==='dropbox'?`Il vault è in <b>${DROPBOX_FOLDER}</b>; questo dispositivo ne tiene una copia per lavorare anche senza rete. ${dbxLine()}`:mode==='folder'?`I dati sono file di testo nella cartella <b>${esc(vault&&vault.root.name||'')}</b>: puoi aprirla anche con Obsidian o con qualsiasi editor.`:'I dati sono file di testo nell’archivio interno di questo browser. Per sincronizzarli tra dispositivi o aprirli con Obsidian, spostali in una cartella.'} Ogni entry è un file <code>AAMMGG-HHMMSS.md</code>; progetti, regole, contesti e viste salvate sono in <code>aika.md</code>.</p>
   <div class="row"><button type="button" class="ghost" data-a="zip">Esporta vault (.zip)</button><button type="button" class="ghost" data-a="imp">Importa vault</button><button type="button" class="ghost" data-a="restore">Importa dalla prima versione</button><button type="button" class="ghost" data-a="toggl">Importa da Toggl (CSV)</button>
   ${'showDirectoryPicker' in window&&mode!=='dropbox'?`<button type="button" class="ghost" data-a="${mode==='folder'?'pick':'move'}">${mode==='folder'?'Cambia cartella':'Sposta in una cartella'}</button>`:''}${mode==='folder'?'<button type="button" class="ghost" data-a="rescan">Rileggi i file</button>':''}${mode==='dropbox'?'<button type="button" class="ghost" data-a="dbxSync">Sincronizza ora</button><button type="button" class="ghost" data-a="dbxOff">Scollega Dropbox</button>':`<button type="button" class="ghost" data-a="dbxConnect">Collega Dropbox</button>`}</div>
+  <h2>Aspetto su questo dispositivo</h2><div class="seg skins" role="group" aria-label="Aspetto">${SKINS.map(([v,l])=>`<button type="button" class="${skin===v?'on':''}" data-a="skin" data-v="${v}"><i class="sk-${v}"></i>${l}</button>`).join('')}</div>
   <h2>Contesto su questo dispositivo</h2><p class="small">Attivo: <b>${esc(ctx)}</b>. <button type="button" class="link" data-a="ctx">Cambia</button></p>`}
 
 /* ---------- menu laterale ---------- */
@@ -515,8 +608,8 @@ function modal(html,fn){$('#box').innerHTML=html;onSub=fn;$('#ov').classList.add
 function close(){$('#ov').classList.remove('on');onSub=null}
 const sesRow=(i,s,e)=>`<div class="row ses" data-i="${i}"><input type="date" name="sd${i}" value="${dkey(s)}" style="width:auto" aria-label="Data"><input type="time" name="ss${i}" value="${hm(s)}" style="width:auto" required aria-label="Inizio"><span>–</span><input type="time" name="se${i}" value="${e?hm(e):''}" style="width:auto" aria-label="Fine"${e?'':' placeholder="in corso"'}><button type="button" class="ghost" data-a="sesdel" aria-label="Togli sessione">×</button></div>`;
 // e: entry esistente, oppure null per una nuova (withTime: con una sessione già pronta)
-function editEntry(e,withTime){const isNew=!e,now=Date.now();
-  if(isNew){const t=view!=='tracker'||day===dkey(now)?now:at(fromKey(day),'09:00');e={id:newId(t),kind:'entry',at:t,sessions:withTime?[[t-H,t]]:[],title:'',project:'',tags:[],note:'',fields:{}}}
+function editEntry(e,withTime,pre){const isNew=!e,now=Date.now();
+  if(isNew){const t=pre?pre.start:view!=='tracker'||day===dkey(now)?now:at(fromKey(day),'09:00');e={id:newId(t),kind:'entry',at:t,sessions:withTime?[pre?[pre.start,pre.end]:[t-H,t]]:[],title:'',project:'',tags:[],note:'',fields:{}}}
   const ths=[...themeIndex().values()].sort((a,b)=>b.es.length-a.es.length).slice(0,24),ai=ambitoInfo(e),run=(e.sessions||[]).some(s=>!s[1]);
   modal(`<h2>${isNew?(withTime?'Tempo a posteriori':'Nuovo appunto'):run?'Entry in corso':'Entry'} <span class="small mute" style="font-weight:400">${esc(e.id)}</span></h2>
    <label>Titolo<input name="t" value="${esc(e.title)}" placeholder="Es. verifica esecutivi controsoffitti"></label>
@@ -568,15 +661,20 @@ function copyText(t,label){const ok=()=>status(label+' copiato negli appunti.');
   try{navigator.clipboard.writeText(t).then(ok,fb)}catch(e){fb()}}
 
 /* ---------- render ---------- */
-const V={tracker:vOggi,planner:vPlanner,trackplan:vTrackPlan,diario:vDiario,equilibrio:vEquilibrio,report:vReport,progetti:vProgetti,impostazioni:vImpostazioni};
+const V={tracker:vTracker,planner:vPlanner,trackplan:vTrackPlan,diario:vDiario,equilibrio:vEquilibrio,report:vReport,progetti:vProgetti,impostazioni:vImpostazioni};
 function render(){if(!ready){$('#view').innerHTML=vWelcome();return}ctxBadge();renderNav();
   const ae=document.activeElement;
   if(view==='diario'&&$('#dres')&&ae&&ae.id==='dq'){dFill();return}
   if(ae&&$('#view').contains(ae)&&ae.matches('textarea,input:not([type=date]):not([type=search]):not([type=checkbox]):not([type=radio])')&&ae.value){pend=true;return}
-  $('#view').innerHTML=V[view]();if(view==='diario')dFill();tick();hydrate()}
+  const sc=$('#tkscroll'),keep=sc&&{k:lastTk,t:sc.scrollTop,l:sc.scrollLeft};
+  document.body.classList.toggle('wide',view==='tracker');
+  $('#view').innerHTML=V[view]();if(view==='diario')dFill();tick();hydrate();
+  const ns=$('#tkscroll');if(ns){const k=tkKey();if(keep&&keep.k===k){ns.scrollTop=keep.t;ns.scrollLeft=keep.l}else tkScrollTo(ns);lastTk=k}}
+let lastTk='';
 function tick(){const r=running();if(!r)return;const s=Math.floor(dur(r)/1000),el=$('#elapsed');
   if(el)el.textContent=Math.floor(s/3600)+':'+pad(Math.floor(s/60)%60)+':'+pad(s%60);
-  document.querySelectorAll('[data-run]').forEach(x=>x.textContent=fdur(dur(r)))}
+  document.querySelectorAll('[data-run],[data-clock]').forEach(x=>x.textContent=clock(dur(r)));
+  document.querySelectorAll('[data-base]').forEach(x=>{const v=+x.dataset.base+dur(r);x.textContent=x.dataset.fmt==='tot'?ftot(v):clock(v)})}
 setInterval(tick,1000);let pend=false;
 document.addEventListener('focusout',()=>{if(pend){pend=false;setTimeout(render,0)}});
 setInterval(()=>{if(view==='tracker'&&running()&&!$('#ov').classList.contains('on'))render()},60000);
@@ -602,6 +700,10 @@ document.addEventListener('click',ev=>{const b=ev.target.closest('[data-a]');if(
    edel:()=>{del(id);close()},close,
    ins:()=>{const t=$('#nt'),s='[['+b.dataset.l+']] ',p=t.selectionStart??t.value.length;t.value=t.value.slice(0,p)+s+t.value.slice(p);t.focus();t.selectionStart=t.selectionEnd=p+s.length},
    dprev:()=>{day=dkey(addDays(fromKey(day),-1));render()},dnext:()=>{day=dkey(addDays(fromKey(day),1));render()},dtoday:()=>{day=dkey(Date.now());render()},
+   tkprev:()=>{day=dkey(addDays(fromKey(day),tk.mode==='week'?-7:-1));render()},tknext:()=>{day=dkey(addDays(fromKey(day),tk.mode==='week'?7:1));render()},
+   tkpick:()=>{const i=$('#dpick');try{i.showPicker()}catch(e){i.focus();i.click()}},
+   tktab:()=>{tk.tab=b.dataset.v;saveTk();render()},tkday:()=>{day=b.dataset.d;if(tk.mode==='week'){tk.mode='day';tk.tab='cal';saveTk()}render()},
+   closeday:()=>closeDay(b.dataset.d),skin:()=>{setSkin(b.dataset.v);render()},
    wprev:()=>{wk=addDays(wk,-7);render()},wnext:()=>{wk=addDays(wk,7);render()},wnow:()=>{wk=monday(Date.now());render()},
    padd:()=>editPlan(b.dataset.d),
    pstart:async()=>{if(await startTimer({id,go:1}))location.hash='tracker'},
@@ -643,9 +745,11 @@ document.addEventListener('submit',async ev=>{ev.preventDefault();const f=ev.tar
   if(f.dataset.f==='close'){const k=day,c=closeOf(k),txt=(o.c||'').trim(),now=Date.now();
     if(c)put({...c,note:txt});else if(txt){const t=k===dkey(now)?now:at(fromKey(k),'20:00');put({id:newId(t),kind:'entry',at:t,sessions:[],title:'Chiusura della giornata',project:'',tags:[],note:txt,tipo:'chiusura'})}}
   if(f.dataset.f==='padd'){const n=o.n.trim();if(list('project').some(p=>low(p.name)===low(n))){status('Esiste già un progetto con questo nome.');return}put({id:uid('p'),kind:'project',name:n,code:(o.c||'').trim(),ambito:(o.s||'').trim()||'lavoro',color:PAL[list('project').length%PAL.length]})}});
-document.addEventListener('input',ev=>{if(ev.target.id==='dq'){df.q=ev.target.value;dlimit=60;dFill()}});
+document.addEventListener('input',ev=>{if(ev.target.classList.contains('tkin')){const p=recent().get(ev.target.value),sel=ev.target.form&&ev.target.form.p;if(p!==undefined&&sel&&[...sel.options].some(o=>o.value===p))sel.value=p}
+  if(ev.target.id==='dq'){df.q=ev.target.value;dlimit=60;dFill()}});
 document.addEventListener('change',ev=>{const t=ev.target;
   if(t.id==='dpick'&&t.value){day=t.value;render()}
+  if(t.id==='tkmode'){tk.mode=t.value;saveTk();render()}
   if(t.id==='dfp'&&t.value)setDf({projects:[...df.projects,t.value]});if(t.id==='dft'&&t.value)setDf({themes:[...df.themes,t.value]});
   if(t.id==='dfa')setDf({ambito:t.value});if(t.id==='dfd')setDf({per:t.value});if(t.id==='dff')setDf({from:t.value});if(t.id==='dfu')setDf({to:t.value});if(t.id==='dfs')setDf({solo:t.value});if(t.id==='dfc'&&t.value){const k=t.value;t.value='';chooseFieldValue(k)}
   if(t.id==='tson'){const box=$('#sesbox'),l=$('#seslist');if(t.checked){box.hidden=false;if(!l.querySelector('.ses')){const f=$('#box'),a=new Date(f.querySelector('[name=d]').value+'T'+f.querySelector('[name=h]').value).getTime()||Date.now(),n=Date.now();l.insertAdjacentHTML('beforeend',sesRow(0,a,Math.max(a+60000,Math.min(a+H,n>a?n:a+H))))}}
