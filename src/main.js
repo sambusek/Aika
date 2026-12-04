@@ -33,6 +33,9 @@ const sett=()=>{const s=docs.settings;return s&&s.kind==='settings'?s:{id:'setti
 /* ---------- aspetto: chiaro, scuro, pastello (per dispositivo) ---------- */
 const SKINS=[['auto','Automatico'],['light','Chiaro'],['pastello','Pastello'],['dark','Scuro']];
 let skin=(()=>{try{return localStorage.getItem('aika-skin')||'auto'}catch(e){return 'auto'}})();
+const TINTE=[['#c3a6ee','lilla'],['#a8d8c8','menta'],['#f6c3a4','pesca'],['#a9c8f0','cielo'],['#bfd4a6','salvia'],['#f1b3c8','rosa'],['#f3dd96','sabbia'],['#b8b8c8','grigio perla']];
+let tinta=(()=>{try{return localStorage.getItem('aika-tinta')||'#c3a6ee'}catch(e){return '#c3a6ee'}})();
+function setTinta(c,save){tinta=c;document.documentElement.style.setProperty('--tint',c);if(save){try{localStorage.setItem('aika-tinta',c)}catch(e){}}setSkin('pastello')}
 function setSkin(v){skin=v;try{localStorage.setItem('aika-skin',v)}catch(e){}const r=document.documentElement;if(v==='auto')delete r.dataset.theme;else r.dataset.theme=v;
   const m=document.querySelector('meta[name=theme-color]');if(m)m.content=getComputedStyle(document.body).backgroundColor}
 
@@ -445,6 +448,7 @@ function vImpostazioni(){return `<h1>Impostazioni</h1>
   <div class="row"><button type="button" class="ghost" data-a="zip">Esporta vault (.zip)</button><button type="button" class="ghost" data-a="imp">Importa vault</button><button type="button" class="ghost" data-a="restore">Importa dalla prima versione</button><button type="button" class="ghost" data-a="toggl">Importa da Toggl (CSV)</button>
   ${'showDirectoryPicker' in window&&mode!=='dropbox'?`<button type="button" class="ghost" data-a="${mode==='folder'?'pick':'move'}">${mode==='folder'?'Cambia cartella':'Sposta in una cartella'}</button>`:''}${mode==='folder'?'<button type="button" class="ghost" data-a="rescan">Rileggi i file</button>':''}${mode==='dropbox'?'<button type="button" class="ghost" data-a="dbxSync">Sincronizza ora</button><button type="button" class="ghost" data-a="dbxOff">Scollega Dropbox</button>':`<button type="button" class="ghost" data-a="dbxConnect">Collega Dropbox</button>`}</div>
   <h2>Aspetto su questo dispositivo</h2><div class="seg skins" role="group" aria-label="Aspetto">${SKINS.map(([v,l])=>`<button type="button" class="${skin===v?'on':''}" data-a="skin" data-v="${v}"><i class="sk-${v}"></i>${l}</button>`).join('')}</div>
+  <div class="tints" role="group" aria-label="Tinta del pastello"><span class="small mute">Tinta del pastello</span>${TINTE.map(([c,n])=>`<button type="button" class="${low(tinta)===c?'on':''}" style="--sw:${c}" data-a="tinta" data-v="${c}" title="${n}" aria-label="${n}"></button>`).join('')}<label>Altra<input type="color" id="tinta" value="${esc(tinta)}"></label></div>
   <h2>Contesto su questo dispositivo</h2><p class="small">Attivo: <b>${esc(ctx)}</b>. <button type="button" class="link" data-a="ctx">Cambia</button></p>`}
 
 /* ---------- menu laterale ---------- */
@@ -703,7 +707,7 @@ document.addEventListener('click',ev=>{const b=ev.target.closest('[data-a]');if(
    tkprev:()=>{day=dkey(addDays(fromKey(day),tk.mode==='week'?-7:-1));render()},tknext:()=>{day=dkey(addDays(fromKey(day),tk.mode==='week'?7:1));render()},
    tkpick:()=>{const i=$('#dpick');try{i.showPicker()}catch(e){i.focus();i.click()}},
    tktab:()=>{tk.tab=b.dataset.v;saveTk();render()},tkday:()=>{day=b.dataset.d;if(tk.mode==='week'){tk.mode='day';tk.tab='cal';saveTk()}render()},
-   closeday:()=>closeDay(b.dataset.d),skin:()=>{setSkin(b.dataset.v);render()},
+   closeday:()=>closeDay(b.dataset.d),skin:()=>{setSkin(b.dataset.v);render()},tinta:()=>{setTinta(b.dataset.v,true);render()},
    wprev:()=>{wk=addDays(wk,-7);render()},wnext:()=>{wk=addDays(wk,7);render()},wnow:()=>{wk=monday(Date.now());render()},
    padd:()=>editPlan(b.dataset.d),
    pstart:async()=>{if(await startTimer({id,go:1}))location.hash='tracker'},
@@ -745,10 +749,12 @@ document.addEventListener('submit',async ev=>{ev.preventDefault();const f=ev.tar
   if(f.dataset.f==='close'){const k=day,c=closeOf(k),txt=(o.c||'').trim(),now=Date.now();
     if(c)put({...c,note:txt});else if(txt){const t=k===dkey(now)?now:at(fromKey(k),'20:00');put({id:newId(t),kind:'entry',at:t,sessions:[],title:'Chiusura della giornata',project:'',tags:[],note:txt,tipo:'chiusura'})}}
   if(f.dataset.f==='padd'){const n=o.n.trim();if(list('project').some(p=>low(p.name)===low(n))){status('Esiste già un progetto con questo nome.');return}put({id:uid('p'),kind:'project',name:n,code:(o.c||'').trim(),ambito:(o.s||'').trim()||'lavoro',color:PAL[list('project').length%PAL.length]})}});
-document.addEventListener('input',ev=>{if(ev.target.classList.contains('tkin')){const p=recent().get(ev.target.value),sel=ev.target.form&&ev.target.form.p;if(p!==undefined&&sel&&[...sel.options].some(o=>o.value===p))sel.value=p}
+document.addEventListener('input',ev=>{if(ev.target.id==='tinta'){setTinta(ev.target.value,false);document.querySelectorAll('.skins button').forEach(x=>x.classList.toggle('on',x.dataset.v==='pastello'))}
+  if(ev.target.classList.contains('tkin')){const p=recent().get(ev.target.value),sel=ev.target.form&&ev.target.form.p;if(p!==undefined&&sel&&[...sel.options].some(o=>o.value===p))sel.value=p}
   if(ev.target.id==='dq'){df.q=ev.target.value;dlimit=60;dFill()}});
 document.addEventListener('change',ev=>{const t=ev.target;
   if(t.id==='dpick'&&t.value){day=t.value;render()}
+  if(t.id==='tinta'){setTinta(t.value,true);render()}
   if(t.id==='tkmode'){tk.mode=t.value;saveTk();render()}
   if(t.id==='dfp'&&t.value)setDf({projects:[...df.projects,t.value]});if(t.id==='dft'&&t.value)setDf({themes:[...df.themes,t.value]});
   if(t.id==='dfa')setDf({ambito:t.value});if(t.id==='dfd')setDf({per:t.value});if(t.id==='dff')setDf({from:t.value});if(t.id==='dfu')setDf({to:t.value});if(t.id==='dfs')setDf({solo:t.value});if(t.id==='dfc'&&t.value){const k=t.value;t.value='';chooseFieldValue(k)}

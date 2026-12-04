@@ -10,7 +10,9 @@
 :root{--side:var(--bg);--field:var(--bg);--tbmix:15%;--tbbase:var(--bg);--pjmix:82%;--pjbase:#000;--stmix:100%}
 @media(prefers-color-scheme:dark){:root:not([data-theme]){--tbmix:26%;--pjmix:70%;--pjbase:#fff}}
 :root[data-theme=dark]{--tbmix:26%;--pjmix:70%;--pjbase:#fff}
-:root[data-theme=pastello]{color-scheme:light;--bg:#dfdae6;--side:#d3cddc;--field:#f4f1f7;--ink:#29262f;--mute:#5c5667;--plane:#ebe7f0;--line:#c6bed1;--acc:#c3a6ee;--accInk:#221c2c;--tbmix:38%;--tbbase:#fbf9fd;--pjmix:58%;--pjbase:#29262f;--stmix:55%}
+:root{--tint:#c3a6ee}
+/* pastello: tutta la tavolozza deriva da una tinta scelta col color picker (--tint) */
+:root[data-theme=pastello]{color-scheme:light;--bg:color-mix(in srgb,var(--tint) 28%,#ededed);--side:color-mix(in srgb,var(--tint) 36%,#e2e2e2);--field:color-mix(in srgb,var(--tint) 9%,#fbfbfb);--ink:color-mix(in srgb,var(--tint) 12%,#202020);--mute:color-mix(in srgb,var(--tint) 22%,#565656);--plane:color-mix(in srgb,var(--tint) 18%,#f4f4f4);--line:color-mix(in srgb,var(--tint) 38%,#c9c9c9);--acc:var(--tint);--accInk:#1f1b24;--tbmix:38%;--tbbase:color-mix(in srgb,var(--tint) 5%,#fff);--pjmix:58%;--pjbase:var(--ink);--stmix:55%}
 *{box-sizing:border-box;min-width:0}
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Hanken Grotesk",system-ui,sans-serif;overflow-x:clip}
 main{max-width:1240px;margin:0 auto;padding:24px max(3vw,16px) 96px}
@@ -239,7 +241,7 @@ body.wide main{max-width:none}
 .seg button{border:0;border-radius:0;background:transparent;color:var(--ink);min-height:40px;padding:0 16px}.seg button+button{border-left:1px solid var(--line)}
 .seg button.on{background:var(--ink);color:var(--bg);font-weight:700}
 .skins i{display:inline-block;width:14px;height:14px;border-radius:50%;margin-right:8px;vertical-align:-2px;border:1px solid var(--line)}
-.sk-auto{background:linear-gradient(135deg,#fff 50%,#1a1a19 50%)}.sk-light{background:#fff}.sk-dark{background:#1a1a19}.sk-pastello{background:linear-gradient(135deg,#dfdae6 50%,#c3a6ee 50%)}
+.sk-auto{background:linear-gradient(135deg,#fff 50%,#1a1a19 50%)}.sk-light{background:#fff}.sk-dark{background:#1a1a19}.sk-pastello{background:linear-gradient(135deg,color-mix(in srgb,var(--tint) 28%,#ededed) 50%,var(--tint) 50%)}
 .tkstrip{display:flex;gap:4px;margin:4px 0 10px;min-height:34px}
 .tkstrip button{all:unset;cursor:pointer;min-width:0;display:flex;align-items:flex-end;border-bottom:4px solid color-mix(in srgb,var(--c) var(--stmix),#fff);padding:0 2px 5px;font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:.03em;color:color-mix(in srgb,var(--c) var(--pjmix),var(--pjbase))}
 .tkstrip span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.tkstrip i{font-style:normal;color:var(--mute);font-weight:500}
@@ -287,3 +289,6 @@ body.wide main{max-width:none}
   .tkscroll{max-height:calc(100dvh - 200px)}
 }
 .seg.skins{display:flex;flex-wrap:wrap;gap:6px;border:0;overflow:visible}.seg.skins button{border:1px solid var(--line);border-radius:8px}.seg.skins button+button{border-left:1px solid var(--line)}
+.tints{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:12px}
+.tints button{width:34px;height:34px;min-height:34px;padding:0;border-radius:50%;border:2px solid var(--line);background:var(--sw)}.tints button.on{border-color:var(--ink);box-shadow:0 0 0 2px var(--bg) inset}
+.tints label{display:flex;flex-direction:row;align-items:center;gap:8px;color:var(--ink);font-size:15px;margin-left:6px}.tints input[type=color]{width:46px;min-height:34px;height:34px;padding:2px;cursor:pointer}
