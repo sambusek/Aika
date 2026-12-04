@@ -206,11 +206,7 @@ const CBY=[['progetto','Progetto'],['committente','Committente'],['ambito','Ambi
 const CPAL=['#2f6fde','#d9480f','#2b8a3e','#ae3ec9','#0c8599','#c92a2a','#5c940d','#1864ab','#e67700','#7048e8','#c2255c','#087f5b','#9c36b5','#364fc7','#a61e4d','#5f3dc4'];
 const NOC='#8a8a84';
 const autoColor=n=>{let h=0;for(const c of String(n))h=(h*31+c.charCodeAt(0))>>>0;return CPAL[h%CPAL.length]};
-function cgroup(x){const e=x.e||x,by=tk.color,cs=sett().colors||{};
-  if(by==='committente'){const c=proj(x.project).client||'';return {by,k:c,label:c||'Senza committente',color:c?((cs.client||{})[c]||autoColor(c)):NOC}}
-  if(by==='ambito'){const a=x.amb||ambitoOf(e);return {by,k:a,label:a,color:(cs.ambito||{})[a]||(low(a)==='lavoro'?'#2f6fde':low(a)==='privato'?'#e67700':autoColor(a))}}
-  if(by==='tag'){const t=(e.tags||[])[0]||'';return {by,k:t,label:t?'#'+t:'Senza tag',color:t?((cs.tag||{})[t]||autoColor(t)):NOC}}
-  const p=proj(x.project);return {by:'progetto',k:x.project||'',label:p.name,sub:p.client,color:p.color}}
+const cgroup=x=>gby(x,tk.color);
 function editGroupColor(by,k){const cs=sett().colors||{client:{},ambito:{},tag:{}},key={committente:'client',ambito:'ambito',tag:'tag'}[by],cur=(cs[key]||{})[k]||cgroup(by==='tag'?{e:{tags:[k]},project:''}:by==='ambito'?{amb:k,project:''}:{project:Object.values(docs).find(p=>p.kind==='project'&&p.client===k)?.id||''}).color;
   modal(`<h2>Colore: ${esc(by==='tag'?'#'+k:k)}</h2><p class="small mute" style="margin:0">Vale su tutti i dispositivi (è scritto in aika.md).</p><div class="tints">${CPAL.map(c=>`<button type="button" class="${c===cur?'on':''}" style="--sw:${c}" data-a="gcol" data-v="${c}" aria-label="${c}"></button>`).join('')}<label>Altro<input type="color" name="c" value="${esc(cur)}"></label></div>
    <div class="row"><button>Salva</button><button type="button" class="ghost" data-a="close">Annulla</button>${(cs[key]||{})[k]?'<button type="button" class="link" data-a="gcol" data-v="">Torna al colore automatico</button>':''}</div>`,
@@ -706,46 +702,119 @@ async function startTimer(o,force){const sl=inSlot(Date.now()),target=o.id?docs[
   else{const id=newId(now);put({id,kind:'entry',at:now,sessions:[[now,null]],title:o.title||'',project:o.project||'',tags:[],note:''})}
   day=dkey(now);return true}
 
-/* ---------- REPORT ---------- */
-function range(){const now=Date.now();
+/* ---------- REPORT: riepilogo come in Toggl (filtri, ore per giorno, distribuzione, dettaglio) ---------- */
+const DIMS=[['progetto','Progetti'],['committente','Committenti'],['ambito','Ambiti'],['tag','Tag'],['descrizione','Descrizioni'],['giorno','Giorni']];
+let rpx=(()=>{let o={};try{o=JSON.parse(localStorage.getItem('aika-report'))||{}}catch(e){}return {slice:o.slice||'progetto',by:o.by||'progetto',sub:o.sub??'descrizione'}})(),ropen=new Set();
+const rfil={clients:[],projects:[],tags:[],ambiti:[],q:''};
+const saveRpx=()=>{try{localStorage.setItem('aika-report',JSON.stringify(rpx))}catch(e){}};
+// gruppo di una sessione per una dimensione: chiave, etichetta, colore
+function gby(x,by){const e=x.e||x,cs=sett().colors||{};
+  if(by==='descrizione'){const t=(x.title||e.title||'').trim();return {by,k:low(t),label:t||'(senza descrizione)',color:proj(x.project).color}}
+  if(by==='giorno'){const k=dkey(x.start||e.at);return {by,k,label:fday(fromKey(k),{weekday:'short',day:'numeric',month:'short'}),color:'#8a8a84'}}
+  if(by==='committente'){const c=proj(x.project).client||'';return {by,k:c,label:c||'Senza committente',color:c?((cs.client||{})[c]||autoColor(c)):NOC}}
+  if(by==='ambito'){const a=x.amb||ambitoOf(e);return {by,k:a,label:a,color:(cs.ambito||{})[a]||(low(a)==='lavoro'?'#2f6fde':low(a)==='privato'?'#e67700':autoColor(a))}}
+  if(by==='tag'){const t=(e.tags||[])[0]||'';return {by,k:t,label:t?'#'+t:'Senza tag',color:t?((cs.tag||{})[t]||autoColor(t)):NOC}}
+  const p=proj(x.project);return {by:'progetto',k:x.project||'',label:p.name,sub:p.client,color:p.color}}
+function range(){const now=Date.now(),d=new Date(now);
   if(rp.per==='week'){const a=addDays(monday(now),7*rp.off);return [a,addDays(a,7)]}
-  if(rp.per==='month'){const d=new Date(now);const a=new Date(d.getFullYear(),d.getMonth()+rp.off,1).getTime();const b=new Date(d.getFullYear(),d.getMonth()+rp.off+1,1).getTime();return [a,b]}
+  if(rp.per==='month'){return [new Date(d.getFullYear(),d.getMonth()+rp.off,1).getTime(),new Date(d.getFullYear(),d.getMonth()+rp.off+1,1).getTime()]}
+  if(rp.per==='year'){return [new Date(d.getFullYear()+rp.off,0,1).getTime(),new Date(d.getFullYear()+rp.off+1,0,1).getTime()]}
   const a=rp.from?fromKey(rp.from):addDays(monday(now),-28),b=rp.to?addDays(fromKey(rp.to),1):addDays(monday(now),7);return [a,Math.max(b,a+864e5)]}
-const uniq=es=>{const m=new Map();es.forEach(x=>{if(!m.has(x.id))m.set(x.id,docs[x.id]?{...docs[x.id],start:docs[x.id].at,secs:0}:x);m.get(x.id).secs+=dur(x)});return [...m.values()]};
-function reportData(){const [a,b]=range();
-  const es=segs().filter(e=>e.start>=a&&e.start<b&&(!rp.proj||e.project===rp.proj)),ps=plans().filter(p=>{const t=fromKey(p.date);return t>=a&&t<b&&(!rp.proj||p.project===rp.proj)});
-  const ns=notes().filter(e=>!isClose(e)&&e.note&&e.start>=a&&e.start<b&&(!rp.proj||e.project===rp.proj));
-  const by=new Map();const g=id=>{if(!by.has(id))by.set(id,{p:proj(id),a:0,pl:0,es:[],ns:[]});return by.get(id)};
-  es.forEach(e=>{const r=g(e.project);r.a+=dur(e)/H;r.es.push(e)});ps.forEach(p=>{g(p.project).pl+=(+p.hours||0)});ns.forEach(e=>g(e.project).ns.push(e));
-  const rows=[...by.values()].sort((x,y)=>y.a-x.a);const A=rows.reduce((s,r)=>s+r.a,0),P=rows.reduce((s,r)=>s+r.pl,0);
+const rMatch=x=>{const e=x.e||x,p=proj(x.project);
+  if(rfil.projects.length&&!rfil.projects.includes(x.project||''))return false;
+  if(rfil.clients.length&&!rfil.clients.includes(p.client||''))return false;
+  if(rfil.tags.length&&!(e.tags||[]).some(t=>rfil.tags.includes(t))&&!(rfil.tags.includes('')&&!(e.tags||[]).length))return false;
+  if(rfil.ambiti.length&&!rfil.ambiti.includes(x.amb||ambitoOf(e)))return false;
+  if(rfil.q){const h=low((x.title||e.title||'')+' '+(e.note||''));if(!low(rfil.q).split(/\s+/).filter(Boolean).every(w=>h.includes(w)))return false}
+  return true};
+function reportData(){const [a,b]=range(),now=Date.now();
+  const es=segs().filter(x=>x.start<b&&(x.end||now)>a&&rMatch(x)).map(x=>({...x,ms:inSpan(x,a,b,now)})).filter(x=>x.ms>0);
+  const ps=plans().filter(p=>{const t=fromKey(p.date);return t>=a&&t<b&&rMatch(p)});
+  const ns=notes().filter(e=>!isClose(e)&&e.note&&e.start>=a&&e.start<b&&rMatch(e));
+  const T=es.reduce((s,x)=>s+x.ms,0),P=ps.reduce((s,p)=>s+p.hours,0)*H;
   const th=new Map();ns.forEach(e=>thOf(e).forEach((l,k)=>th.set(k,{l,n:(th.get(k)?.n||0)+1})));
-  const td=dkey(Date.now()),Pd=ps.filter(p=>p.date<=td).reduce((s,p)=>s+(+p.hours||0),0);
-  return {a,b,es,ns,rows,A,P,th,Pd:b>Date.now()?Pd:P,cur:b>Date.now()&&a<=Date.now()}}
+  const elapsed=Math.max(1,Math.round((Math.min(b,addDays(fromKey(dkey(now)),1))-a)/864e5));
+  return {a,b,es,ps,ns,T,P,th,elapsed:a>now?Math.round((b-a)/864e5):elapsed}}
+const group=(list,by,val)=>{const m=new Map();list.forEach(x=>{const g=gby(x,by);const o=m.get(g.k)||{g,v:0,items:[]};o.v+=val(x);o.items.push(x);m.set(g.k,o)});return [...m.values()].sort((p,q)=>q.v-p.v)};
+const hdec=ms=>{const h=ms/H;return (h>=10?h.toFixed(1):h.toFixed(2)).replace(/\.?0+$/,'').replace('.',',')+' h'};
+
+// ore per giorno (o per settimana / mese se il periodo è lungo), con il pianificato come contorno
+function rBars(d){const nd=Math.round((d.b-d.a)/864e5),unit=nd<=31?'d':nd<=190?'w':'m',bk=[];
+  for(let t=d.a;t<d.b;){const n=unit==='d'?addDays(t,1):unit==='w'?addDays(t,7):new Date(new Date(t).getFullYear(),new Date(t).getMonth()+1,1).getTime();bk.push({a:t,b:Math.min(n,d.b),v:0,p:0});t=n}
+  d.es.forEach(x=>bk.forEach(k=>{k.v+=inSpan(x,k.a,k.b,Date.now())}));d.ps.forEach(p=>{const t=fromKey(p.date),k=bk.find(k=>t>=k.a&&t<k.b);if(k)k.p+=p.hours*H});
+  const mx=Math.max(H,...bk.map(k=>Math.max(k.v,k.p))),step=[1,2,4,5,10,20,25,50,100,200,500].find(s=>mx/H/s<=5)||1000,top=Math.ceil(mx/H/step)*step*H;
+  const W=760,Hh=330,L=40,B=34,bw=(W-L)/bk.length,y=v=>Hh-B-(v/top)*(Hh-B-22);
+  const lbl=k=>unit==='d'?(nd<=7?`<tspan font-weight="600">${esc(new Date(k.a).toLocaleDateString('it-IT',{weekday:'short'}))}</tspan> ${new Date(k.a).getDate()}`:new Date(k.a).getDate()):unit==='w'?fday(k.a,{day:'numeric',month:'short'}):MESI[new Date(k.a).getMonth()];
+  const every=Math.ceil(bk.length/(unit==='d'&&nd>7?16:14));
+  return `<svg class="rbars" viewBox="0 0 ${W} ${Hh}" role="img" aria-label="Ore per ${unit==='d'?'giorno':unit==='w'?'settimana':'mese'}">
+   ${[...Array(Math.round(top/H/step)+1)].map((_,i)=>{const v=i*step*H;return `<line x1="${L}" x2="${W}" y1="${y(v)}" y2="${y(v)}" class="gl"/><text x="${L-6}" y="${y(v)+4}" text-anchor="end" class="ax">${i*step}h</text>`}).join('')}
+   ${bk.map((k,i)=>{const x=L+i*bw,w=Math.max(2,bw*.62),cx=x+(bw-w)/2;return `<g><title>${esc(fday(k.a,{weekday:'short',day:'numeric',month:'short'}))}${unit!=='d'?' →':''}: ${fdur(k.v)}${k.p?` (previste ${fdur(k.p)})`:''}</title>
+     ${k.p?`<rect x="${cx-1}" y="${y(k.p)}" width="${w+2}" height="${y(0)-y(k.p)}" class="pl" rx="3"/>`:''}
+     ${k.v?`<rect x="${cx}" y="${y(k.v)}" width="${w}" height="${y(0)-y(k.v)}" class="bv" rx="3"/>`:''}
+     ${k.v&&bw>=22?`<text x="${cx+w/2}" y="${y(k.v)-6}" text-anchor="middle" class="vl">${hdec(k.v)}</text>`:''}
+     ${i%every===0?`<text x="${x+bw/2}" y="${Hh-12}" text-anchor="middle" class="ax">${lbl(k)}</text>`:''}</g>`}).join('')}
+   <line x1="${L}" x2="${W}" y1="${y(0)}" y2="${y(0)}" class="base"/></svg>`}
+
+// ciambella della distribuzione
+function rDonut(d){const gs=group(d.es,rpx.slice,x=>x.ms),T=d.T||1,R=90,r=58,C=130;let acc=0;
+  const top=gs.slice(0,9),rest=gs.slice(9).reduce((s,o)=>s+o.v,0);if(rest)top.push({g:{k:'~',label:'Altri',color:'#9a9a94'},v:rest});
+  const arc=(a0,a1)=>{const p=(a,rr)=>[C+rr*Math.sin(a),C-rr*Math.cos(a)],[x0,y0]=p(a0,R),[x1,y1]=p(a1,R),[x2,y2]=p(a1,r),[x3,y3]=p(a0,r),l=a1-a0>Math.PI?1:0;return `M${x0} ${y0}A${R} ${R} 0 ${l} 1 ${x1} ${y1}L${x2} ${y2}A${r} ${r} 0 ${l} 0 ${x3} ${y3}Z`};
+  const segs2=top.map(o=>{const a0=acc/T*2*Math.PI;acc+=o.v;const a1=Math.min(acc/T*2*Math.PI,2*Math.PI-1e-4),m=(a0+a1)/2,pc=o.v/T*100;
+    return `<path d="${arc(a0,a1)}" fill="${esc(o.g.color)}" class="sl"><title>${esc(o.g.label)}: ${fdur(o.v)} (${pc.toFixed(1).replace('.',',')}%)</title></path>${pc>=4?`<text x="${C+(R+22)*Math.sin(m)}" y="${C-(R+22)*Math.cos(m)+4}" text-anchor="middle" class="pc">${pc.toFixed(1).replace('.',',')}%</text>`:''}`}).join('');
+  return `<svg class="rdonut" viewBox="0 0 260 260" role="img" aria-label="Distribuzione">${d.T?segs2:`<circle cx="${C}" cy="${C}" r="${(R+r)/2}" fill="none" stroke="var(--line)" stroke-width="${R-r}"/>`}
+   <text x="${C}" y="${C+2}" text-anchor="middle" class="tot" style="font-size:${clock(d.T).length>8?19:24}px">${clock(d.T)}</text><text x="${C}" y="${C+22}" text-anchor="middle" class="ax">${esc((DIMS.find(x=>x[0]===rpx.slice)||[])[1]||'').toUpperCase()}</text></svg>
+   <div class="rleg">${top.map(o=>`<span><i style="background:${esc(o.g.color)}"></i>${esc(o.g.label)} <b>${(o.v/T*100).toFixed(1).replace('.',',')}%</b></span>`).join('')}</div>`}
+
+function rTable(d){const gs=group(d.es,rpx.by,x=>x.ms),T=d.T||1,pl=new Map();d.ps.forEach(p=>{const k=gby(p,rpx.by).k;pl.set(k,(pl.get(k)||0)+p.hours*H)});const hasP=d.ps.length>0;
+  const row=(o,lvl,key)=>{const open=ropen.has(key),canOpen=lvl===0&&rpx.sub&&rpx.sub!==rpx.by;
+    return `<div class="rtr lvl${lvl}${open?' open':''}"${canOpen?` data-a="rtog" data-k="${esc(key)}" role="button" tabindex="0" aria-expanded="${open}"`:''}>
+     <span class="rtn">${canOpen?`<span class="chev">${svgi('<path d="M9 6l6 6-6 6"/>')}</span>`:'<span class="chev"></span>'}${lvl===0||rpx.sub!=='descrizione'?`<i style="background:${esc(o.g.color)}"></i>`:''}<span class="lb" style="${lvl===0&&o.g.by==='progetto'?`--c:${esc(o.g.color)}`:''}">${esc(o.g.label)}</span>${o.g.sub?`<span class="mute"> • ${esc(o.g.sub)}</span>`:''}${lvl===0?`<span class="mute"> (${o.items.length})</span>`:''}</span>
+     <span class="rtd">${clock(o.v)}</span><span class="rtp"><span class="pbarx"><i style="width:${o.v/T*100}%;background:${esc(o.g.color)}"></i></span><span class="pcv">${(o.v/T*100).toFixed(2).replace('.',',')}%</span></span>${hasP?`<span class="rtd mute">${lvl===0&&pl.get(o.g.k)?fdur(pl.get(o.g.k)):''}</span>`:''}</div>
+     ${open?group(o.items,rpx.sub,x=>x.ms).map(s=>row(s,1,key+'|'+s.g.k)).join(''):''}`};
+  const sel=(id,v,opts)=>`<select id="${id}">${opts.map(([k,l])=>`<option value="${k}"${v===k?' selected':''}>${l}</option>`).join('')}</select>`;
+  return `<div class="rcard"><div class="rch"><h2>Dettaglio</h2><span class="edsp"></span><label class="rsel">Raggruppa per ${sel('rby',rpx.by,DIMS)}</label><label class="rsel">e poi ${sel('rsub',rpx.sub,[['','—'],...DIMS])}</label></div>
+   <div class="rtable"><div class="rtr rth"><span>${esc((DIMS.find(x=>x[0]===rpx.by)||[])[1])}${rpx.sub?' | '+esc((DIMS.find(x=>x[0]===rpx.sub)||[])[1]):''}</span><span class="rtd">Durata</span><span class="rtp">%</span>${hasP?'<span class="rtd">Previste</span>':''}</div>
+   ${gs.map(o=>row(o,0,o.g.k)).join('')||'<div class="empty">Nessun tempo registrato con questi filtri.</div>'}</div></div>`}
+
+function rChips(){const n=k=>rfil[k].length,c=(k,l,ic)=>`<button type="button" class="rchip${n(k)?' on':''}" data-a="rfil" data-k="${k}">${svgi(ic)}${l}${n(k)?` · ${n(k)}`:''}</button>`;
+  return `<div class="rchips">${c('clients','Committente','<circle cx="12" cy="8" r="3.5"/><path d="M5 20c1-4 4-6 7-6s6 2 7 6"/>')}${c('projects','Progetto',I_FOLD)}${c('tags','Tag','<path d="M4 12V5a1 1 0 0 1 1-1h7l8 8-8 8z"/><circle cx="8.5" cy="8.5" r="1.3"/>')}${c('ambiti','Ambito','<circle cx="12" cy="12" r="8"/><path d="M4 12h16M12 4c2.5 3 2.5 13 0 16"/>')}
+   <label class="rq">${svgi('<circle cx="11" cy="11" r="6"/><path d="M20 20l-4.5-4.5"/>')}<input type="search" id="rq" value="${esc(rfil.q)}" placeholder="Descrizione o appunti" aria-label="Filtra per descrizione"></label>
+   ${['clients','projects','tags','ambiti'].some(n)||rfil.q?'<button type="button" class="link" data-a="rclear">Togli i filtri</button>':''}</div>`}
+function rFilterDialog(k){const [a,b]=range(),now=Date.now(),inR=segs().filter(x=>x.start<b&&(x.end||now)>a);
+  let items;
+  if(k==='projects')items=list('project').map(p=>({v:p.id,l:p.name,s:p.client,c:p.color})).concat([{v:'',l:'Senza progetto',c:NOC}]);
+  else if(k==='clients')items=[...new Set(list('project').map(p=>p.client||''))].map(c=>({v:c,l:c||'Senza committente'}));
+  else if(k==='tags')items=[...new Set(list('entry').flatMap(e=>e.tags||[]))].map(t=>({v:t,l:'#'+t})).concat([{v:'',l:'Senza tag'}]);
+  else items=knownAmbiti().map(x=>({v:x,l:x}));
+  const used=new Map();inR.forEach(x=>{const v=k==='projects'?x.project||'':k==='clients'?proj(x.project).client||'':k==='ambiti'?x.amb:null;if(v!=null)used.set(v,(used.get(v)||0)+dur(x));if(k==='tags')((x.tags||[]).length?x.tags:['']).forEach(t=>used.set(t,(used.get(t)||0)+dur(x)))});
+  items.sort((p,q)=>(used.get(q.v)||0)-(used.get(p.v)||0)||String(p.l).localeCompare(String(q.l)));
+  const title={projects:'Progetto',clients:'Committente',tags:'Tag',ambiti:'Ambito'}[k];
+  modal(`<h2>Filtra per ${title.toLowerCase()}</h2><input type="search" id="rfq" placeholder="Cerca" autocomplete="off" aria-label="Cerca">
+   <div class="rflist">${items.map((it,i)=>`<label class="rfi" data-l="${esc(low(it.l+' '+(it.s||'')))}"><input type="checkbox" name="v${i}" value="${esc(it.v)}"${rfil[k].includes(it.v)?' checked':''}>${it.c?`<i style="background:${esc(it.c)}"></i>`:''}<span>${esc(it.l)}${it.s?` <span class="mute">• ${esc(it.s)}</span>`:''}</span><span class="mute small">${used.get(it.v)?fdur(used.get(it.v)):''}</span></label>`).join('')}</div>
+   <div class="row"><button>Applica</button><button type="button" class="ghost" data-a="close">Annulla</button></div>`,
+  f=>{rfil[k]=Object.keys(f).filter(n=>/^v\d+$/.test(n)).map(n=>f[n]);ropen.clear();render()})}
+
 function vReport(){const d=reportData();
-  const lbl=rp.per==='week'?'Settimana del '+fday(d.a,{day:'numeric',month:'long'}):rp.per==='month'?new Date(d.a).toLocaleDateString('it-IT',{month:'long',year:'numeric'}):fday(d.a,{day:'numeric',month:'short'})+' – '+fday(d.b-1,{day:'numeric',month:'short'});
-  const dv=d.Pd?Math.round((d.A-d.Pd)/d.Pd*100):null;
-  const nr=d.rows.filter(r=>r.a>0).length;
-  const title=d.es.length?`${fdur(d.A*H)} su ${nr} ${nr===1?'progetto':'progetti'}${dv===null?'':dv===0?', in linea con il pianificato':`, ${Math.abs(dv)}% ${dv>0?'sopra':'sotto'} il pianificato${d.cur?' a oggi':''}`}`:'Nessun tempo registrato nel periodo';
-  const mx=Math.max(0.01,...d.rows.map(r=>Math.max(r.a,r.pl)));
-  const nd=Math.round((d.b-d.a)/864e5),dh=[...Array(nd)].map((_,i)=>{const k=dkey(addDays(d.a,i));return d.es.filter(e=>dkey(e.start)===k).reduce((s,e)=>s+dur(e),0)/H}),dm=Math.max(0.01,...dh);
-  return `<div class="row" style="margin-bottom:14px"><select id="rper" style="width:auto" aria-label="Periodo"><option value="week"${rp.per==='week'?' selected':''}>Settimana</option><option value="month"${rp.per==='month'?' selected':''}>Mese</option><option value="custom"${rp.per==='custom'?' selected':''}>Intervallo</option></select>
-   ${rp.per==='custom'?`<input type="date" id="rfrom" value="${rp.from}" style="width:auto" aria-label="Dal"><input type="date" id="rto" value="${rp.to}" style="width:auto" aria-label="Al">`:`<button type="button" class="ghost" data-a="rprev" aria-label="Precedente">‹</button><span>${esc(lbl)}</span><button type="button" class="ghost" data-a="rnext" aria-label="Successivo">›</button>`}
-   <select id="rproj" style="width:auto" aria-label="Progetto"><option value="">Tutti i progetti</option>${projects().map(p=>`<option value="${esc(p.id)}"${p.id===rp.proj?' selected':''}>${esc(p.name)}</option>`).join('')}</select></div>
-   <h1>${esc(title)}</h1>
-   <div class="kpis"><div class="kpi"><span class="small mute">Effettivo</span><b>${fdur(d.A*H)}</b></div><div class="kpi"><span class="small mute">Pianificato</span><b>${fdur(d.P*H)}</b></div><div class="kpi"><span class="small mute">Scarto</span><b>${d.A>=d.P?'+':'−'}${fdur(Math.abs(d.A-d.P)*H)}</b></div><div class="kpi"><span class="small mute">Appunti · temi</span><b>${d.ns.length} · ${d.th.size}</b></div></div>
-   <h2>Ore per progetto, pianificato contro effettivo</h2>
-   ${d.rows.filter(r=>r.a||r.pl).map(r=>`<div class="prow">${pchip(r.p)}<div class="dual"><div class="bar"><i style="width:${r.a/mx*100}%;background:${esc(r.p.color)}"></i></div><div class="bar"><i class="p" style="width:${r.pl/mx*100}%"></i></div></div><div class="n">${fdur(r.a*H)} <span class="mute">/ ${fdur(r.pl*H)}</span></div></div>`).join('')||'<div class="empty">Niente da mostrare.</div>'}
-   <h2>Ore per giorno</h2><div class="days" aria-label="Ore per giorno">${dh.map((h,i)=>`<div class="${h?'':'z'}" style="height:${Math.max(1,h/dm*100)}%" title="${esc(fday(addDays(d.a,i)))}: ${fdur(h*H)}"></div>`).join('')}</div>
-   <div class="row small mute" style="justify-content:space-between"><span>${esc(fday(d.a,{day:'numeric',month:'short'}))}</span><span>max ${fdur(dm*H)}</span><span>${esc(fday(d.b-1,{day:'numeric',month:'short'}))}</span></div>
-   <h2>Sintesi degli appunti</h2>
+  const lbl=rp.per==='week'?(rp.off===0?'Questa settimana':rp.off===-1?'Settimana scorsa':fday(d.a,{day:'numeric',month:'short'})+' – '+fday(d.b-1,{day:'numeric',month:'short',year:'numeric'}))+' · S'+isoWeek(d.a):rp.per==='month'?new Date(d.a).toLocaleDateString('it-IT',{month:'long',year:'numeric'}):rp.per==='year'?String(new Date(d.a).getFullYear()):fday(d.a,{day:'numeric',month:'short'})+' – '+fday(d.b-1,{day:'numeric',month:'short',year:'numeric'});
+  const ah=d.T/d.elapsed;
+  return `<div class="rtop"><h1>Report</h1><span class="edsp"></span><button type="button" class="ghost sm" data-a="cmd">Copia testo</button><button type="button" class="ghost sm" data-a="ccsv">Copia CSV</button><button type="button" class="ghost sm" data-a="dcsv">Scarica CSV</button></div>
+   <div class="tkbar"><div class="tknav">${rp.per==='custom'?`<input type="date" id="rfrom" value="${rp.from}" aria-label="Dal"><span>–</span><input type="date" id="rto" value="${rp.to}" aria-label="Al">`:`<button type="button" class="ghost sm" data-a="rprev" aria-label="Precedente">‹</button><span class="tkdate">${svgi(I_CAL)}<span>${esc(lbl)}</span></span><button type="button" class="ghost sm" data-a="rnext" aria-label="Successivo">›</button>`}</div>
+    <select id="rper" aria-label="Periodo" style="width:auto"><option value="week"${rp.per==='week'?' selected':''}>Settimana</option><option value="month"${rp.per==='month'?' selected':''}>Mese</option><option value="year"${rp.per==='year'?' selected':''}>Anno</option><option value="custom"${rp.per==='custom'?' selected':''}>Intervallo</option></select>
+    ${rChips()}</div>
+   <div class="rkpis"><div><span>Ore totali</span><b>${clock(d.T)}</b></div><div><span>Previste</span><b>${d.P?fdur(d.P):'–'}</b></div><div><span>Media giornaliera</span><b>${(ah/H).toFixed(2).replace('.',',')} ore</b></div><div><span>Appunti · temi</span><b>${d.ns.length} · ${d.th.size}</b></div></div>
+   <div class="rgrid"><div class="rcard"><div class="rch"><h2>Durata per ${Math.round((d.b-d.a)/864e5)<=31?'giorno':Math.round((d.b-d.a)/864e5)<=190?'settimana':'mese'}</h2>${d.P?'<span class="small mute">riquadro chiaro: previste</span>':''}</div>${rBars(d)}</div>
+    <div class="rcard"><div class="rch"><h2>Distribuzione</h2><span class="edsp"></span><label class="rsel">per <select id="rslice">${DIMS.filter(x=>x[0]!=='giorno').map(([k,l])=>`<option value="${k}"${rpx.slice===k?' selected':''}>${l}</option>`).join('')}</select></label></div>${rDonut(d)}</div></div>
+   ${rTable(d)}
+   <div class="rcard"><div class="rch"><h2>Sintesi degli appunti</h2></div>
    ${d.th.size?`<div style="margin-bottom:8px">${[...d.th].sort((a,b)=>b[1].n-a[1].n).map(([k,v])=>`<button type="button" class="tag" data-a="theme" data-k="${esc(k)}">${esc(v.l)} <span class="mute">&nbsp;${v.n}</span></button>`).join('')}</div>`:''}
-   ${d.rows.filter(r=>r.ns.length).map(r=>`<h3 style="margin:22px 0 4px">${pchip(r.p)}</h3>${r.ns.map(e=>`<div class="step"><div class="small"><b>${esc(fday(e.start))}</b>${(e.sessions||[]).length?' · '+fdur(edur(e)):''}</div><div><div style="font-weight:500;cursor:pointer" data-a="edit" data-id="${esc(e.id)}">${esc(e.title||'Senza titolo')}</div><div class="note clip">${rnote(e.note)}</div></div></div>`).join('')}`).join('')||'<div class="empty">Nessun appunto nel periodo.</div>'}
-   <div class="row" style="margin-top:24px"><button type="button" data-a="cmd">Copia report (testo)</button><button type="button" class="ghost" data-a="ccsv">Copia ore (CSV)</button></div>`}
-function reportMd(){const d=reportData();let s=`# Report ${fday(d.a,{day:'numeric',month:'long',year:'numeric'})} – ${fday(d.b-1,{day:'numeric',month:'long',year:'numeric'})}\n\nEffettivo ${fdur(d.A*H)} · Pianificato ${fdur(d.P*H)}${ctx!=='completo'?` · contesto: ${ctx}`:''}\n\n## Ore per progetto\n`;
-  d.rows.filter(r=>r.a||r.pl).forEach(r=>s+=`- ${r.p.name}: ${fdur(r.a*H)} (pianificato ${fdur(r.pl*H)})\n`);
+   ${group(d.ns,'progetto',()=>1).map(o=>`<h3 style="margin:18px 0 4px">${pchip(o.g.k?proj(o.g.k):NOP)}</h3>${o.items.sort((x,y)=>x.start-y.start).map(e=>`<div class="step"><div class="small"><b>${esc(fday(e.start))}</b>${(e.sessions||[]).length?' · '+fdur(edur(e)):''}</div><div><div style="font-weight:500;cursor:pointer" data-a="edit" data-id="${esc(e.id)}">${esc(e.title||'Senza titolo')}</div><div class="note clip">${rnote(e.note)}</div></div></div>`).join('')}`).join('')||'<div class="empty">Nessun appunto nel periodo.</div>'}</div>`}
+const isoWeek=t=>{const d=new Date(t);d.setHours(0,0,0,0);d.setDate(d.getDate()+3-(d.getDay()+6)%7);const w1=new Date(d.getFullYear(),0,4);return 1+Math.round(((d-w1)/864e5-3+(w1.getDay()+6)%7)/7)};
+function reportMd(){const d=reportData(),gs=group(d.es,rpx.by,x=>x.ms);let s=`# Report ${fday(d.a,{day:'numeric',month:'long',year:'numeric'})} – ${fday(d.b-1,{day:'numeric',month:'long',year:'numeric'})}\n\nOre ${fdur(d.T)}${d.P?` · previste ${fdur(d.P)}`:''}${ctx!=='completo'?` · contesto: ${ctx}`:''}\n\n## Per ${((DIMS.find(x=>x[0]===rpx.by)||[])[1]||'').toLowerCase()}\n`;
+  gs.forEach(o=>{s+=`- ${o.g.label}: ${fdur(o.v)} (${(o.v/(d.T||1)*100).toFixed(1).replace('.',',')}%)\n`;if(rpx.sub&&rpx.sub!==rpx.by)group(o.items,rpx.sub,x=>x.ms).forEach(q=>s+=`  - ${q.g.label}: ${fdur(q.v)}\n`)});
   if(d.th.size)s+=`\n## Temi\n${[...d.th.values()].map(v=>`${v.l} (${v.n})`).join(', ')}\n`;
-  s+='\n## Appunti\n';d.rows.forEach(r=>{if(!r.ns.length)return;s+=`\n### ${r.p.name}\n`;r.ns.forEach(e=>s+=`- ${fday(e.start)} — ${e.title||'Senza titolo'}: ${e.note.replace(/\s+/g,' ').trim()}\n`)});return s}
-function reportCsv(){const d=reportData();const c=v=>'"'+String(v).replace(/"/g,'""')+'"';return 'entry;data;inizio;fine;progetto;committente;ambito;attivita;tag;ore;appunti\n'+d.es.map(e=>[e.id,dkey(e.start),hm(e.start),e.end?hm(e.end):'',proj(e.project).name,proj(e.project).client||'',e.amb,e.title||'',(e.tags||[]).join(' '),(dur(e)/H).toFixed(2).replace('.',','),(e.note||'').replace(/\s+/g,' ')].map(c).join(';')).join('\n')}
+  if(d.ns.length){s+='\n## Appunti\n';group(d.ns,'progetto',()=>1).forEach(o=>{s+=`\n### ${o.g.label}\n`;o.items.forEach(e=>s+=`- ${fday(e.start)} — ${e.title||'Senza titolo'}: ${e.note.replace(/\s+/g,' ').trim()}\n`)})}
+  return s}
+function reportCsv(){const d=reportData();const c=v=>'"'+String(v).replace(/"/g,'""')+'"';return 'entry;data;inizio;fine;progetto;committente;ambito;attivita;tag;ore;appunti\n'+d.es.map(e=>[e.id,dkey(e.start),hm(e.start),e.end?hm(e.end):'',proj(e.project).name,proj(e.project).client||'',e.amb,e.title||'',(e.tags||[]).join(' '),(e.ms/H).toFixed(2).replace('.',','),(e.note||'').replace(/\s+/g,' ')].map(c).join(';')).join('\n')}
 
 function editRule(i){const st=sett(),r=i!=null?st.rules[i]:{project:'',tag:'',field:'',value:'',ambito:''};
   modal(`<h2>${i!=null?'Regola':'Nuova regola'}</h2>
@@ -855,7 +924,7 @@ function render(){if(!ready){$('#view').innerHTML=vWelcome();return}ctxBadge();r
   if(view==='diario'&&$('#dres')&&ae&&ae.id==='dq'){dFill();return}
   if(ae&&$('#view').contains(ae)&&ae.matches('textarea,input:not([type=date]):not([type=search]):not([type=checkbox]):not([type=radio])')&&ae.value){pend=true;return}
   const sc=$('#tkscroll')||$('#pscroll'),keep=sc&&{k:lastTk,t:sc.scrollTop,l:sc.scrollLeft};
-  document.body.classList.toggle('wide',view==='tracker'||view==='planner');
+  document.body.classList.toggle('wide',view==='tracker'||view==='planner'||view==='report');
   $('#view').innerHTML=V[view]();if(view==='diario')dFill();tick();hydrate();
   const ns=$('#tkscroll');if(ns){const k=tkKey();if(keep&&keep.k===k){ns.scrollTop=keep.t;ns.scrollLeft=keep.l}else tkScrollTo(ns);lastTk=k}
   const np=$('#pscroll');if(np){const k='p:'+pz.zoom+':'+dkey(pRange()[0]);if(keep&&keep.k===k){np.scrollTop=keep.t;np.scrollLeft=keep.l}else pScrollTo(np);lastTk=k}}
@@ -918,6 +987,9 @@ document.addEventListener('click',ev=>{const b=ev.target.closest('[data-a]');if(
    menu:()=>document.body.classList.toggle('navopen'),
    rprev:()=>{rp.off--;render()},rnext:()=>{rp.off++;render()},
    cmd:()=>copyText(reportMd(),'Report'),ccsv:()=>copyText(reportCsv(),'CSV'),
+   dcsv:()=>{const [a,b2]=range(),blob=new Blob(['\ufeff'+reportCsv()],{type:'text/csv'}),l=document.createElement('a');l.href=URL.createObjectURL(blob);l.download=`Aika report ${dkey(a)}_${dkey(b2-1)}.csv`;document.body.appendChild(l);l.click();setTimeout(()=>{URL.revokeObjectURL(l.href);l.remove()},2000)},
+   rtog:()=>{const k=b.dataset.k;if(ropen.has(k))ropen.delete(k);else ropen.add(k);render()},
+   rfil:()=>rFilterDialog(b.dataset.k),rclear:()=>{rfil.clients=[];rfil.projects=[];rfil.tags=[];rfil.ambiti=[];rfil.q='';ropen.clear();render()},
    projedit:()=>editProj(docs[id]),projdel:()=>{const n=list('entry').filter(e=>e.project===id).length;if(n&&b.dataset.sure!=='1'){b.dataset.sure='1';b.textContent=n+' entry restano senza progetto: conferma';return}del(id);close()},
    zip:exportZip,toggl:togglDialog,imp:importDialog,pick:()=>pickFolder(false),move:()=>pickFolder(true),rescan:async()=>{await vault.rescan();render();status('File riletti.')},
    'sk-new':()=>{let n=1;while(vault.assetPath(`${id} schizzo ${n}.svg`))n++;openSketch({vault,baseName:`${id} schizzo ${n}`,onSaved:name=>insertEmbed(name)})},
@@ -934,7 +1006,7 @@ document.addEventListener('keydown',ev=>{if(ev.key==='Escape'&&rpop){rpop=false;
     if(ev.key==='Enter'&&!ev.shiftKey&&t.selectionStart===t.selectionEnd){const v=t.value,a=t.selectionStart,ls=v.lastIndexOf('\n',a-1)+1,line=v.slice(ls,a),m=line.match(/^(\s*)- (.*)$/);
       if(m){ev.preventDefault();if(!m[2].trim()){t.value=v.slice(0,ls)+v.slice(a);t.selectionStart=t.selectionEnd=ls}else{const ins='\n'+m[1]+'- ';t.value=v.slice(0,a)+ins+v.slice(a);t.selectionStart=t.selectionEnd=a+ins.length}return}}}
   if(ev.key==='Escape'&&$('#ov').classList.contains('on')){if($('#ov').classList.contains('full')&&!ppCur&&!document.querySelector('.skov')){ev.preventDefault();$('#box').requestSubmit()}else close()}
-  if((ev.key==='Enter'||ev.key===' ')&&ev.target.matches('.entry[data-a]')){ev.preventDefault();ev.target.click()}});
+  if((ev.key==='Enter'||ev.key===' ')&&ev.target.matches('.entry[data-a],.rtr[data-a]')){ev.preventDefault();ev.target.click()}});
 $('#ov').addEventListener('click',ev=>{if(ev.target.id==='ov')close()});
 document.addEventListener('submit',async ev=>{ev.preventDefault();const f=ev.target,o=Object.fromEntries(new FormData(f));
   if(f.id==='box'){if(!onSub){close();return}const err=await onSub(o);if(typeof err==='string'&&err!=='keep'){status(err);let m=f.querySelector('.err');if(!m){m=document.createElement('p');m.className='err small';f.prepend(m)}m.textContent=err;return}if(err!=='keep')close();return}
@@ -942,7 +1014,9 @@ document.addEventListener('submit',async ev=>{ev.preventDefault();const f=ev.tar
   if(f.dataset.f==='close'){const k=day,c=closeOf(k),txt=(o.c||'').trim(),now=Date.now();
     if(c)put({...c,note:txt});else if(txt){const t=k===dkey(now)?now:at(fromKey(k),'20:00');put({id:newId(t),kind:'entry',at:t,sessions:[],title:'Chiusura della giornata',project:'',tags:[],note:txt,tipo:'chiusura'})}}
   if(f.dataset.f==='padd'){const n=o.n.trim();if(list('project').some(p=>low(p.name)===low(n))){status('Esiste già un progetto con questo nome.');return}put({id:uid('p'),kind:'project',name:n,code:(o.c||'').trim(),ambito:(o.s||'').trim()||'lavoro',color:PAL[list('project').length%PAL.length]})}});
-document.addEventListener('input',ev=>{if(ev.target.id==='tinta'){setTinta(ev.target.value,false);document.querySelectorAll('.skins button').forEach(x=>x.classList.toggle('on',x.dataset.v==='pastello'))}
+let rqT=0;document.addEventListener('input',ev=>{if(ev.target.id==='rq'){clearTimeout(rqT);const v=ev.target.value;rqT=setTimeout(()=>{rfil.q=v.trim();ropen.clear();const el=$('#rq'),pos=el&&el.selectionStart;$('#view').innerHTML=V[view]();const n=$('#rq');if(n){n.focus();try{n.setSelectionRange(pos,pos)}catch(e){}}},250);return}
+  if(ev.target.id==='rfq'){const q=low(ev.target.value);document.querySelectorAll('.rfi').forEach(l=>l.hidden=!!q&&!l.dataset.l.includes(q));return}
+  if(ev.target.id==='tinta'){setTinta(ev.target.value,false);document.querySelectorAll('.skins button').forEach(x=>x.classList.toggle('on',x.dataset.v==='pastello'))}
   if(ev.target.classList.contains('tkin')){tkDraft.t=ev.target.value;const p=recent().get(ev.target.value);if(p!==undefined&&(!p||docs[p])){tkDraft.p=p;ppSet(ev.target.form.querySelector('.pp'),p)}}
   if(ev.target.id==='dq'){df.q=ev.target.value;dlimit=60;dFill()}});
 document.addEventListener('change',ev=>{const t=ev.target;
@@ -957,7 +1031,8 @@ document.addEventListener('change',ev=>{const t=ev.target;
   if(t.id==='dfa')setDf({ambito:t.value});if(t.id==='dfd')setDf({per:t.value});if(t.id==='dff')setDf({from:t.value});if(t.id==='dfu')setDf({to:t.value});if(t.id==='dfs')setDf({solo:t.value});if(t.id==='dfc'&&t.value){const k=t.value;t.value='';chooseFieldValue(k)}
   if(t.id==='tson'){const box=$('#sesbox'),l=$('#seslist');if(t.checked){box.hidden=false;if(!l.querySelector('.ses')){const f=$('#box'),a=new Date(f.querySelector('[name=d]').value+'T'+f.querySelector('[name=h]').value).getTime()||Date.now(),n=Date.now();l.insertAdjacentHTML('beforeend',sesRow(0,a,Math.max(a+60000,Math.min(a+H,n>a?n:a+H))))}}
     else if(!l.querySelector('.ses')||window.confirm('Togliere il tempo registrato da questa entry? Resta come appunto senza orario.')){l.innerHTML='';box.hidden=true}else t.checked=true}
-  if(t.id==='rper'){rp.per=t.value;rp.off=0;render()}if(t.id==='rproj'){rp.proj=t.value;render()}
+  if(t.id==='rper'){rp.per=t.value;rp.off=0;render()}
+  if(t.id==='rslice'||t.id==='rby'||t.id==='rsub'){rpx[{rslice:'slice',rby:'by',rsub:'sub'}[t.id]]=t.value;ropen.clear();saveRpx();render()}if(t.id==='rproj'){rp.proj=t.value;render()}
   if(t.id==='rfrom'){rp.from=t.value;render()}if(t.id==='rto'){rp.to=t.value;render()}});
 
 /* ---------- schizzi nelle note ---------- */
