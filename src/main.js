@@ -794,10 +794,35 @@ function rFilterDialog(k){const [a,b]=range(),now=Date.now(),inR=segs().filter(x
    <div class="row"><button>Applica</button><button type="button" class="ghost" data-a="close">Annulla</button></div>`,
   f=>{rfil[k]=Object.keys(f).filter(n=>/^v\d+$/.test(n)).map(n=>f[n]);ropen.clear();render()})}
 
+// esportazione PDF: la pagina del report in versione da stampa (il browser la salva come PDF)
+let rprint=null;
+function rPdfDialog(){const [a,b]=range(),o=rprint||{};
+  modal(`<h2>Esporta il report in PDF</h2>
+   <label>Titolo<input name="t" value="${esc(o.t||'Report ore')}"></label>
+   <label>Sottotitolo (facoltativo)<input name="s" value="${esc(o.s||'')}" placeholder="Es. per Il Prisma, commessa Salesforce"></label>
+   <div class="grid2"><label class="swt"><input type="checkbox" name="g" checked> <span>Grafici</span></label><label class="swt"><input type="checkbox" name="x" checked> <span>Dettaglio completo (con il secondo livello aperto)</span></label>
+   <label class="swt"><input type="checkbox" name="n"${d0Notes()?' checked':''}> <span>Sintesi degli appunti</span></label><label class="swt"><input type="checkbox" name="e"> <span>Elenco di tutte le voci</span></label></div>
+   <p class="small mute" style="margin:0">Si apre la finestra di stampa: scegli «Salva come PDF». Periodo e filtri sono quelli attivi nel report (${esc(fday(a,{day:'numeric',month:'short'}))} – ${esc(fday(b-1,{day:'numeric',month:'short',year:'numeric'}))}).</p>
+   <div class="row"><button>Crea il PDF</button><button type="button" class="ghost" data-a="close">Annulla</button></div>`,
+  f=>{rprint={t:f.t.trim()||'Report ore',s:f.s.trim(),g:!!f.g,x:!!f.x,n:!!f.n,e:!!f.e};close();
+    const old=document.title;document.title=`${rprint.t} ${dkey(a)} – ${dkey(b-1)}`;document.body.classList.add('printing');render();
+    const done=()=>{document.title=old;document.body.classList.remove('printing');rprint={...rprint,on:false};render();window.removeEventListener('afterprint',done)};
+    window.addEventListener('afterprint',done);setTimeout(()=>window.print(),120)})}
+const d0Notes=()=>reportData().ns.length>0;
+function rPrintHead(d){const f=[];if(rfil.clients.length)f.push('committente: '+rfil.clients.map(x=>x||'nessuno').join(', '));if(rfil.projects.length)f.push('progetto: '+rfil.projects.map(id=>proj(id).name).join(', '));if(rfil.tags.length)f.push('tag: '+rfil.tags.map(t=>t?'#'+t:'nessuno').join(', '));if(rfil.ambiti.length)f.push('ambito: '+rfil.ambiti.join(', '));if(rfil.q)f.push('testo: “'+rfil.q+'”');if(ctx!=='completo')f.push('contesto: '+ctx);
+  return `<header class="phead1"><div><h1>${esc(rprint.t)}</h1>${rprint.s?`<p class="psub">${esc(rprint.s)}</p>`:''}<p class="pmeta">${esc(fday(d.a,{day:'numeric',month:'long',year:'numeric'}))} – ${esc(fday(d.b-1,{day:'numeric',month:'long',year:'numeric'}))}${f.length?' · '+esc(f.join(' · ')):''}</p></div><div class="pgen">Aika · creato il ${esc(fday(Date.now(),{day:'numeric',month:'long',year:'numeric'}))} alle ${hm(Date.now())}</div></header>`}
+function rEntries(d){const by=new Map();d.es.forEach(x=>{const k=dkey(x.start);if(!by.has(k))by.set(k,[]);by.get(k).push(x)});
+  return `<div class="rcard pentries"><div class="rch"><h2>Voci</h2></div><table class="ptab"><thead><tr><th>Data</th><th>Orario</th><th>Progetto</th><th>Attività</th><th class="r">Durata</th></tr></thead><tbody>${[...by].sort((p,q)=>p[0]<q[0]?-1:1).map(([k,xs])=>xs.sort((p,q)=>p.start-q.start).map((x,i)=>`<tr><td>${i?'':esc(fday(fromKey(k),{weekday:'short',day:'numeric',month:'short'}))}</td><td>${hm(x.start)}–${x.end?hm(x.end):'…'}</td><td>${esc(proj(x.project).name)}</td><td>${esc(x.title||'')}</td><td class="r">${clock(x.ms)}</td></tr>`).join('')).join('')}<tr class="ptot"><td colspan="4">Totale</td><td class="r">${clock(d.T)}</td></tr></tbody></table></div>`}
 function vReport(){const d=reportData();
+  if(rprint&&document.body.classList.contains('printing')){const keep=new Set(ropen);if(rprint.x)group(d.es,rpx.by,x=>x.ms).forEach(o=>ropen.add(o.g.k));
+    const html=`${rPrintHead(d)}<div class="rkpis"><div><span>Ore totali</span><b>${clock(d.T)}</b></div>${d.P?`<div><span>Previste</span><b>${fdur(d.P)}</b></div>`:''}<div><span>Media giornaliera</span><b>${(d.T/d.elapsed/H).toFixed(2).replace('.',',')} ore</b></div><div><span>Voci</span><b>${d.es.length}</b></div></div>
+     ${rprint.g?`<div class="rgrid"><div class="rcard"><div class="rch"><h2>Durata per ${Math.round((d.b-d.a)/864e5)<=31?'giorno':Math.round((d.b-d.a)/864e5)<=190?'settimana':'mese'}</h2></div>${rBars(d)}</div><div class="rcard"><div class="rch"><h2>Distribuzione per ${esc(((DIMS.find(x=>x[0]===rpx.slice)||[])[1]||'').toLowerCase())}</h2></div>${rDonut(d)}</div></div>`:''}
+     ${rTable(d)}${rprint.e?rEntries(d):''}${rprint.n&&d.ns.length?`<div class="rcard"><div class="rch"><h2>Sintesi degli appunti</h2></div>${group(d.ns,'progetto',()=>1).map(o=>`<h3 style="margin:14px 0 4px">${esc(o.g.label)}</h3>${o.items.sort((x,y)=>x.start-y.start).map(e=>`<div class="step"><div class="small"><b>${esc(fday(e.start))}</b></div><div><div style="font-weight:600">${esc(e.title||'Senza titolo')}</div><div class="note">${rnote(e.note)}</div></div></div>`).join('')}`).join('')}</div>`:''}`;
+    ropen.clear();keep.forEach(k=>ropen.add(k));return `<div class="rprint">${html}</div>`}
+
   const lbl=rp.per==='week'?(rp.off===0?'Questa settimana':rp.off===-1?'Settimana scorsa':fday(d.a,{day:'numeric',month:'short'})+' – '+fday(d.b-1,{day:'numeric',month:'short',year:'numeric'}))+' · S'+isoWeek(d.a):rp.per==='month'?new Date(d.a).toLocaleDateString('it-IT',{month:'long',year:'numeric'}):rp.per==='year'?String(new Date(d.a).getFullYear()):fday(d.a,{day:'numeric',month:'short'})+' – '+fday(d.b-1,{day:'numeric',month:'short',year:'numeric'});
   const ah=d.T/d.elapsed;
-  return `<div class="rtop"><h1>Report</h1><span class="edsp"></span><button type="button" class="ghost sm" data-a="cmd">Copia testo</button><button type="button" class="ghost sm" data-a="ccsv">Copia CSV</button><button type="button" class="ghost sm" data-a="dcsv">Scarica CSV</button></div>
+  return `<div class="rtop"><h1>Report</h1><span class="edsp"></span><button type="button" class="ghost sm" data-a="cmd">Copia testo</button><button type="button" class="ghost sm" data-a="ccsv">Copia CSV</button><button type="button" class="ghost sm" data-a="dcsv">Scarica CSV</button><button type="button" class="sm" data-a="rpdf">Esporta PDF</button></div>
    <div class="tkbar"><div class="tknav">${rp.per==='custom'?`<input type="date" id="rfrom" value="${rp.from}" aria-label="Dal"><span>–</span><input type="date" id="rto" value="${rp.to}" aria-label="Al">`:`<button type="button" class="ghost sm" data-a="rprev" aria-label="Precedente">‹</button><span class="tkdate">${svgi(I_CAL)}<span>${esc(lbl)}</span></span><button type="button" class="ghost sm" data-a="rnext" aria-label="Successivo">›</button>`}</div>
     <select id="rper" aria-label="Periodo" style="width:auto"><option value="week"${rp.per==='week'?' selected':''}>Settimana</option><option value="month"${rp.per==='month'?' selected':''}>Mese</option><option value="year"${rp.per==='year'?' selected':''}>Anno</option><option value="custom"${rp.per==='custom'?' selected':''}>Intervallo</option></select>
     ${rChips()}</div>
@@ -987,6 +1012,7 @@ document.addEventListener('click',ev=>{const b=ev.target.closest('[data-a]');if(
    menu:()=>document.body.classList.toggle('navopen'),
    rprev:()=>{rp.off--;render()},rnext:()=>{rp.off++;render()},
    cmd:()=>copyText(reportMd(),'Report'),ccsv:()=>copyText(reportCsv(),'CSV'),
+   rpdf:rPdfDialog,
    dcsv:()=>{const [a,b2]=range(),blob=new Blob(['\ufeff'+reportCsv()],{type:'text/csv'}),l=document.createElement('a');l.href=URL.createObjectURL(blob);l.download=`Aika report ${dkey(a)}_${dkey(b2-1)}.csv`;document.body.appendChild(l);l.click();setTimeout(()=>{URL.revokeObjectURL(l.href);l.remove()},2000)},
    rtog:()=>{const k=b.dataset.k;if(ropen.has(k))ropen.delete(k);else ropen.add(k);render()},
    rfil:()=>rFilterDialog(b.dataset.k),rclear:()=>{rfil.clients=[];rfil.projects=[];rfil.tags=[];rfil.ambiti=[];rfil.q='';ropen.clear();render()},

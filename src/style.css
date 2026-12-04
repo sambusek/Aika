@@ -429,3 +429,23 @@ ul.md{margin:2px 0;padding-left:1.3em}ul.md li{margin:1px 0}
 .rfi input{width:20px;min-height:20px;flex:none}.rfi i{width:10px;height:10px;border-radius:50%;flex:none}.rfi span:first-of-type{flex:1}
 @media(max-width:900px){.rgrid{grid-template-columns:1fr}.rkpis>div+div{border-left:0;border-top:1px solid var(--line)}.rtr{grid-template-columns:minmax(0,1fr) 84px 90px}.rtable:has(.rth span:nth-child(4)) .rtr{grid-template-columns:minmax(0,1fr) 84px 90px 70px}.pbarx{display:none}.rq input{width:130px}}
 .rtp .pcv{width:62px;text-align:right;flex:none}
+
+/* ---------- report in PDF (stampa) ---------- */
+.rprint .rch select,.rprint .rsel{display:none}
+.phead1{display:flex;justify-content:space-between;align-items:flex-end;gap:20px;border-bottom:2px solid var(--ink);padding-bottom:10px;margin-bottom:14px}
+.phead1 h1{margin:0;font-size:28px}.psub{margin:2px 0 0;font-size:16px}.pmeta{margin:4px 0 0;font-size:13px;color:var(--mute)}.pgen{font-size:11px;color:var(--mute);text-align:right}
+.ptab{width:100%;border-collapse:collapse;font-size:12px;font-variant-numeric:tabular-nums}.ptab th,.ptab td{text-align:left;padding:4px 6px;border-bottom:1px solid var(--line)}.ptab .r{text-align:right}.ptab .ptot td{font-weight:700;border-top:2px solid var(--ink)}.ptab td:nth-child(1),.ptab td:nth-child(2),.ptab td:nth-child(5){white-space:nowrap}
+@media print{
+  :root,:root[data-theme]{color-scheme:light;--bg:#fff;--ink:#111;--mute:#555;--plane:#f1f1ee;--line:#d6d6d2;--side:#fff;--field:#fff;--tbmix:15%;--tbbase:#fff;--pjmix:82%;--pjbase:#000;--chart:#9c36b5}
+  @page{size:A4;margin:14mm 12mm}
+  *{-webkit-print-color-adjust:exact;print-color-adjust:exact}
+  body{font-size:12px;background:#fff}
+  .side,.mtop,.scrim,#status,.ov,.syncb,.ctxb{display:none!important}
+  .app{display:block}main{max-width:none;padding:0}
+  .rcard{break-inside:avoid;border-color:#d6d6d2;padding:10px 12px;margin-bottom:10px}.pentries,.rcard:has(.rtable){break-inside:auto}.rch{break-after:avoid}
+  .rgrid{grid-template-columns:1.6fr 1fr;gap:10px}
+  .rtr{padding:5px 2px;break-inside:avoid}.rtr .chev{display:none}.rtr.lvl1{padding-left:18px;font-size:11px}
+  .rkpis{margin:0 0 10px}.rkpis b{font-size:18px}.rkpis>div{padding:8px 12px}
+  .step{padding:6px 0;break-inside:avoid}.note.clip{display:block;-webkit-line-clamp:unset}
+  a.lk{border:0;background:none;color:inherit}
+}
