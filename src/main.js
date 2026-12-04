@@ -327,7 +327,10 @@ function togglDialog(){tglRows=[];modal(`<h2>Importa da Toggl Track</h2><p class
    <label>File CSV<input type="file" id="tglf" accept=".csv,text/csv" multiple></label><div id="tglsum"></div>
    <div class="row"><button id="tglgo" disabled>Importa</button><button type="button" class="ghost" data-a="close">Annulla</button></div>`,
   f=>{if(!tglRows.length)return 'Scegli prima i file';const map={};summarize(tglRows).clients.forEach((c,i)=>{const a=(f['am_'+i]||'').trim();if(a&&low(a)!=='lavoro')map[c.client]=a});
-    const res=vault.importToggl(tglRows,map);VER++;render();status(`Importate ${res.added} entry da Toggl${res.skipped?`, ${res.skipped} già presenti`:''}${res.flagged?`; ${res.flagged} con durata strana hanno il tag #da-verificare`:''}.`)})}
+    const res=vault.importToggl(tglRows,map);VER++;render();
+    const msg=`Importate ${res.added} entry da Toggl${res.skipped?`, ${res.skipped} già presenti`:''}${res.flagged?`; ${res.flagged} con durata strana hanno il tag #da-verificare`:''}.`;
+    status(res.added?`Salvo i file: 0 di ${res.added}…`:msg);
+    vault.flush().then(()=>status(msg+(sync?' Ora li carico su Dropbox: l’avanzamento è nell’etichetta in alto.':' File salvati.')))})}
 async function togglFiles(files){const out=[];try{for(const f of files)out.push(...readToggl(await f.text()))}catch(e){$('#tglsum').innerHTML=`<p class="err small">${esc(e.message)}</p>`;return}
   tglRows=out;const s=summarize(out),am=knownAmbiti();
   $('#tglsum').innerHTML=`<p><b>${s.rows}</b> righe, <b>${fdur(s.hours*H)}</b>, dal ${esc(fday(s.from,{day:'numeric',month:'short',year:'numeric'}))} al ${esc(fday(s.to,{day:'numeric',month:'short',year:'numeric'}))}.</p>
@@ -672,6 +675,7 @@ async function openRoot(root,m){
   vault=new Vault(root,docs);
   vault.onChange=()=>{VER++;render()};
   vault.onError=e=>status('Errore di scrittura dei file: '+(e&&e.message||e));
+  vault.onProgress=(n,t)=>status(`Salvo i file: ${n} di ${t}…`);
   vault.onSaved=()=>{const s=$('#status');if(s&&/^Salvo/.test(s.textContent))status('');if(sync)scheduleSync()};
   status('Leggo i file…');
   try{await vault.load();VER++}catch(e){status('Non riesco a leggere la cartella: '+e.message);ready=false;render();return}
@@ -727,9 +731,9 @@ async function runSync(manual){
   if(view==='impostazioni'&&!$('#ov').classList.contains('on'))render();
 }
 function scheduleSync(){clearTimeout(syncTimer);syncTimer=setTimeout(runSync,2500)}
-function dbxLine(){if(!sync)return '';const s=sync;return s.status==='ok'?`Ultima sincronizzazione: ${hm(s.last)}.`:s.status==='offline'?`Senza rete: ${s.pending||'le'} modifiche in attesa, partiranno appena torna la connessione.`:s.status==='auth'?'Accesso scaduto: ricollega Dropbox.':s.status==='error'?'Errore: '+esc(s.error):'Sincronizzazione in corso…'}
+function dbxLine(){if(!sync)return '';const s=sync;return s.status==='ok'?`Ultima sincronizzazione: ${hm(s.last)}.`:s.status==='offline'?`Senza rete: ${s.pending||'le'} modifiche in attesa, partiranno appena torna la connessione.`:s.status==='auth'?'Accesso scaduto: ricollega Dropbox.':s.status==='error'?'Errore: '+esc(s.error):s.total?`Sincronizzazione in corso: ${s.done} file su ${s.total}. Puoi continuare a usare Aika; se chiudi la pagina riprende da dove era rimasta.`:'Sincronizzazione in corso…'}
 function badge(s){document.querySelectorAll('.syncb').forEach(b=>{b.hidden=false;
-  b.textContent=s.status==='sync'?'Sincronizzo…':s.status==='ok'?'Dropbox ✓ '+hm(s.last):s.status==='offline'?(s.pending?`Offline · ${s.pending} in attesa`:'Offline'):s.status==='auth'?'Ricollega Dropbox':'Errore di sincronizzazione';
+  b.textContent=s.status==='sync'?(s.total?`Sincronizzo ${s.done} di ${s.total}…`:'Sincronizzo…'):s.status==='ok'?'Dropbox ✓ '+hm(s.last):s.status==='offline'?(s.pending?`Offline · ${s.pending} in attesa`:'Offline'):s.status==='auth'?'Ricollega Dropbox':'Errore di sincronizzazione';
   b.className='syncb '+s.status;b.title=s.error||'';b.dataset.a=s.status==='auth'?'dbxConnect':'dbxSync'})}
 async function disconnectDropbox(){if(!window.confirm('Scollegare Dropbox? I file restano su Dropbox; la copia su questo dispositivo viene tolta.'))return;
   await runSync();await dbxAuth().revoke();try{localStorage.removeItem('aika-mode');const r=await navigator.storage.getDirectory();await r.removeEntry('Aika-Dropbox',{recursive:true})}catch(e){}location.reload()}

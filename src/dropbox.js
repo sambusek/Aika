@@ -189,17 +189,26 @@ export class DropboxSync {
       try {
         do {
           this.again = false;
-          this.set('sync');
+          this.set('sync', { done: 0, total: 0 });
           await this.loadStateOnce();
           const local = await this.scanLocal();
           this.pending = this.plan(local).filter(a => a.t === 'up' || a.t === 'delremote' || a.t === 'conflict').length;
           await this.pull();
           const acts = this.plan(local);
-          for (const a of acts) changedLocal = (await this.apply(a)) || changedLocal;
+          const work = acts.filter(a => a.t !== 'same' && a.t !== 'forget').length;
+          let done = 0;
+          for (const a of acts) {
+            changedLocal = (await this.apply(a)) || changedLocal;
+            if (a.t === 'same' || a.t === 'forget') continue;
+            done++;
+            // con molti file: mostra l'avanzamento e salva lo stato ogni tanto, così un'interruzione non fa ripartire da capo
+            if (work > 20 && (done % 10 === 0 || done === work)) this.set('sync', { done, total: work });
+            if (done % 200 === 0) await this.saveState();
+          }
           await this.saveState();
           this.pending = 0;
         } while (this.again);
-        this.set('ok', { last: Date.now(), error: '' });
+        this.set('ok', { last: Date.now(), error: '', done: 0, total: 0 });
       } catch (e) {
         const offline = e instanceof TypeError || (typeof navigator !== 'undefined' && navigator.onLine === false);
         this.set(e.auth ? 'auth' : offline ? 'offline' : 'error', { error: e.message });

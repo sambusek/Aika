@@ -196,7 +196,9 @@ export class Vault {
   }
   async _flush() {
     const units = [...this.dirty]; this.dirty.clear();
+    const many = units.length > 50; let n = 0;
     for (const unit of units) {
+      if (many && this.onProgress && (++n % 25 === 0)) this.onProgress(n, units.length);
       if (unit === 'c') {
         this.files.set(CONFIG, { mod: await writeFile(this.root, CONFIG, renderConfig(this.docs, this.configBody, this.extra.get('c'))) });
         this.projName.clear();
@@ -207,6 +209,7 @@ export class Vault {
       if (!e) { await removeFile(this.root, path); this.files.delete(path); this.extra.delete(id); continue; }
       this.files.set(path, { mod: await writeFile(this.root, path, renderEntry(e, this.name(e.project), this.extra.get(id))) });
     }
+    if (many && this.onProgress) this.onProgress(units.length, units.length);
     this.onSaved && this.onSaved();
   }
 
