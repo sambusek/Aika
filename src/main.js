@@ -788,13 +788,13 @@ function editEntry(e,withTime,pre){const isNew=!e,now=Date.now();
     <div class="grid2"><label>Data<input type="date" name="d" value="${dkey(e.at)}" required></label><label>Ora<input type="time" name="h" value="${hm(e.at)}" required></label></div>
     <label>Tag<input name="g" value="${esc((e.tags||[]).join(', '))}" placeholder="controsoffitto, VMC"></label>
     <label>Ambito<input name="a" list="ambiti3" value="${esc(e.ambito||'')}" placeholder="automatico: ${esc(ai.a)}"></label><datalist id="ambiti3">${knownAmbiti().map(a=>`<option value="${esc(a)}">`).join('')}</datalist>
-    ${!e.ambito?`<p class="small mute" style="margin:-6px 0 0">Automatico: <b>${esc(ai.a)}</b> (${esc(ai.why)}).</p>`:''}
+    ${!e.ambito?`<p class="small mute edhint">Automatico: <b>${esc(ai.a)}</b> (${esc(ai.why)}).</p>`:''}
     <label class="swt"><input type="checkbox" id="tson" ${(e.sessions||[]).length?'checked':''}> <span><b>Tempo registrato</b><br><span class="small mute">Spento: appunto senza orario. Acceso: ha inizio e fine.</span></span></label>
     <div id="sesbox"${(e.sessions||[]).length?'':' hidden'}><div id="seslist">${(e.sessions||[]).map((s,i)=>sesRow(i,s[0],s[1])).join('')}</div>
     <div class="row" style="margin-top:6px"><button type="button" class="ghost sm" data-a="sesadd">+ Sessione</button>${!isNew&&!run?`<button type="button" class="ghost sm" data-a="resume" data-id="${esc(e.id)}">▶ Riprendi ora</button>`:''}</div></div>
     <div class="grid2"><label>Ore previste<input name="pl" inputmode="decimal" value="${e.planned?esc(String(e.planned).replace('.',',')):''}" placeholder="es. 3 o 2,5"></label><label>Pianificata fino al<input type="date" name="pu" value="${esc(e.until||'')}"></label></div>
     ${fieldsForm(defs().entry,e.fields,'fe_')}
-    ${(()=>{const other=Object.entries(e.fields||{}).filter(([k])=>!defs().entry.some(d=>d.name===k));return other.length?`<p class="small mute" style="margin:0">Altre proprietà: ${other.map(([k,v])=>esc(k)+': '+esc(fstr(v))).join(' · ')}</p>`:''})()}
+    ${(()=>{const other=Object.entries(e.fields||{}).filter(([k])=>!defs().entry.some(d=>d.name===k));return other.length?`<p class="small mute edhint">Altre proprietà: ${other.map(([k,v])=>esc(k)+': '+esc(fstr(v))).join(' · ')}</p>`:''})()}
     ${isNew?'':ctxHtml(dkey(e.at),{...e,start:e.at})}
    </details></div>`,
   f=>{const t0=f.d===dkey(e.at)&&f.h===hm(e.at)?e.at:new Date(f.d+'T'+f.h).getTime();if(isNaN(t0))return 'Data o ora non valida';

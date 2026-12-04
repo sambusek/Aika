@@ -386,3 +386,4 @@ ul.md{margin:2px 0;padding-left:1.3em}ul.md li{margin:1px 0}
 }
 .edside .ses{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr) auto;align-items:center;gap:6px}.edside .ses input{width:100%!important}.edside .ses input[type=date]{grid-column:1/-1}.edside .ses button{min-height:36px;padding:0 10px}
 .ed{grid-template-columns:minmax(0,1fr) 360px}
+.edside .edhint{margin:0 0 6px;line-height:1.35}
