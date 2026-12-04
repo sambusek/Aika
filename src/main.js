@@ -25,7 +25,7 @@ const PAL=['#2f6fde','#d9480f','#2b8a3e','#ae3ec9','#0c8599','#c92a2a','#5c940d'
 const H=36e5;
 const at=(t,s,plus)=>{const d=new Date(t),[h,m]=String(s||'0:0').split(':').map(Number);return new Date(d.getFullYear(),d.getMonth(),d.getDate()+(plus||0),h||0,m||0).getTime()};
 
-const docs={};let vault=null,mode='',ready=false,view='tracker',day=dkey(Date.now()),wk=monday(Date.now()),theme='',q='',rp={per:'week',off:0,proj:'',from:'',to:''};
+const docs={};let vault=null,mode='',ready=false,view='tracker',day=(()=>{try{const v=sessionStorage.getItem('aika-day');if(/^\d{4}-\d\d-\d\d$/.test(v||''))return v}catch(e){}return dkey(Date.now())})(),wk=monday(Date.now()),theme='',q='',rp={per:'week',off:0,proj:'',from:'',to:''};
 const list=k=>Object.values(docs).filter(o=>o&&o.kind===k);
 const status=t=>{$('#status').textContent=t};
 const sett=()=>{const s=docs.settings;return s&&s.kind==='settings'?s:{id:'settings',kind:'settings',cap:35,awake:17,goals:{},rules:[],contexts:{completo:{hide:[]},lavoro:{hide:['privato']}}}};
@@ -331,20 +331,15 @@ document.addEventListener('click',ev=>{if(Date.now()-dragEnd<350&&ev.target.clos
 /* ---------- PLANNER: timeline per progetti con quattro livelli di zoom, come Toggl Plan ---------- */
 const ZOOMS=[['week','Settimana',110],['month','Mese',44],['q','3 mesi',15],['year','Anno',4]];
 let pz=(()=>{let o={};try{o=JSON.parse(localStorage.getItem('aika-planner'))||{}}catch(e){}return {zoom:ZOOMS.some(z=>z[0]===o.zoom)?o.zoom:'week'}})();
-let pday=dkey(Date.now());
 const savePz=()=>{try{localStorage.setItem('aika-planner',JSON.stringify(pz))}catch(e){}};
 // giorni dell'intervallo visibile: settimana, ~mese, 13 settimane o anno, sempre da lunedì
-function pRange(){const d=new Date(fromKey(pday));let a,n;
-  if(pz.zoom==='week'){a=monday(fromKey(pday));n=7}
+function pRange(){const d=new Date(fromKey(day));let a,n;
+  if(pz.zoom==='week'){a=monday(fromKey(day));n=7}
   else if(pz.zoom==='month'){const m1=new Date(d.getFullYear(),d.getMonth(),1).getTime(),m2=new Date(d.getFullYear(),d.getMonth()+1,1).getTime();a=monday(m1);n=Math.round((monday(m2-1)+7*864e5-a)/864e5)}
   else if(pz.zoom==='q'){a=monday(new Date(d.getFullYear(),d.getMonth(),1).getTime());n=91}
   else{a=monday(new Date(d.getFullYear(),0,1).getTime());n=Math.round((monday(new Date(d.getFullYear(),11,31).getTime())+7*864e5-a)/864e5)}
   const ds=[];for(let i=0,t=a;i<n;i++,t=addDays(t,1))ds.push(t);return ds}
-const pShift=s=>{const d=new Date(fromKey(pday));
-  if(pz.zoom==='week')pday=dkey(addDays(fromKey(pday),7*s));
-  else if(pz.zoom==='month')pday=dkey(new Date(d.getFullYear(),d.getMonth()+s,1).getTime());
-  else if(pz.zoom==='q')pday=dkey(new Date(d.getFullYear(),d.getMonth()+3*s,1).getTime());
-  else pday=dkey(new Date(d.getFullYear()+s,0,1).getTime())};
+const pShift=s=>shiftPer(pz.zoom,s);
 const dayIdx=(ds,k)=>Math.round((fromKey(k)-ds[0])/864e5);
 const MESI=['gen','feb','mar','apr','mag','giu','lug','ago','set','ott','nov','dic'];
 
@@ -380,9 +375,9 @@ function vPlanner(){const ds=pRange(),D=ds.length,a=ds[0],b=addDays(ds[D-1],1),n
     const ah=(act.get(pid)||0)/H,ph=pl.get(pid)||0;
     return `<div class="plr"><div class="plab" style="--c:${esc(p.color)}"><b>${esc(p.name)}</b>${p.client?`<span>${esc(p.client)}</span>`:''}<small>${ph?'previste '+fdur(ph*H):''}${ph&&ah?' · ':''}${ah?'fatte '+fdur(ah*H):''}</small></div>
      <div class="ptrack" data-p="${esc(pid)}" style="height:${nl*LH+6}px">${bh}</div></div>`}).join('');
-  const lbl=pz.zoom==='week'?fday(a,{day:'numeric',month:'short'})+' – '+fday(ds[D-1],{day:'numeric',month:'short',year:'numeric'}):pz.zoom==='month'?new Date(fromKey(pday)).toLocaleDateString('it-IT',{month:'long',year:'numeric'}):pz.zoom==='q'?MESI[new Date(a+7*864e5).getMonth()]+' – '+fday(ds[D-1],{month:'short',year:'numeric'}):String(new Date(fromKey(pday)).getFullYear());
+  const lbl=pz.zoom==='week'?fday(a,{day:'numeric',month:'short'})+' – '+fday(ds[D-1],{day:'numeric',month:'short',year:'numeric'}):pz.zoom==='month'?new Date(fromKey(day)).toLocaleDateString('it-IT',{month:'long',year:'numeric'}):pz.zoom==='q'?MESI[new Date(a+7*864e5).getMonth()]+' – '+fday(ds[D-1],{month:'short',year:'numeric'}):String(new Date(fromKey(day)).getFullYear());
   const cur=a<=now&&now<b;
-  return `<div class="tkbar pbarr"><div class="tknav"><button type="button" class="ghost sm" data-a="pprev" aria-label="Indietro">‹</button><button type="button" class="tkdate" data-a="ppick">${svgi(I_CAL)}<span>${esc(lbl)}</span></button><input type="date" id="ppick" class="vh" value="${pday}" tabindex="-1" aria-label="Vai alla data"><button type="button" class="ghost sm" data-a="pnext" aria-label="Avanti">›</button>${cur?'':'<button type="button" class="ghost sm" data-a="pnow">Oggi</button>'}</div>
+  return `<div class="tkbar pbarr"><div class="tknav"><button type="button" class="ghost sm" data-a="pprev" aria-label="Indietro">‹</button><button type="button" class="tkdate" data-a="ppick">${svgi(I_CAL)}<span>${esc(lbl)}</span></button><input type="date" id="ppick" class="vh" value="${day}" tabindex="-1" aria-label="Vai alla data"><button type="button" class="ghost sm" data-a="pnext" aria-label="Avanti">›</button>${cur?'':'<button type="button" class="ghost sm" data-a="pnow">Oggi</button>'}</div>
    <div class="tktot"><span>Previste</span><b>${fdur(P*H)}</b><span>Fatte</span><b>${fdur(A*H)}</b></div>
    <div class="tkright">${pz.zoom==='week'?'<button type="button" class="ghost sm" data-a="wcopy">Copia la settimana precedente</button>':''}<button type="button" class="sm" data-a="padd" data-d="${cur?td:dkey(a)}">+ Pianifica</button></div></div>
    <div class="pscroll" id="pscroll"><div class="pgrid" style="--D:${D};--dw:${zw}px">
@@ -440,7 +435,12 @@ function ctxHtml(k,e){const t0=e?e.start:fromKey(k)+864e5-1,w=monday(t0),all=not
    ${near.length?`<h3>Nei giorni vicini</h3>${near.map(x=>mini(x,esc(fday(x.start)))).join('')}`:''}</div>`}
 
 /* ---------- DIARIO: tutte le entry, con filtri e viste salvate ---------- */
-let mon=(()=>{const d=new Date();return new Date(d.getFullYear(),d.getMonth(),1).getTime()})();
+// periodo condiviso tra le viste: un solo giorno di riferimento (day); ogni vista ne mostra la settimana, il mese o l'anno
+function shiftDay(n){day=dkey(addDays(fromKey(day),n))}
+function shiftPer(per,s){const g=new Date(fromKey(day));
+  if(per==='day')shiftDay(s);else if(per==='week')shiftDay(7*s);
+  else if(per==='month'){const t=new Date(g.getFullYear(),g.getMonth()+s,1),last=new Date(t.getFullYear(),t.getMonth()+1,0).getDate();day=dkey(new Date(t.getFullYear(),t.getMonth(),Math.min(g.getDate(),last)).getTime())}
+  else if(per==='q')shiftPer('month',3*s);else if(per==='year')shiftPer('month',12*s)}
 const shift=(t,y,m)=>{const d=new Date(t);return new Date(d.getFullYear()+y,d.getMonth()+m,d.getDate()).getTime()};
 function echo(lbl,c){const es=notes().filter(e=>!isClose(e)&&Math.abs(e.start-c)<3.5*864e5);
   return `<div><div style="font-weight:700">${lbl}</div><div class="small mute" style="margin-bottom:4px">intorno al ${esc(fday(c,{day:'numeric',month:'long',year:'numeric'}))}</div>${es.slice(0,5).map(e=>mini(e,esc(fday(e.start)))).join('')||'<p class="small mute" style="margin:0">Ancora niente registrato.</p>'}</div>`}
@@ -501,7 +501,7 @@ function dFill(){const es=dFiltered(),shown=es.slice(0,dlimit),by=new Map();
   if(df.themes.length===1){const k=df.themes[0],rel=new Map(),ps=new Set();es.forEach(e=>{ps.add(e.project);thOf(e).forEach((l,kk)=>{if(kk!==k)rel.set(kk,{l,n:(rel.get(kk)?.n||0)+1})})});
     side+=`<div class="dbox"><div style="font-weight:700">Percorso #${esc((themeIndex().get(k)||{l:k}).l)}</div><p class="small mute" style="margin:2px 0 8px">${es.length} entry in ${[...ps].filter(Boolean).length} progetti${es.length?`, dal ${esc(fday(es[es.length-1].start,{day:'numeric',month:'short',year:'numeric'}))}`:''}</p>
       ${rel.size?`<div class="small mute">Temi collegati</div><div>${[...rel].sort((a,b)=>b[1].n-a[1].n).slice(0,12).map(([kk,v])=>`<button type="button" class="tag" data-a="theme" data-k="${esc(kk)}">${esc(v.l)} <span class="mute">&nbsp;${v.n}</span></button>`).join('')}</div>`:''}</div>`}
-  const d=new Date(mon),y=d.getFullYear(),m=d.getMonth(),nd=new Date(y,m+1,0).getDate(),lead=(d.getDay()+6)%7,td=dkey(Date.now()),cnt={},hrs={};
+  const d=new Date(new Date(fromKey(day)).getFullYear(),new Date(fromKey(day)).getMonth(),1),y=d.getFullYear(),m=d.getMonth(),nd=new Date(y,m+1,0).getDate(),lead=(d.getDay()+6)%7,td=dkey(Date.now()),cnt={},hrs={};
   notes().forEach(e=>{const k=dkey(e.start);cnt[k]=(cnt[k]||0)+1});segs().forEach(x=>{const k=dkey(x.start);hrs[k]=(hrs[k]||0)+dur(x)/H});
   const mx=Math.max(1,...Object.values(hrs)),selDay=df.per==='custom'&&df.from&&df.from===df.to?df.from:'';
   side+=`<div class="dbox"><div class="row" style="justify-content:space-between;margin-bottom:6px"><button type="button" class="ghost sm" data-a="mprev" aria-label="Mese precedente">‹</button><b style="text-transform:capitalize">${esc(d.toLocaleDateString('it-IT',{month:'long',year:'numeric'}))}</b><button type="button" class="ghost sm" data-a="mnext" aria-label="Mese successivo">›</button></div>
@@ -516,8 +516,7 @@ function saveView(){modal(`<h2>Salva vista</h2><label>Nome<input name="n" requir
   f=>{const n=f.n.trim();if(!n)return 'Serve un nome';if(views().some(v=>slug(v.name)===slug(n)))return 'Esiste già una vista con questo nome';const st=sett();put({...st,views:[...views(),{name:n,f:JSON.parse(JSON.stringify(df))}]});setTimeout(()=>{location.hash='diario-'+slug(n)},0)})}
 
 /* ---------- TRACK & PLAN: pianificato e registrato, ora per ora ---------- */
-let tpwk=monday(Date.now());
-function vTrackPlan(){const now=Date.now(),days=[...Array(7)].map((_,i)=>addDays(tpwk,i));
+function vTrackPlan(){const tpwk=monday(fromKey(day));const now=Date.now(),days=[...Array(7)].map((_,i)=>addDays(tpwk,i));
   const ss=segs(),ps=plans();
   let lo=7,hi=21;
   for(const t of days){const d1=addDays(t,1);ss.filter(x=>x.start<d1&&(x.end||now)>t).forEach(x=>{lo=Math.min(lo,new Date(Math.max(x.start,t)).getHours());hi=Math.max(hi,Math.min(24,new Date(Math.min(x.end||now,d1-1)).getHours()+1))});
@@ -642,11 +641,10 @@ function wstats(w){const b=addDays(w,7),now=Date.now(),es=segs().filter(e=>e.sta
   const broken=iv.filter(i=>we.some(e=>ov(e.start,e.end||now,i.x,i.y)>5*6e4)).length,eve=new Set(),wkd=new Set();
   we.forEach(e=>{const s=new Date(e.start),f=new Date(e.end||now);if((s.getDay()+6)%7>=5)wkd.add(dkey(e.start));if(f.getHours()>=20||s.getHours()>=20||dkey(f)!==dkey(s))eve.add(dkey(e.start))});
   return {work,pers,byP,n:iv.length,broken,eve:eve.size,wkd:wkd.size}}
-let eqwk=monday(Date.now());
 const brow=(lbl,act,goal,type,col)=>{const over=act>goal,pc=goal?Math.min(100,act/goal*100):0,rest=goal-act;
   const txt=type==='min'?(rest>0?`mancano ${fdur(rest*H)}`:'obiettivo raggiunto'):(rest>=0?`restano ${fdur(rest*H)}`:`<b>oltre di ${fdur(-rest*H)}</b>`);
   return `<div class="prow">${lbl}<div class="bar" style="height:12px"><i style="width:${pc}%;background:${type!=='min'&&over?'#e03131':col}"></i></div><div class="n">${fdur(act*H)} <span class="mute">/ ${fdur(goal*H)}</span><br><span class="small mute">${type==='min'?'minimo':'tetto'} · ${txt}</span></div></div>`};
-function vEquilibrio(){const st=sett(),w=wstats(eqwk),cap=+st.cap||0,awake=7*(+st.awake||17),now=Date.now();
+function vEquilibrio(){const eqwk=monday(fromKey(day));const st=sett(),w=wstats(eqwk),cap=+st.cap||0,awake=7*(+st.awake||17),now=Date.now();
   const goals=Object.entries(st.goals||{}).filter(([id,g])=>docs[id]&&projVisible(docs[id])&&+g.h>0);
   const pg=goals.filter(([id])=>projSphere(id)==='personale'),assigned=cap+pg.reduce((s,[,g])=>s+(+g.h),0),free=Math.max(0,awake-assigned);
   const cur=eqwk===monday(now);
@@ -716,9 +714,10 @@ function gby(x,by){const e=x.e||x,cs=sett().colors||{};
   if(by==='tag'){const t=(e.tags||[])[0]||'';return {by,k:t,label:t?'#'+t:'Senza tag',color:t?((cs.tag||{})[t]||autoColor(t)):NOC}}
   const p=proj(x.project);return {by:'progetto',k:x.project||'',label:p.name,sub:p.client,color:p.color}}
 function range(){const now=Date.now(),d=new Date(now);
-  if(rp.per==='week'){const a=addDays(monday(now),7*rp.off);return [a,addDays(a,7)]}
-  if(rp.per==='month'){return [new Date(d.getFullYear(),d.getMonth()+rp.off,1).getTime(),new Date(d.getFullYear(),d.getMonth()+rp.off+1,1).getTime()]}
-  if(rp.per==='year'){return [new Date(d.getFullYear()+rp.off,0,1).getTime(),new Date(d.getFullYear()+rp.off+1,0,1).getTime()]}
+  const g=new Date(fromKey(day));
+  if(rp.per==='week'){const a=monday(fromKey(day));return [a,addDays(a,7)]}
+  if(rp.per==='month'){return [new Date(g.getFullYear(),g.getMonth(),1).getTime(),new Date(g.getFullYear(),g.getMonth()+1,1).getTime()]}
+  if(rp.per==='year'){return [new Date(g.getFullYear(),0,1).getTime(),new Date(g.getFullYear()+1,0,1).getTime()]}
   const a=rp.from?fromKey(rp.from):addDays(monday(now),-28),b=rp.to?addDays(fromKey(rp.to),1):addDays(monday(now),7);return [a,Math.max(b,a+864e5)]}
 const rMatch=x=>{const e=x.e||x,p=proj(x.project);
   if(rfil.projects.length&&!rfil.projects.includes(x.project||''))return false;
@@ -820,7 +819,7 @@ function vReport(){const d=reportData();
      ${rTable(d)}${rprint.e?rEntries(d):''}${rprint.n&&d.ns.length?`<div class="rcard"><div class="rch"><h2>Sintesi degli appunti</h2></div>${group(d.ns,'progetto',()=>1).map(o=>`<h3 style="margin:14px 0 4px">${esc(o.g.label)}</h3>${o.items.sort((x,y)=>x.start-y.start).map(e=>`<div class="step"><div class="small"><b>${esc(fday(e.start))}</b></div><div><div style="font-weight:600">${esc(e.title||'Senza titolo')}</div><div class="note">${rnote(e.note)}</div></div></div>`).join('')}`).join('')}</div>`:''}`;
     ropen.clear();keep.forEach(k=>ropen.add(k));return `<div class="rprint">${html}</div>`}
 
-  const lbl=rp.per==='week'?(rp.off===0?'Questa settimana':rp.off===-1?'Settimana scorsa':fday(d.a,{day:'numeric',month:'short'})+' – '+fday(d.b-1,{day:'numeric',month:'short',year:'numeric'}))+' · S'+isoWeek(d.a):rp.per==='month'?new Date(d.a).toLocaleDateString('it-IT',{month:'long',year:'numeric'}):rp.per==='year'?String(new Date(d.a).getFullYear()):fday(d.a,{day:'numeric',month:'short'})+' – '+fday(d.b-1,{day:'numeric',month:'short',year:'numeric'});
+  const wo=Math.round((monday(fromKey(day))-monday(Date.now()))/(7*864e5)),lbl=rp.per==='week'?(wo===0?'Questa settimana':wo===-1?'Settimana scorsa':fday(d.a,{day:'numeric',month:'short'})+' – '+fday(d.b-1,{day:'numeric',month:'short',year:'numeric'}))+' · S'+isoWeek(d.a):rp.per==='month'?new Date(d.a).toLocaleDateString('it-IT',{month:'long',year:'numeric'}):rp.per==='year'?String(new Date(d.a).getFullYear()):fday(d.a,{day:'numeric',month:'short'})+' – '+fday(d.b-1,{day:'numeric',month:'short',year:'numeric'});
   const ah=d.T/d.elapsed;
   return `<div class="rtop"><h1>Report</h1><span class="edsp"></span><button type="button" class="ghost sm" data-a="cmd">Copia testo</button><button type="button" class="ghost sm" data-a="ccsv">Copia CSV</button><button type="button" class="ghost sm" data-a="dcsv">Scarica CSV</button><button type="button" class="sm" data-a="rpdf">Esporta PDF</button></div>
    <div class="tkbar"><div class="tknav">${rp.per==='custom'?`<input type="date" id="rfrom" value="${rp.from}" aria-label="Dal"><span>–</span><input type="date" id="rto" value="${rp.to}" aria-label="Al">`:`<button type="button" class="ghost sm" data-a="rprev" aria-label="Precedente">‹</button><span class="tkdate">${svgi(I_CAL)}<span>${esc(lbl)}</span></span><button type="button" class="ghost sm" data-a="rnext" aria-label="Successivo">›</button>`}</div>
@@ -949,6 +948,7 @@ function render(){if(!ready){$('#view').innerHTML=vWelcome();return}ctxBadge();r
   if(view==='diario'&&$('#dres')&&ae&&ae.id==='dq'){dFill();return}
   if(ae&&$('#view').contains(ae)&&ae.matches('textarea,input:not([type=date]):not([type=search]):not([type=checkbox]):not([type=radio])')&&ae.value){pend=true;return}
   const sc=$('#tkscroll')||$('#pscroll'),keep=sc&&{k:lastTk,t:sc.scrollTop,l:sc.scrollLeft};
+  try{sessionStorage.setItem('aika-day',day)}catch(e){}
   document.body.classList.toggle('wide',view==='tracker'||view==='planner'||view==='report');
   $('#view').innerHTML=V[view]();if(view==='diario')dFill();tick();hydrate();
   const ns=$('#tkscroll');if(ns){const k=tkKey();if(keep&&keep.k===k){ns.scrollTop=keep.t;ns.scrollLeft=keep.l}else tkScrollTo(ns);lastTk=k}
@@ -990,17 +990,17 @@ document.addEventListener('click',ev=>{const b=ev.target.closest('[data-a]');if(
    wprev:()=>{wk=addDays(wk,-7);render()},wnext:()=>{wk=addDays(wk,7);render()},wnow:()=>{wk=monday(Date.now());render()},
    padd:()=>editPlan(b.dataset.d),
    pstart:async()=>{if(await startTimer({id,go:1}))location.hash='tracker'},
-   eqprev:()=>{eqwk=addDays(eqwk,-7);render()},eqnext:()=>{eqwk=addDays(eqwk,7);render()},eqnow:()=>{eqwk=monday(Date.now());render()},
+   eqprev:()=>{shiftDay(-7);render()},eqnext:()=>{shiftDay(7);render()},eqnow:()=>{day=dkey(Date.now());render()},
    slotadd:()=>editSlot(null),slotedit:()=>editSlot(docs[id]),slotdel:()=>{del(id);close()},budget:editBudget,preset,
-   wcopy:async()=>{const w=monday(fromKey(pday)),prev=list('entry').filter(e=>e.planned>0&&visible(e)&&e.at>=addDays(w,-7)&&e.at<w);if(!prev.length){status('Nessuna pianificazione nella settimana precedente.');return}
+   wcopy:async()=>{const w=monday(fromKey(day)),prev=list('entry').filter(e=>e.planned>0&&visible(e)&&e.at>=addDays(w,-7)&&e.at<w);if(!prev.length){status('Nessuna pianificazione nella settimana precedente.');return}
      for(const e of prev){put({id:newId(addDays(e.at,7)),kind:'entry',at:addDays(e.at,7),sessions:[],title:e.title,project:e.project,tags:[...(e.tags||[])],note:'',planned:e.planned,...(e.until?{until:dkey(addDays(fromKey(e.until),7))}:{}),...(e.ambito?{ambito:e.ambito}:{})})}status(prev.length+' pianificazioni copiate.')},
-   pprev:()=>{pShift(-1);render()},pnext:()=>{pShift(1);render()},pnow:()=>{pday=dkey(Date.now());render()},pzoom:()=>{pz.zoom=b.dataset.v;savePz();render()},
+   pprev:()=>{pShift(-1);render()},pnext:()=>{pShift(1);render()},pnow:()=>{day=dkey(Date.now());render()},pzoom:()=>{pz.zoom=b.dataset.v;savePz();render()},
    ppick:()=>{const i=$('#ppick');try{i.showPicker()}catch(e){i.focus();i.click()}},
    theme:()=>{close();df={...DF0(),themes:[b.dataset.k]};dview='';dlimit=60;if(view!=='diario'||location.hash!=='#diario')location.hash='diario';else{render();window.scrollTo(0,0)}},
    tday:()=>{close();df={...DF0(),per:'custom',from:b.dataset.d,to:b.dataset.d};dview='';if(location.hash!=='#diario')location.hash='diario';else render()},
-   dfday:()=>{const k=b.dataset.d;if(df.per==='custom'&&df.from===k&&df.to===k)setDf({per:'tutto',from:'',to:''});else setDf({per:'custom',from:k,to:k})},
+   dfday:()=>{const k=b.dataset.d;day=k;if(df.per==='custom'&&df.from===k&&df.to===k)setDf({per:'tutto',from:'',to:''});else setDf({per:'custom',from:k,to:k})},
    gday:()=>{day=b.dataset.d;location.hash='tracker'},
-   mprev:()=>{mon=shift(mon,0,-1);dFill()},mnext:()=>{mon=shift(mon,0,1);dFill()},
+   mprev:()=>{shiftPer('month',-1);dFill()},mnext:()=>{shiftPer('month',1);dFill()},
    dfrmp:()=>setDf({projects:df.projects.filter(x=>x!==b.dataset.v)}),dfrmt:()=>setDf({themes:df.themes.filter(x=>x!==b.dataset.v)}),
    dfrma:()=>setDf({ambito:''}),dfrmf:()=>setDf({fields:df.fields.filter((_,i)=>i!==+b.dataset.v)}),dfaddf:()=>{close();setDf({fields:[...df.fields,{k:b.dataset.k,v:b.dataset.v}]})},
    defadd:()=>editDef(b.dataset.s,null),defedit:()=>editDef(b.dataset.s,+b.dataset.i),defdel:()=>{const ds=defs(),sc=b.dataset.s;put({...sett(),defs:{...ds,[sc]:ds[sc].filter((_,i)=>i!==+b.dataset.i)}});close()},dfrmd:()=>setDf({per:'tutto',from:'',to:''}),dfrms:()=>setDf({solo:''}),
@@ -1008,9 +1008,9 @@ document.addEventListener('click',ev=>{const b=ev.target.closest('[data-a]');if(
    dfupd:()=>{const st=sett();put({...st,views:views().map(v=>slug(v.name)===dview?{...v,f:JSON.parse(JSON.stringify(df))}:v)});status('Vista aggiornata.')},
    dfdel:()=>{const st=sett();put({...st,views:views().filter(v=>slug(v.name)!==dview)});dview='';location.hash='diario';status('Vista eliminata.')},
    dfproj:()=>{df={...DF0(),projects:[id]};dview='';location.hash='diario'},tagren:()=>renameTag(b.dataset.k),
-   tpprev:()=>{tpwk=addDays(tpwk,-7);render()},tpnext:()=>{tpwk=addDays(tpwk,7);render()},tpnow:()=>{tpwk=monday(Date.now());render()},
+   tpprev:()=>{shiftDay(-7);render()},tpnext:()=>{shiftDay(7);render()},tpnow:()=>{day=dkey(Date.now());render()},
    menu:()=>document.body.classList.toggle('navopen'),
-   rprev:()=>{rp.off--;render()},rnext:()=>{rp.off++;render()},
+   rprev:()=>{shiftPer(rp.per,-1);render()},rnext:()=>{shiftPer(rp.per,1);render()},
    cmd:()=>copyText(reportMd(),'Report'),ccsv:()=>copyText(reportCsv(),'CSV'),
    rpdf:rPdfDialog,
    dcsv:()=>{const [a,b2]=range(),blob=new Blob(['\ufeff'+reportCsv()],{type:'text/csv'}),l=document.createElement('a');l.href=URL.createObjectURL(blob);l.download=`Aika report ${dkey(a)}_${dkey(b2-1)}.csv`;document.body.appendChild(l);l.click();setTimeout(()=>{URL.revokeObjectURL(l.href);l.remove()},2000)},
@@ -1048,7 +1048,7 @@ let rqT=0;document.addEventListener('input',ev=>{if(ev.target.id==='rq'){clearTi
 document.addEventListener('change',ev=>{const t=ev.target;
   if(t.id==='dpick'&&t.value){day=t.value;render()}
   if(t.id==='tinta'){setTinta(t.value,true);render()}
-  if(t.id==='ppick'&&t.value){pday=t.value;render()}
+  if(t.id==='ppick'&&t.value){day=t.value;render()}
   if(t.id==='paddp'&&t.value){const p=t.value;t.value='';const ds=pRange(),td=dkey(Date.now());editPlan(ds.some(x=>dkey(x)===td)?td:dkey(ds[0]),{project:p})}
   if((t.id==='rstart'||t.id==='rday')&&$('#rstart').value&&$('#rday').value){const ns=new Date($('#rday').value+'T'+$('#rstart').value).getTime();if(!isNaN(ns))setRunStart(ns)}
   if(t.id==='tkcby'){tk.color=t.value;saveTk();render()}
@@ -1057,9 +1057,9 @@ document.addEventListener('change',ev=>{const t=ev.target;
   if(t.id==='dfa')setDf({ambito:t.value});if(t.id==='dfd')setDf({per:t.value});if(t.id==='dff')setDf({from:t.value});if(t.id==='dfu')setDf({to:t.value});if(t.id==='dfs')setDf({solo:t.value});if(t.id==='dfc'&&t.value){const k=t.value;t.value='';chooseFieldValue(k)}
   if(t.id==='tson'){const box=$('#sesbox'),l=$('#seslist');if(t.checked){box.hidden=false;if(!l.querySelector('.ses')){const f=$('#box'),a=new Date(f.querySelector('[name=d]').value+'T'+f.querySelector('[name=h]').value).getTime()||Date.now(),n=Date.now();l.insertAdjacentHTML('beforeend',sesRow(0,a,Math.max(a+60000,Math.min(a+H,n>a?n:a+H))))}}
     else if(!l.querySelector('.ses')||window.confirm('Togliere il tempo registrato da questa entry? Resta come appunto senza orario.')){l.innerHTML='';box.hidden=true}else t.checked=true}
-  if(t.id==='rper'){rp.per=t.value;rp.off=0;render()}
+  if(t.id==='rper'){if(t.value==='custom'){const [a,b2]=range();rp.from=dkey(a);rp.to=dkey(b2-1)}rp.per=t.value;render()}
   if(t.id==='rslice'||t.id==='rby'||t.id==='rsub'){rpx[{rslice:'slice',rby:'by',rsub:'sub'}[t.id]]=t.value;ropen.clear();saveRpx();render()}if(t.id==='rproj'){rp.proj=t.value;render()}
-  if(t.id==='rfrom'){rp.from=t.value;render()}if(t.id==='rto'){rp.to=t.value;render()}});
+  if(t.id==='rfrom'){rp.from=t.value;if(t.value)day=t.value;render()}if(t.id==='rto'){rp.to=t.value;render()}});
 
 /* ---------- schizzi nelle note ---------- */
 function skThumbs(note){const names=[...String(note||'').matchAll(/!\[\[([^\]\n]+?\.svg)\]\]/gi)].map(m=>m[1]);
