@@ -449,3 +449,11 @@ ul.md{margin:2px 0;padding-left:1.3em}ul.md li{margin:1px 0}
   .step{padding:6px 0;break-inside:avoid}.note.clip{display:block;-webkit-line-clamp:unset}
   a.lk{border:0;background:none;color:inherit}
 }
+
+/* appunti senza orario: piccolo post-it giallo con l'angolo piegato; la fascetta in alto ha il colore del progetto (o del criterio scelto) */
+.tn i,.dtl .nt i,.ndot,.tptrack .nd{width:18px;height:18px;flex:none;border:0;border-radius:1px;box-shadow:none;background:linear-gradient(to bottom,var(--c,#e9c46a) 0 24%,#ffe27a 24%);clip-path:polygon(0 0,100% 0,100% 68%,68% 100%,0 100%);position:relative;filter:drop-shadow(0 1px 1px rgb(0 0 0/.3))}
+.tn i::after,.dtl .nt i::after,.ndot::after,.tptrack .nd::after{content:"";position:absolute;right:0;bottom:0;width:32%;height:32%;background:linear-gradient(to bottom right,#d9a900 50%,transparent 50%)}
+.tn i::before,.dtl .nt i::before,.ndot::before,.tptrack .nd::before{content:"";position:absolute;left:18%;right:26%;top:44%;height:1.5px;background:#a07800;box-shadow:0 4px 0 #a07800;opacity:.6}
+.tn i{margin-left:-9px}.ndot{display:inline-block;margin-right:6px;vertical-align:-3px;width:16px;height:16px}
+.tptrack .nd{top:1px;width:15px;height:15px;margin-left:-7px}
+.tn:focus-visible i{outline:none;filter:drop-shadow(0 0 2px #2f6fde) drop-shadow(0 0 2px #2f6fde)}

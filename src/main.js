@@ -260,7 +260,7 @@ function tkGrid(ds){const now=Date.now(),td=dkey(now),r=running();
 
 function tkRow(e,k){const p=proj(e.project),run=(e.sessions||[]).some(s=>!s[1]),d=(e.sessions||[]).filter(([a])=>dkey(a)===k).reduce((s,[a,b])=>s+((b||Date.now())-a),0);
   return `<div class="entry" data-a="edit" data-id="${esc(e.id)}" tabindex="0">
-   <div class="t">${(e.sessions||[]).length||e.planned?spanTxt(e,k).split(', ').join('<br>'):`<span class="ndot" title="Appunto senza orario"></span>${hm(e.at)}`}</div>
+   <div class="t">${(e.sessions||[]).length||e.planned?spanTxt(e,k).split(', ').join('<br>'):`<span class="ndot" style="--c:${esc(proj(e.project).color)}" title="Appunto senza orario"></span>${hm(e.at)}`}</div>
    <div><div class="ti">${esc(e.title||'Senza titolo')}${e.planned?` <span class="small mute">· previste ${fdur(e.planned*H)}</span>`:''}</div>${pchip(p)}${p.client?`<span class="small mute"> • ${esc(p.client)}</span>`:''}${ambChip(e)}${tagChips(e)}${e.note?`<div class="note clip">${rnote(e.note)}</div>`:''}</div>
    <div class="d"><span${run?' data-run="1"':''}>${(e.sessions||[]).length?clock(d):''}</span>${run?'':`<button type="button" class="ghost res" data-a="resume" data-id="${esc(e.id)}" aria-label="Riprendi il tempo" title="Riprendi">▶</button>`}</div></div>`}
 function tkList(ds){const now=Date.now(),first=e=>{const s=(e.sessions||[]);return s.length?s[0][0]:e.at};
@@ -491,7 +491,7 @@ function dFill(){const es=dFiltered(),shown=es.slice(0,dlimit),by=new Map();
   const tot=es.reduce((s,e)=>s+edur(e),0);
   $('#dcount').textContent=`${es.length} entry${tot?' · '+fdur(tot):''}`;
   $('#dres').innerHTML=[...by].map(([k,list])=>`<section class="dday"><h3><span class="lk" data-a="dfday" data-d="${k}" title="Solo questo giorno">${esc(fday(fromKey(k),{weekday:'long',day:'numeric',month:'long',year:'numeric'}))}</span></h3>
-     ${list.map(e=>`<article class="dent"><div class="small mute dt">${(e.sessions||[]).length||e.planned?spanTxt(e,k).split(', ').join('<br>'):`<span class="ndot" title="Appunto senza orario"></span>${hm(e.at)}`}${(e.sessions||[]).length?'<br><b>'+fdur(edur(e))+'</b>':''}${e.planned?'<br>prev. '+fdur(e.planned*H):''}</div>
+     ${list.map(e=>`<article class="dent"><div class="small mute dt">${(e.sessions||[]).length||e.planned?spanTxt(e,k).split(', ').join('<br>'):`<span class="ndot" style="--c:${esc(proj(e.project).color)}" title="Appunto senza orario"></span>${hm(e.at)}`}${(e.sessions||[]).length?'<br><b>'+fdur(edur(e))+'</b>':''}${e.planned?'<br>prev. '+fdur(e.planned*H):''}</div>
       <div><div class="ti" data-a="edit" data-id="${esc(e.id)}">${isClose(e)?'<span class="amb">chiusura</span> ':''}${esc(e.title||(isClose(e)?'':'Senza titolo'))}</div>
       <div>${e.project?pchip(proj(e.project)):''}${ambChip(e)}${tagChips(e)}</div>${e.note?`<div class="note">${rnote(e.note)}</div>`:''}</div></article>`).join('')}</section>`).join('')
     +(es.length>dlimit?`<div class="row" style="margin:16px 0"><button type="button" class="ghost" data-a="dmore">Mostra altre ${Math.min(60,es.length-dlimit)}</button></div>`:'')
