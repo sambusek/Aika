@@ -89,7 +89,9 @@ const notes=memo(()=>list('entry').filter(visible).map(e=>({...e,start:e.at})).s
 const segs=memo(()=>{const out=[];for(const e of list('entry'))if(visible(e)){const a=ambitoOf(e);(e.sessions||[]).forEach(([s,f],i)=>out.push({id:e.id,i,e,project:e.project,title:e.title,note:e.note,tags:e.tags,start:s,end:f,amb:a}))}return out.sort((x,y)=>x.start-y.start)});
 // entries() = sessioni di tempo (nome storico usato dalle viste)
 const entries=segs;
-const plans=()=>list('entry').filter(e=>e.planned>0&&visible(e)).map(e=>({id:e.id,e,date:dkey(e.at),project:e.project,hours:e.planned,title:e.title}));
+// una pianificazione su più giorni (fino:) si divide in parti uguali tra i giorni feriali dell'intervallo
+const planDays=e=>{const a=fromKey(dkey(e.at)),b=e.until?fromKey(e.until):a,ds=[];for(let t=a;t<=b&&ds.length<400;t=addDays(t,1))ds.push(t);const wd=ds.filter(t=>{const g=new Date(t).getDay();return g>0&&g<6});return wd.length?wd:ds};
+const plans=memo(()=>list('entry').filter(e=>e.planned>0&&visible(e)).flatMap(e=>{const ds=planDays(e),h=e.planned/ds.length;return ds.map((t,i)=>({id:e.id,e,date:dkey(t),project:e.project,hours:h,title:e.title,at:dkey(t)===dkey(e.at)?e.at:at(t,hm(e.at))}))}));
 const dur=x=>(x.end||Date.now())-x.start;
 const edur=e=>(e.sessions||[]).reduce((s,[a,b])=>s+((b||Date.now())-a),0);
 const running=()=>segs().find(x=>!x.end)||(()=>{for(const e of list('entry')){const s=(e.sessions||[]).find(x=>!x[1]);if(s)return {id:e.id,e,project:e.project,title:e.title,start:s[0],end:null,amb:ambitoOf(e)}}return null})();
@@ -165,7 +167,7 @@ function tkGrid(ds){const now=Date.now(),td=dkey(now),r=running();
     return `<button type="button" class="tkdh${k===td?' td':''}" data-a="tkday" data-d="${k}" title="${esc(fday(t,{weekday:'long',day:'numeric',month:'long'}))}"><span class="n">${d.getDate()}</span><span class="w"><b>${esc(d.toLocaleDateString('it-IT',{weekday:'short'}))}${closeOf(k)?' ✓':''}</b><small${runs?` data-base="${ms-inSpan(r,t,t1,now)}"`:''}>${clock(ms)}</small></span></button>`}).join('');
   const cols=ds.map(t=>{const k=dkey(t),t1=addDays(t,1),y=v=>(v-t)/H*PXH;
     const ss=segs().filter(x=>x.start<t1&&(x.end||now)>t).map(x=>({...x,a:Math.max(x.start,t),b:Math.min(x.end||now,t1)}));
-    const ps=plans().filter(p=>p.date===k&&!(p.e.sessions||[]).length).map(p=>({...p,a:p.e.at,b:Math.min(t1,p.e.at+p.hours*H),plan:1}));
+    const ps=plans().filter(p=>p.date===k&&!(p.e.sessions||[]).length).map(p=>({...p,a:p.at,b:Math.min(t1,p.at+p.hours*H),plan:1}));
     const bl=[...ps,...ss].sort((p,q)=>p.a-q.a||q.b-p.b);bl.forEach(x=>x.bv=Math.max(x.b,x.a+22/PXH*H));
     // corsie: solo i blocchi che si sovrappongono si dividono la colonna
     let cl=[],end=0;const lay=()=>{const ends=[];cl.forEach(x=>{let i=ends.findIndex(e=>e<=x.a);if(i<0){i=ends.length;ends.push(0)}ends[i]=x.bv;x.lane=i});cl.forEach(x=>x.L=ends.length);cl=[]};
@@ -236,8 +238,8 @@ document.addEventListener('pointermove',ev=>{const d=drag;if(!d)return;const dx=
   else{const t=snap(colT(d.col,ev.clientY),15*60000);d.lo=Math.min(d.a,t);d.hi=Math.max(d.a,t);if(d.hi-d.lo<15*60000)d.hi=d.lo+15*60000;
     if(!d.g){d.g=document.createElement('div');d.g.className='tb ghost';d.col.appendChild(d.g)}const t0=+d.col.dataset.t0;
     Object.assign(d.g.style,{top:(d.lo-t0)/H*PXH+'px',height:(d.hi-d.lo)/H*PXH+'px',left:0,width:'calc(100% - 3px)'});d.g.innerHTML=`<span class="du">${hm(d.lo)} – ${hm(d.hi)}</span>`}});
-document.addEventListener('touchmove',ev=>{if(drag&&drag.live)ev.preventDefault()},{passive:false});
-document.addEventListener('contextmenu',ev=>{if(drag&&drag.live)ev.preventDefault()});
+document.addEventListener('touchmove',ev=>{if((drag&&drag.live)||(typeof pdrag!=='undefined'&&pdrag&&pdrag.live))ev.preventDefault()},{passive:false});
+document.addEventListener('contextmenu',ev=>{if((drag&&drag.live)||(typeof pdrag!=='undefined'&&pdrag&&pdrag.live))ev.preventDefault()});
 document.addEventListener('pointerup',()=>{const d=drag;if(!d)return;drag=null;clearTimeout(d.timer);
   if(!d.live){if(d.kind==='new'){dragEnd=Date.now();editEntry(null,true,{start:d.a,end:d.a+30*60000})}return}
   dragEnd=Date.now();
@@ -251,23 +253,102 @@ document.addEventListener('pointercancel',()=>{if(!drag)return;const d=drag;drag
 // dopo un trascinamento il clic non apre la entry
 document.addEventListener('click',ev=>{if(Date.now()-dragEnd<350&&ev.target.closest('.tkcol')){ev.stopPropagation();ev.preventDefault()}},true);
 
-/* ---------- PLANNER ---------- */
-function vPlanner(){
-  const days=[...Array(7)].map((_,i)=>addDays(wk,i)),today=dkey(Date.now());
-  let wp=0,wa=0;
-  const cards=days.map(t=>{const k=dkey(t),ps=plans().filter(p=>p.date===k),es=segs().filter(e=>dkey(e.start)===k);
-    const ph=ps.reduce((s,p)=>s+(+p.hours||0),0),ah=es.reduce((s,e)=>s+dur(e),0)/H;wp+=ph;wa+=ah;const mx=Math.max(ph,ah,0.01);
-    return `<div class="dayc${k===today?' today':''}"><div class="dh"><span>${esc(fday(t))}</span><span class="small mute" style="font-weight:400">pian. ${fdur(ph*H)} · eff. ${fdur(ah*H)}</span></div>
-     <div class="dual"><div class="bar" title="Effettivo"><i style="width:${ah/mx*100}%"></i></div><div class="bar" title="Pianificato"><i class="p" style="width:${ph/mx*100}%"></i></div></div>
-     ${ps.map(p=>{const pr=proj(p.project),act=edur(p.e);return `<div class="plan"><div><div>${esc(p.title||pr.name)}</div>${pchip(pr)} <span class="small mute">${fdur((+p.hours||0)*H)} · fatte ${fdur(act)}</span></div>
-       <div class="acts"><button type="button" class="ghost" data-a="pstart" data-id="${esc(p.id)}" aria-label="Avvia il tempo su questa entry">▶</button><button type="button" class="ghost" data-a="edit" data-id="${esc(p.id)}" aria-label="Apri">✎</button></div></div>`}).join('')}
-     ${(()=>{const sl=slotIv(t,addDays(t,1)).filter(x=>x.x>=t);return sl.length?`<div class="small mute">Protette: ${sl.map(x=>esc(x.s.name)+' '+esc(x.s.from)+'–'+esc(x.s.to)).join(' · ')}</div>`:''})()}
-     <button type="button" class="ghost" data-a="padd" data-d="${k}">+ Pianifica</button></div>`}).join('');
-  return `<div class="row" style="justify-content:space-between"><h1 style="margin:0">Settimana del ${esc(fday(wk,{day:'numeric',month:'long'}))}</h1>
-   <div class="row"><button type="button" class="ghost" data-a="wprev" aria-label="Settimana precedente">‹</button><button type="button" class="ghost" data-a="wnow">Questa settimana</button><button type="button" class="ghost" data-a="wnext" aria-label="Settimana successiva">›</button></div></div>
-   <div class="sum"><span>Pianificato <b>${fdur(wp*H)}</b></span><span>Effettivo <b>${fdur(wa*H)}</b></span><span class="small mute">barra piena: effettivo · barra vuota: pianificato</span>
-   <button type="button" class="link" data-a="wcopy">Copia la pianificazione della settimana precedente</button></div>
-   <div class="week">${cards}</div>`}
+/* ---------- PLANNER: timeline per progetti con quattro livelli di zoom, come Toggl Plan ---------- */
+const ZOOMS=[['week','Settimana',110],['month','Mese',44],['q','3 mesi',15],['year','Anno',4]];
+let pz=(()=>{let o={};try{o=JSON.parse(localStorage.getItem('aika-planner'))||{}}catch(e){}return {zoom:ZOOMS.some(z=>z[0]===o.zoom)?o.zoom:'week'}})();
+let pday=dkey(Date.now());
+const savePz=()=>{try{localStorage.setItem('aika-planner',JSON.stringify(pz))}catch(e){}};
+// giorni dell'intervallo visibile: settimana, ~mese, 13 settimane o anno, sempre da lunedì
+function pRange(){const d=new Date(fromKey(pday));let a,n;
+  if(pz.zoom==='week'){a=monday(fromKey(pday));n=7}
+  else if(pz.zoom==='month'){const m1=new Date(d.getFullYear(),d.getMonth(),1).getTime(),m2=new Date(d.getFullYear(),d.getMonth()+1,1).getTime();a=monday(m1);n=Math.round((monday(m2-1)+7*864e5-a)/864e5)}
+  else if(pz.zoom==='q'){a=monday(new Date(d.getFullYear(),d.getMonth(),1).getTime());n=91}
+  else{a=monday(new Date(d.getFullYear(),0,1).getTime());n=Math.round((monday(new Date(d.getFullYear(),11,31).getTime())+7*864e5-a)/864e5)}
+  const ds=[];for(let i=0,t=a;i<n;i++,t=addDays(t,1))ds.push(t);return ds}
+const pShift=s=>{const d=new Date(fromKey(pday));
+  if(pz.zoom==='week')pday=dkey(addDays(fromKey(pday),7*s));
+  else if(pz.zoom==='month')pday=dkey(new Date(d.getFullYear(),d.getMonth()+s,1).getTime());
+  else if(pz.zoom==='q')pday=dkey(new Date(d.getFullYear(),d.getMonth()+3*s,1).getTime());
+  else pday=dkey(new Date(d.getFullYear()+s,0,1).getTime())};
+const dayIdx=(ds,k)=>Math.round((fromKey(k)-ds[0])/864e5);
+const MESI=['gen','feb','mar','apr','mag','giu','lug','ago','set','ott','nov','dic'];
+
+function vPlanner(){const ds=pRange(),D=ds.length,a=ds[0],b=addDays(ds[D-1],1),now=Date.now(),td=dkey(now),zw=ZOOMS.find(z=>z[0]===pz.zoom)[2];
+  const k0=dkey(a),k1=dkey(ds[D-1]);
+  // pianificazioni che toccano l'intervallo (una barra per entry, anche se dura più giorni)
+  const pe=list('entry').filter(e=>e.planned>0&&visible(e)).map(e=>{const s=dkey(e.at),u=e.until&&e.until>=s?e.until:s;return {e,s,u}}).filter(x=>x.u>=k0&&x.s<=k1);
+  const act=new Map();segs().forEach(x=>{if(x.start<b&&(x.end||now)>a)act.set(x.project,(act.get(x.project)||0)+inSpan(x,a,b,now))});
+  const pl=new Map();plans().forEach(p=>{if(p.date>=k0&&p.date<=k1)pl.set(p.project,(pl.get(p.project)||0)+p.hours)});
+  const pids=[...new Set([...pe.map(x=>x.e.project),...(pz.zoom==='week'||pz.zoom==='month'?[...act.keys()]:[])])];
+  pids.sort((p,q)=>(pl.get(q)||0)-(pl.get(p)||0)||(act.get(q)||0)-(act.get(p)||0)||proj(p).name.localeCompare(proj(q).name));
+  const P=[...pl.values()].reduce((s,v)=>s+v,0),A=[...act.values()].reduce((s,v)=>s+v,0)/H;
+  const pct=i=>(i/D*100)+'%';
+  // intestazione: mesi sopra, giorni o settimane sotto
+  let months='',cells='';
+  for(let i=0;i<D;i++){const d=new Date(ds[i]);
+    if(i===0||d.getDate()===1){let j=i+1;while(j<D&&new Date(ds[j]).getDate()!==1)j++;months+=`<span style="left:${pct(i)};width:${pct(j-i)}">${(j-i)*zw<60?'':MESI[d.getMonth()]}${(j-i)*zw<60?'':pz.zoom==='year'||i===0||d.getMonth()===0?' '+d.getFullYear():''}</span>`}
+    if(pz.zoom==='week'||pz.zoom==='month')cells+=`<span class="${dkey(ds[i])===td?'td':''}${d.getDay()%6===0?' we':''}" style="left:${pct(i)};width:${pct(1)}">${pz.zoom==='week'?`<b>${d.getDate()}</b> ${esc(d.toLocaleDateString('it-IT',{weekday:'short'}))}`:d.getDate()}</span>`;
+    else if(d.getDay()===1&&(pz.zoom==='q'||d.getDate()<=7))cells+=`<span style="left:${pct(i)};width:${pct(pz.zoom==='q'?7:Math.min(D-i,new Date(d.getFullYear(),d.getMonth()+1,0).getDate()-d.getDate()+1))}">${pz.zoom==='q'?d.getDate()+' '+MESI[d.getMonth()]:''}</span>`}
+  // sfondo: fine settimana, separatori, oggi
+  let bg='';for(let i=0;i<D;i++){const d=new Date(ds[i]);
+    if(d.getDay()===6&&pz.zoom!=='year')bg+=`<i class="we" style="left:${pct(i)};width:${pct(Math.min(2,D-i))}"></i>`;
+    if(i&&(pz.zoom==='week'||pz.zoom==='month'?true:pz.zoom==='q'?d.getDay()===1:d.getDate()===1))bg+=`<i class="${pz.zoom==='year'||d.getDate()===1?'mo':'ln'}" style="left:${pct(i)}"></i>`}
+  const ti=dayIdx(ds,td);if(ti>=0&&ti<D)bg+=`<i class="now" style="left:calc(${pct(ti)} + ${100/D/2}%)"></i>`;
+  const LH=pz.zoom==='week'?50:pz.zoom==='month'?44:30;
+  const rows=pids.map(pid=>{const p=proj(pid),bars=pe.filter(x=>x.e.project===pid).sort((x,y)=>x.s.localeCompare(y.s)||y.u.localeCompare(x.u));
+    const ends=[];bars.forEach(x=>{const i0=Math.max(0,dayIdx(ds,x.s)),i1=Math.min(D-1,dayIdx(ds,x.u));x.i0=i0;x.i1=i1;let l=ends.findIndex(v=>v<i0);if(l<0){l=ends.length;ends.push(0)}ends[l]=i1;x.l=l});
+    const nl=Math.max(1,ends.length);
+    const bh=bars.map(x=>{const e=x.e,done=edur(e)/H,pr=Math.min(1,done/e.planned),cutL=dayIdx(ds,x.s)<0,cutR=dayIdx(ds,x.u)>=D,run=(e.sessions||[]).some(s=>!s[1]);
+      const lbl=`${esc(e.title||p.name)}`,hrs=`${fdur(e.planned*H)}${done>0?` · fatte ${fdur(done*H)}`:''}`;
+      return `<div class="pbar${cutL?' cl':''}${cutR?' cr':''}${run?' run':''}" data-a="edit" data-id="${esc(e.id)}" style="left:${pct(x.i0)};width:calc(${pct(x.i1-x.i0+1)} - 4px);top:${6+x.l*LH}px;height:${LH-8}px;--c:${esc(p.color)};--pr:${pr*100}%" title="${esc((e.title||p.name)+' · '+fday(fromKey(x.s),{day:'numeric',month:'short'})+(x.u!==x.s?' – '+fday(fromKey(x.u),{day:'numeric',month:'short'}):'')+' · previste '+fdur(e.planned*H)+(done>0?' · fatte '+fdur(done*H):''))}">
+        <span class="pt">${lbl}</span>${LH>=38?`<span class="ph">${hrs}</span>`:''}${pz.zoom!=='year'?'<i class="prs" title="Trascina per cambiare l’ultimo giorno"></i>':''}</div>`}).join('');
+    const ah=(act.get(pid)||0)/H,ph=pl.get(pid)||0;
+    return `<div class="plr"><div class="plab" style="--c:${esc(p.color)}"><b>${esc(p.name)}</b>${p.client?`<span>${esc(p.client)}</span>`:''}<small>${ph?'previste '+fdur(ph*H):''}${ph&&ah?' · ':''}${ah?'fatte '+fdur(ah*H):''}</small></div>
+     <div class="ptrack" data-p="${esc(pid)}" style="height:${nl*LH+6}px">${bh}</div></div>`}).join('');
+  const lbl=pz.zoom==='week'?fday(a,{day:'numeric',month:'short'})+' – '+fday(ds[D-1],{day:'numeric',month:'short',year:'numeric'}):pz.zoom==='month'?new Date(fromKey(pday)).toLocaleDateString('it-IT',{month:'long',year:'numeric'}):pz.zoom==='q'?MESI[new Date(a+7*864e5).getMonth()]+' – '+fday(ds[D-1],{month:'short',year:'numeric'}):String(new Date(fromKey(pday)).getFullYear());
+  const cur=a<=now&&now<b;
+  return `<div class="tkbar pbarr"><div class="tknav"><button type="button" class="ghost sm" data-a="pprev" aria-label="Indietro">‹</button><button type="button" class="tkdate" data-a="ppick">${svgi(I_CAL)}<span>${esc(lbl)}</span></button><input type="date" id="ppick" class="vh" value="${pday}" tabindex="-1" aria-label="Vai alla data"><button type="button" class="ghost sm" data-a="pnext" aria-label="Avanti">›</button>${cur?'':'<button type="button" class="ghost sm" data-a="pnow">Oggi</button>'}</div>
+   <div class="tktot"><span>Previste</span><b>${fdur(P*H)}</b><span>Fatte</span><b>${fdur(A*H)}</b></div>
+   <div class="tkright">${pz.zoom==='week'?'<button type="button" class="ghost sm" data-a="wcopy">Copia la settimana precedente</button>':''}<button type="button" class="sm" data-a="padd" data-d="${cur?td:dkey(a)}">+ Pianifica</button></div></div>
+   <div class="pscroll" id="pscroll"><div class="pgrid" style="--D:${D};--dw:${zw}px">
+    <div class="plr phead"><div class="plab pcorner"><span class="small mute">Progetto</span></div><div class="ptrack phd"><div class="pmo">${months}</div><div class="pdy">${cells}</div></div></div>
+    <div class="pbody"><div class="pbg">${bg}</div>${rows||`<div class="plr"><div class="plab"></div><div class="ptrack pempty">Nessuna pianificazione in questo periodo. Trascina su una riga o usa “+ Pianifica”.</div></div>`}
+     <div class="plr padd"><div class="plab"><select id="paddp" aria-label="Aggiungi una riga di progetto"><option value="">+ Riga di progetto…</option>${projects().filter(p=>!p.archived&&!pids.includes(p.id)).map(p=>`<option value="${esc(p.id)}">${esc(p.name)}</option>`).join('')}</select></div><div class="ptrack" data-p="" style="height:${LH+6}px"></div></div>
+    </div></div></div>
+   <div class="pzoom seg" role="group" aria-label="Zoom">${ZOOMS.map(([z,l])=>`<button type="button" class="${pz.zoom===z?'on':''}" data-a="pzoom" data-v="${z}">${l}</button>`).join('')}</div>
+   <p class="small mute">Ogni barra è una entry con ore previste: trascinala per spostarla, tira il bordo destro per allungarla, trascina su una riga vuota per pianificare quei giorni. La parte più scura è il tempo già registrato.</p>`}
+function pScrollTo(sc){const ds=pRange(),i=dayIdx(ds,dkey(Date.now()));const g=sc.querySelector('.ptrack.phd');if(!g)return;
+  if(i>=0&&i<ds.length&&sc.scrollWidth>sc.clientWidth)sc.scrollLeft=Math.max(0,g.offsetLeft+g.offsetWidth*i/ds.length-sc.clientWidth/3)}
+
+/* trascinare nel planner: spostare una barra di giorni, allungarla, disegnarne una nuova su una riga */
+let pdrag=null;
+const pDayAt=(track,x)=>{const r=track.getBoundingClientRect(),ds=pRange();return Math.max(0,Math.min(ds.length-1,Math.floor((x-r.left)/r.width*ds.length)))};
+document.addEventListener('pointerdown',ev=>{if(view!=='planner'||ev.button>0||pdrag)return;
+  const track=ev.target.closest('.pbody .ptrack');if(!track)return;const bar=ev.target.closest('.pbar'),ds=pRange();
+  if(bar){const e=docs[bar.dataset.id];if(!e)return;const kind=ev.target.closest('.prs')?'resize':'move';
+    pdrag={kind,e,bar,track,x0:ev.clientX,y0:ev.clientY,d0:pDayAt(track,ev.clientX),l0:bar.style.left,w0:bar.style.width,touch:ev.pointerType!=='mouse',live:kind==='resize'};
+    if(kind==='resize'){bar.classList.add('drag');ev.preventDefault()}else if(pdrag.touch)pdrag.timer=setTimeout(()=>{if(pdrag&&!pdrag.live){pdrag.live=true;bar.classList.add('drag');try{navigator.vibrate&&navigator.vibrate(12)}catch(e){}}},380);
+    return}
+  pdrag={kind:'new',track,pid:track.dataset.p,x0:ev.clientX,y0:ev.clientY,d0:pDayAt(track,ev.clientX),touch:ev.pointerType!=='mouse',live:false}});
+document.addEventListener('pointermove',ev=>{const d=pdrag;if(!d)return;
+  if(!d.live){if(Math.abs(ev.clientX-d.x0)<5&&Math.abs(ev.clientY-d.y0)<5)return;if(d.touch){clearTimeout(d.timer);pdrag=null;return}d.live=true;d.bar&&d.bar.classList.add('drag')}
+  ev.preventDefault();const ds=pRange(),D=ds.length,di=pDayAt(d.track,ev.clientX);d.dd=di-d.d0;
+  if(d.kind==='move'){d.bar.style.left=`calc(${d.l0} + ${d.dd*100/D}%)`;d.bar.querySelector('.pt').textContent=(d.e.title||proj(d.e.project).name)+' → '+fday(addDays(fromKey(dkey(d.e.at)),d.dd),{day:'numeric',month:'short'})}
+  else if(d.kind==='resize'){const s=dkey(d.e.at),u=d.e.until&&d.e.until>=s?d.e.until:s,nu=dkey(addDays(fromKey(u),d.dd));d.nu=nu<s?s:nu;
+    const i0=Math.max(0,dayIdx(ds,s)),i1=Math.min(D-1,dayIdx(ds,d.nu));d.bar.style.width=`calc(${(i1-i0+1)*100/D}% - 4px)`;d.bar.querySelector('.pt').textContent=(d.e.title||proj(d.e.project).name)+' → '+fday(fromKey(d.nu),{day:'numeric',month:'short'})}
+  else{const lo=Math.min(d.d0,di),hi=Math.max(d.d0,di);d.lo=lo;d.hi=hi;if(!d.g){d.g=document.createElement('div');d.g.className='pbar ghost';d.track.appendChild(d.g)}
+    Object.assign(d.g.style,{left:lo*100/D+'%',width:`calc(${(hi-lo+1)*100/D}% - 4px)`,top:'6px',height:'calc(100% - 12px)'});d.g.textContent=fday(ds[lo],{day:'numeric',month:'short'})+(hi>lo?' – '+fday(ds[hi],{day:'numeric',month:'short'}):'')}});
+document.addEventListener('pointerup',()=>{const d=pdrag;if(!d)return;pdrag=null;clearTimeout(d.timer);const ds=pRange();
+  if(!d.live){if(d.kind==='new'){dragEnd=Date.now();editPlan(dkey(ds[d.d0]),{project:d.pid})}return}
+  dragEnd=Date.now();
+  if(d.kind==='new'){d.g&&d.g.remove();editPlan(dkey(ds[d.lo]),{project:d.pid,until:dkey(ds[d.hi])});return}
+  const e=docs[d.e.id];if(!e||!d.dd){render();return}
+  if(d.kind==='move'){const at2=addDays(e.at,d.dd),ne={...e,at:at2};if(e.until)ne.until=dkey(addDays(fromKey(e.until),d.dd));
+    if((e.sessions||[]).length&&!window.confirm('Questa entry ha già del tempo registrato: sposto solo la pianificazione (il tempo registrato resta dov’è)?')){render();return}
+    put(ne);status('Pianificazione spostata al '+fday(at2,{day:'numeric',month:'long'})+'.')}
+  else{const ne={...e};if(d.nu===dkey(e.at))delete ne.until;else ne.until=d.nu;put(ne);status('Fino al '+fday(fromKey(d.nu),{day:'numeric',month:'long'})+'.')}});
+document.addEventListener('pointercancel',()=>{if(!pdrag)return;const d=pdrag;pdrag=null;clearTimeout(d.timer);if(d.live){d.g&&d.g.remove();render()}});
+document.addEventListener('click',ev=>{if(Date.now()-dragEnd<350&&ev.target.closest('.pbody')){ev.stopPropagation();ev.preventDefault()}},true);
 
 /* ---------- CONTESTO DEL MOMENTO ---------- */
 const mini=(e,lbl)=>`<div class="mini" data-a="edit" data-id="${esc(e.id)}"><span class="small mute">${lbl}</span><span><span style="font-weight:500">${esc(e.title||'Senza titolo')}</span> ${pchip(proj(e.project))}</span></div>`;
@@ -365,12 +446,12 @@ function vTrackPlan(){const now=Date.now(),days=[...Array(7)].map((_,i)=>addDays
   const ss=segs(),ps=plans();
   let lo=7,hi=21;
   for(const t of days){const d1=addDays(t,1);ss.filter(x=>x.start<d1&&(x.end||now)>t).forEach(x=>{lo=Math.min(lo,new Date(Math.max(x.start,t)).getHours());hi=Math.max(hi,Math.min(24,new Date(Math.min(x.end||now,d1-1)).getHours()+1))});
-    ps.filter(p=>p.date===dkey(t)).forEach(p=>{const h=new Date(p.e.at).getHours();lo=Math.min(lo,h);hi=Math.min(24,Math.max(hi,Math.ceil(h+new Date(p.e.at).getMinutes()/60+p.hours)))})}
+    ps.filter(p=>p.date===dkey(t)).forEach(p=>{const h=new Date(p.at).getHours();lo=Math.min(lo,h);hi=Math.min(24,Math.max(hi,Math.ceil(h+new Date(p.at).getMinutes()/60+p.hours)))})}
   const rows=days.map(t=>{const k=dkey(t),a=t+lo*H,b=t+hi*H,pos=(x,y)=>`left:${(Math.max(x,a)-a)/(b-a)*100}%;width:${ov(x,y,a,b)/(b-a)*100}%`;
     const dp=ps.filter(p=>p.date===k),ds=ss.filter(x=>x.start<addDays(t,1)&&(x.end||now)>t);
     const pl=dp.reduce((s,p)=>s+p.hours,0),ac=ds.reduce((s,x)=>s+ov(x.start,x.end||now,t,addDays(t,1)),0)/H;
     return `<div class="tprow${k===dkey(now)?' today':''}"><div class="tpl"><b>${esc(fday(t,{weekday:'short',day:'numeric'}))}</b><span class="small mute">${fdur(pl*H)} → ${fdur(ac*H)}</span></div>
-     <div class="tptrack">${dp.map(p=>`<i class="pb" data-a="edit" data-id="${esc(p.id)}" style="${pos(p.e.at,p.e.at+p.hours*H)};border-color:${esc(proj(p.project).color)}" title="Pianificato: ${esc(p.title||proj(p.project).name)} · ${fdur(p.hours*H)}"><span>${esc(p.title||proj(p.project).name)}</span></i>`).join('')}
+     <div class="tptrack">${dp.map(p=>`<i class="pb" data-a="edit" data-id="${esc(p.id)}" style="${pos(p.at,p.at+p.hours*H)};border-color:${esc(proj(p.project).color)}" title="Pianificato: ${esc(p.title||proj(p.project).name)} · ${fdur(p.hours*H)}"><span>${esc(p.title||proj(p.project).name)}</span></i>`).join('')}
       ${ds.map(x=>`<i class="sb" data-a="edit" data-id="${esc(x.id)}" style="${pos(x.start,x.end||now)};background:${esc(proj(x.project).color)}" title="Registrato: ${esc(x.title||proj(x.project).name)} · ${hm(x.start)}–${x.end?hm(x.end):'in corso'}"></i>`).join('')}
       ${notes().filter(e=>isLoose(e)&&dkey(e.at)===k&&e.at>=a&&e.at<b).map(e=>`<i class="nd" data-a="edit" data-id="${esc(e.id)}" style="left:${(e.at-a)/(b-a)*100}%;--c:${esc(proj(e.project).color)}" title="Appunto delle ${hm(e.at)}: ${esc(e.title||'')}"></i>`).join('')}
       ${k===dkey(now)&&now>a&&now<b?`<i class="nowl" style="left:${(now-a)/(b-a)*100}%"></i>`:''}</div></div>`}).join('');
@@ -620,7 +701,7 @@ function editEntry(e,withTime,pre){const isNew=!e,now=Date.now();
    <div class="grid2"><label>Progetto<select name="p">${popts(e.project,1)}</select></label><label>Data<input type="date" name="d" value="${dkey(e.at)}" required></label><label>Ora<input type="time" name="h" value="${hm(e.at)}" required></label>
    <label>Tag<input name="g" value="${esc((e.tags||[]).join(', '))}" placeholder="controsoffitto, VMC"></label>
    <label>Ambito<input name="a" list="ambiti3" value="${esc(e.ambito||'')}" placeholder="automatico: ${esc(ai.a)}"></label><datalist id="ambiti3">${knownAmbiti().map(a=>`<option value="${esc(a)}">`).join('')}</datalist>
-   <label>Ore previste<input name="pl" inputmode="decimal" value="${e.planned?esc(String(e.planned).replace('.',',')):''}" placeholder="es. 3 o 2,5"></label></div>
+   <label>Ore previste<input name="pl" inputmode="decimal" value="${e.planned?esc(String(e.planned).replace('.',',')):''}" placeholder="es. 3 o 2,5"></label><label>Pianificata fino al<input type="date" name="pu" value="${esc(e.until||'')}"></label></div>
    ${!e.ambito?`<p class="small mute" style="margin:-4px 0 0">Ambito automatico: <b>${esc(ai.a)}</b> (${esc(ai.why)}).</p>`:''}
    ${fieldsForm(defs().entry,e.fields,'fe_')}
    ${(()=>{const other=Object.entries(e.fields||{}).filter(([k])=>!defs().entry.some(d=>d.name===k));return other.length?`<p class="small mute" style="margin:0">Altre proprietà: ${other.map(([k,v])=>esc(k)+': '+esc(fstr(v))).join(' · ')}</p>`:''})()}
@@ -645,14 +726,15 @@ function editEntry(e,withTime,pre){const isNew=!e,now=Date.now();
     const ne={...cur,at:t0,title:f.t.trim(),project:f.p,tags,note:f.n,sessions:$('#tson').checked?ss:[],fields:readFields(defs().entry,f,'fe_',cur.fields)};
     if(f.a.trim())ne.ambito=f.a.trim();else delete ne.ambito;
     if(ph>0)ne.planned=ph;else delete ne.planned;
+    if(ph>0&&f.pu&&f.pu>dkey(t0))ne.until=f.pu;else delete ne.until;
     put(ne)})}
-function editPlan(date){const t=at(fromKey(date),'09:00');
-  modal(`<h2>Pianifica</h2><div class="grid2"><label>Progetto<select name="p">${popts('')}</select></label><label>Data<input type="date" name="d" value="${esc(date)}" required></label><label>Dalle<input type="time" name="o" value="09:00"></label><label>Ore previste<input name="h" inputmode="decimal" value="2" required></label></div>
+function editPlan(date,o){o=o||{};
+  modal(`<h2>Pianifica</h2><div class="grid2"><label>Progetto<select name="p">${popts(o.project||'')}</select></label><label>Dal<input type="date" name="d" value="${esc(date)}" required></label><label>Al (compreso)<input type="date" name="u" value="${esc(o.until||date)}"></label><label>Dalle<input type="time" name="o" value="09:00"></label><label>Ore previste in tutto<input name="h" inputmode="decimal" value="${o.until&&o.until!==date?8*Math.max(1,planDays({at:fromKey(date),until:o.until}).length):2}" required></label></div>
    <label>Cosa<input name="t" placeholder="Es. revisione computo"></label>
-   <p class="small mute" style="margin:0">Diventa una entry come le altre: quando la avvii dal planner, il tempo reale si registra nella stessa entry.</p>
+   <p class="small mute" style="margin:0">Diventa una entry come le altre: quando la avvii, il tempo reale si registra nella stessa entry. Se dura più giorni, le ore si dividono tra i giorni feriali.</p>
    <div class="row"><button>Salva</button><button type="button" class="ghost" data-a="close">Annulla</button></div>`,
   f=>{const h=parseFloat(String(f.h).replace(',','.'));if(!(h>0))return 'Indica le ore previste';const a=at(fromKey(f.d),f.o||'09:00');
-    put({id:newId(Date.now()),kind:'entry',at:a,sessions:[],title:f.t.trim(),project:f.p,tags:[],note:'',planned:h})})}
+    const e={id:newId(Date.now()),kind:'entry',at:a,sessions:[],title:f.t.trim(),project:f.p,tags:[],note:'',planned:h};if(f.u&&f.u>f.d)e.until=f.u;put(e)})}
 function editProj(p){modal(`<h2>Progetto</h2><label>Nome<input name="n" value="${esc(p.name)}" required></label><label>Commessa<input name="c" value="${esc(p.code||'')}"></label><label>Committente<input name="cl" value="${esc(p.client||'')}"></label>
    ${fieldsForm(defs().project,p.fields,'fp_')}
    <label>Ambito<input name="s" list="ambiti4" value="${esc(p.ambito||'lavoro')}"></label><datalist id="ambiti4">${knownAmbiti().map(a=>`<option value="${esc(a)}">`).join('')}</datalist>
@@ -670,10 +752,11 @@ function render(){if(!ready){$('#view').innerHTML=vWelcome();return}ctxBadge();r
   const ae=document.activeElement;
   if(view==='diario'&&$('#dres')&&ae&&ae.id==='dq'){dFill();return}
   if(ae&&$('#view').contains(ae)&&ae.matches('textarea,input:not([type=date]):not([type=search]):not([type=checkbox]):not([type=radio])')&&ae.value){pend=true;return}
-  const sc=$('#tkscroll'),keep=sc&&{k:lastTk,t:sc.scrollTop,l:sc.scrollLeft};
-  document.body.classList.toggle('wide',view==='tracker');
+  const sc=$('#tkscroll')||$('#pscroll'),keep=sc&&{k:lastTk,t:sc.scrollTop,l:sc.scrollLeft};
+  document.body.classList.toggle('wide',view==='tracker'||view==='planner');
   $('#view').innerHTML=V[view]();if(view==='diario')dFill();tick();hydrate();
-  const ns=$('#tkscroll');if(ns){const k=tkKey();if(keep&&keep.k===k){ns.scrollTop=keep.t;ns.scrollLeft=keep.l}else tkScrollTo(ns);lastTk=k}}
+  const ns=$('#tkscroll');if(ns){const k=tkKey();if(keep&&keep.k===k){ns.scrollTop=keep.t;ns.scrollLeft=keep.l}else tkScrollTo(ns);lastTk=k}
+  const np=$('#pscroll');if(np){const k='p:'+pz.zoom+':'+dkey(pRange()[0]);if(keep&&keep.k===k){np.scrollTop=keep.t;np.scrollLeft=keep.l}else pScrollTo(np);lastTk=k}}
 let lastTk='';
 function tick(){const r=running();if(!r)return;const s=Math.floor(dur(r)/1000),el=$('#elapsed');
   if(el)el.textContent=Math.floor(s/3600)+':'+pad(Math.floor(s/60)%60)+':'+pad(s%60);
@@ -713,8 +796,10 @@ document.addEventListener('click',ev=>{const b=ev.target.closest('[data-a]');if(
    pstart:async()=>{if(await startTimer({id,go:1}))location.hash='tracker'},
    eqprev:()=>{eqwk=addDays(eqwk,-7);render()},eqnext:()=>{eqwk=addDays(eqwk,7);render()},eqnow:()=>{eqwk=monday(Date.now());render()},
    slotadd:()=>editSlot(null),slotedit:()=>editSlot(docs[id]),slotdel:()=>{del(id);close()},budget:editBudget,preset,
-   wcopy:async()=>{const prev=plans().filter(p=>{const t=fromKey(p.date);return t>=addDays(wk,-7)&&t<wk});if(!prev.length){status('Nessuna pianificazione nella settimana precedente.');return}
-     for(const p of prev){const e=p.e;put({id:newId(Date.now()),kind:'entry',at:addDays(e.at,7),sessions:[],title:e.title,project:e.project,tags:[...(e.tags||[])],note:'',planned:e.planned,...(e.ambito?{ambito:e.ambito}:{})})}status(prev.length+' pianificazioni copiate.')},
+   wcopy:async()=>{const w=monday(fromKey(pday)),prev=list('entry').filter(e=>e.planned>0&&visible(e)&&e.at>=addDays(w,-7)&&e.at<w);if(!prev.length){status('Nessuna pianificazione nella settimana precedente.');return}
+     for(const e of prev){put({id:newId(addDays(e.at,7)),kind:'entry',at:addDays(e.at,7),sessions:[],title:e.title,project:e.project,tags:[...(e.tags||[])],note:'',planned:e.planned,...(e.until?{until:dkey(addDays(fromKey(e.until),7))}:{}),...(e.ambito?{ambito:e.ambito}:{})})}status(prev.length+' pianificazioni copiate.')},
+   pprev:()=>{pShift(-1);render()},pnext:()=>{pShift(1);render()},pnow:()=>{pday=dkey(Date.now());render()},pzoom:()=>{pz.zoom=b.dataset.v;savePz();render()},
+   ppick:()=>{const i=$('#ppick');try{i.showPicker()}catch(e){i.focus();i.click()}},
    theme:()=>{close();df={...DF0(),themes:[b.dataset.k]};dview='';dlimit=60;if(view!=='diario'||location.hash!=='#diario')location.hash='diario';else{render();window.scrollTo(0,0)}},
    tday:()=>{close();df={...DF0(),per:'custom',from:b.dataset.d,to:b.dataset.d};dview='';if(location.hash!=='#diario')location.hash='diario';else render()},
    dfday:()=>{const k=b.dataset.d;if(df.per==='custom'&&df.from===k&&df.to===k)setDf({per:'tutto',from:'',to:''});else setDf({per:'custom',from:k,to:k})},
@@ -755,6 +840,8 @@ document.addEventListener('input',ev=>{if(ev.target.id==='tinta'){setTinta(ev.ta
 document.addEventListener('change',ev=>{const t=ev.target;
   if(t.id==='dpick'&&t.value){day=t.value;render()}
   if(t.id==='tinta'){setTinta(t.value,true);render()}
+  if(t.id==='ppick'&&t.value){pday=t.value;render()}
+  if(t.id==='paddp'&&t.value){const p=t.value;t.value='';const ds=pRange(),td=dkey(Date.now());editPlan(ds.some(x=>dkey(x)===td)?td:dkey(ds[0]),{project:p})}
   if(t.id==='tkmode'){tk.mode=t.value;saveTk();render()}
   if(t.id==='dfp'&&t.value)setDf({projects:[...df.projects,t.value]});if(t.id==='dft'&&t.value)setDf({themes:[...df.themes,t.value]});
   if(t.id==='dfa')setDf({ambito:t.value});if(t.id==='dfd')setDf({per:t.value});if(t.id==='dff')setDf({from:t.value});if(t.id==='dfu')setDf({to:t.value});if(t.id==='dfs')setDf({solo:t.value});if(t.id==='dfc'&&t.value){const k=t.value;t.value='';chooseFieldValue(k)}

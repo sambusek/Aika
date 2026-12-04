@@ -49,6 +49,7 @@ Tutti i campi sono facoltativi.
 | `tag` | lista di tag. Anche `#tag` e `[[tema]]` scritti nel testo diventano temi dei Percorsi. |
 | `ambito` | classificazione (lavoro, privato, attivismo politico…). Se manca la decidono le regole. |
 | `pianificata` | ore previste: `3h`, `2h30`, `90m` o un numero. Una entry con `pianificata` compare nell'agenda; avviandola dal Planner, il tempo reale si registra nella stessa entry. |
+| `fino` | facoltativo, con `pianificata`: ultimo giorno (compreso) di una pianificazione che dura più giorni, come `2026-12-10`. Le ore previste si dividono in parti uguali tra i giorni feriali dell'intervallo (tra tutti i giorni, se cade solo nel fine settimana). |
 | `tipo` | `chiusura` per la chiusura della giornata. |
 | *altri campi* | campi personalizzati, per esempio `fase: cantiere` o `urgente: true` (vedi `campi:` in `aika.md`). Anche le proprietà aggiunte da altri programmi (per esempio `stato` o `aliases`) vengono lette come campi e conservate. |
 

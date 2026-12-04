@@ -67,7 +67,7 @@ export function writeMd(fm, body) {
 }
 
 // ---------- entry ----------
-export const ENTRY_KEYS = ['inizio', 'sessioni', 'fine', 'durata', 'titolo', 'progetto', 'tag', 'tags', 'ambito', 'pianificata', 'tipo'];
+export const ENTRY_KEYS = ['inizio', 'sessioni', 'fine', 'durata', 'titolo', 'progetto', 'tag', 'tags', 'ambito', 'pianificata', 'fino', 'tipo'];
 // projectId(nome) -> id del progetto (creandolo se serve)
 export function parseEntry(id, fm, body, projectId) {
   let note = String(body || '').replace(/^\s*\n/, '');
@@ -94,6 +94,8 @@ export function parseEntry(id, fm, body, projectId) {
   const e = { id, kind: 'entry', at, sessions, title, project: projectId(unlink(fm.progetto)), tags: list(fm.tag ?? fm.tags), note: note.replace(/\s+$/, '') };
   if (fm.ambito) e.ambito = String(fm.ambito).trim();
   const ph = parseHours(fm.pianificata); if (ph) e.planned = ph;
+  // pianificazione su più giorni: ultimo giorno compreso (AAAA-MM-GG)
+  if (fm.fino != null) { const f = fm.fino instanceof Date ? fm.fino.toISOString().slice(0, 10) : String(fm.fino).trim().slice(0, 10); if (/^\d{4}-\d{2}-\d{2}$/.test(f)) e.until = f; }
   if (fm.tipo) e.tipo = String(fm.tipo).trim();
   // tutte le altre proprietà sono campi personalizzati (anche quelli aggiunti da altri programmi): si conservano
   e.fields = {}; for (const [k, v] of Object.entries(fm)) if (!ENTRY_KEYS.includes(k) && v !== null && v !== undefined) e.fields[k] = v instanceof Date ? localIso(v) : v;
@@ -110,6 +112,7 @@ export function renderEntry(e, projectName, extra = {}) {
     tag: e.tags && e.tags.length ? e.tags : undefined,
     ambito: e.ambito || undefined,
     pianificata: e.planned ? fhours(e.planned) : undefined,
+    fino: e.until || undefined,
     tipo: e.tipo || undefined,
     ...Object.fromEntries(Object.entries(e.fields || {}).filter(([k]) => !ENTRY_KEYS.includes(k))),
     ...extra,

@@ -223,3 +223,20 @@ test('importa da Toggl: una entry per riga, committente nel progetto, ambito per
   assert.match(cfg, /nome: Unione\n\s+committente: Unione\n\s+colore: [^\n]+\n\s+ambito: attivismo politico/);
   const r2 = v.importToggl(rows, {}); assert.deepEqual(r2, { added: 0, skipped: 3, flagged: 0 });
 });
+
+test('pianificazione su più giorni: fino al giorno compreso', async () => {
+  const root = new FakeDir(), docs = {}, v = new Vault(root, docs); await v.load();
+  const id = v.newEntryId(T(7, 9, 0));
+  docs[id] = { id, kind: 'entry', at: T(7, 9, 0), sessions: [], title: 'Esecutivi controsoffitti', project: '', tags: [], note: '', planned: 16, until: '2026-12-10' };
+  v.save(docs[id]); await v.flush();
+  const txt = await get(root, id + '.md');
+  assert.match(txt, /pianificata: 16h\nfino: 2026-12-10\n/);
+  const d2 = {}, v2 = new Vault(root, d2); await v2.load();
+  assert.equal(d2[id].until, '2026-12-10');
+  assert.equal(d2[id].planned, 16);
+  assert.equal(d2[id].fields.fino, undefined);
+  // scritto a mano, anche come data YAML
+  await put(root, '261214-090000.md', '---\ninizio: 2026-12-14T09:00:00\npianificata: 8h\nfino: 2026-12-15\n---\n');
+  const d3 = {}, v3 = new Vault(root, d3); await v3.load();
+  assert.equal(d3['261214-090000'].until, '2026-12-15');
+});

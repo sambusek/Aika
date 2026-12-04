@@ -10,7 +10,7 @@ Un menu laterale (a sinistra; su telefono si apre con ☰) porta alle viste:
 
 - **Tracker**: impostato come Toggl Track. In alto il campo «Su cosa stai lavorando?» con progetto e pulsante play. Sotto, il calendario della settimana o del giorno: blocchi colorati per progetto, totali per giorno e per settimana, striscia dei progetti, appunti senza orario come cerchiolini. Col mouse si trascinano i blocchi (anche su un altro giorno), se ne allunga la fine e se ne disegnano di nuovi; col dito si tiene premuto un attimo. C'è anche la vista a elenco, e la chiusura della giornata.
 - **Aspetto**: automatico, chiaro, pastello o scuro; per il pastello si sceglie la tinta (otto proposte o un colore qualsiasi). Si imposta in Impostazioni e vale per il singolo dispositivo.
-- **Planner**: ore pianificate per progetto, giorno per giorno, contro quelle registrate; ▶ avvia il tempo sulla stessa entry.
+- **Planner**: timeline come Toggl Plan, con una riga per progetto e una barra per ogni pianificazione, anche su più giorni (`fino:`). Ha quattro livelli di zoom (Settimana, Mese, 3 mesi, Anno). Le barre si trascinano per spostarle, si allungano dal bordo destro, e se ne disegnano di nuove trascinando su una riga; la parte più scura di ogni barra è il tempo già registrato.
 - **Track & Plan**: la settimana ora per ora, con il pianificato (riquadri tratteggiati) sopra il registrato (barre piene).
 - **Diario**: tutte le entry, raggruppate per giorno, con filtri per testo, progetto, tag o tema, ambito, periodo e tipo; a lato il percorso del tema scelto, il calendario e "un mese fa / un anno fa". I filtri si salvano come **viste**, che compaiono nel menu.
 - **Equilibrio**: lavoro e resto della vita, fasce protette, budget delle ore stile YNAB, segnali settimanali.
