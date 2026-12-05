@@ -224,13 +224,14 @@ export class DropboxSync {
     }
     return acts;
   }
-  sync() {
-    if (this.running) { this.again = true; return this.running; }
+  // urgent: c'è una modifica fatta su questo dispositivo da caricare subito
+  sync(urgent) {
+    if (this.running) { this.again = true; if (urgent) this.urgent = true; return this.running; }
     this.running = (async () => {
       let changedLocal = false;
       try {
         do {
-          this.again = false;
+          this.again = false; this.urgent = false;
           this.set('sync', { done: 0, total: 0 });
           await this.loadStateOnce();
           const local = await this.scanLocal();
@@ -264,16 +265,22 @@ export class DropboxSync {
           };
           // gli scaricamenti vanno in parallelo (prima apertura su un dispositivo nuovo); caricamenti e cancellazioni uno alla volta
           const downs = acts.filter(a => a.t === 'down'), ups = acts.filter(a => a.t === 'up'), rest = acts.filter(a => a.t !== 'down' && a.t !== 'up');
-          // la configurazione prima di tutto, poi scaricamenti in parallelo
+          // la configurazione prima di tutto; poi le modifiche fatte qui (conflitti, cancellazioni, pochi caricamenti), così non aspettano in coda dietro a centinaia di scaricamenti
           for (const a of rest.filter(a => a.k === 'aika.md')) await step(a);
+          for (const a of rest.filter(a => a.k !== 'aika.md' && (a.t === 'conflict' || a.t === 'delremote'))) await step(a);
+          if (ups.length < 4 || (ups.length <= 50 && !this.api.uploadBatch)) { for (const a of ups) await step(a); ups.length = 0; }
+          else if (ups.length <= 100) { await this.uploadPart(ups.slice(), failed); done += ups.length; ups.length = 0; await this.saveState(); }
           // molti file da scaricare (dispositivo nuovo o rimasto indietro): prima si prova tutto in un unico archivio
           if (downs.length >= 300 && this.api.downloadZip) {
             const got = await this.bulkDown(downs);
             if (got.size) { done += got.size; this.counts.down -= got.size; changedLocal = true; this.set('sync', { done, total: work }); await this.saveState(); if (this.onChunk) try { await this.onChunk(); } catch (e) { /* */ } }
             for (let i = downs.length - 1; i >= 0; i--) if (got.has(downs[i].k)) downs.splice(i, 1);
           }
+          // se nel frattempo si cambia qualcosa su questo dispositivo, gli scaricamenti si fermano e il giro riparte subito:
+          // la modifica viene caricata per prima e gli scaricamenti riprendono da dove erano (quelli fatti restano)
           let next = 0;
-          await Promise.all([...Array(Math.min(6, downs.length))].map(async () => { while (next < downs.length) await step(downs[next++]); }));
+          await Promise.all([...Array(Math.min(6, downs.length))].map(async () => { while (next < downs.length && !this.urgent) await step(downs[next++]); }));
+          if (this.urgent && next < downs.length) { await this.saveState(); continue; }
           // caricamenti: a lotti quando sono tanti
           if (ups.length >= 4 && this.api.uploadBatch) {
             for (let i = 0; i < ups.length; i += 100) {
@@ -283,7 +290,7 @@ export class DropboxSync {
               await this.saveState();
             }
           } else for (const a of ups) await step(a);
-          for (const a of rest.filter(a => a.k !== 'aika.md')) await step(a);
+          for (const a of rest.filter(a => a.k !== 'aika.md' && a.t !== 'conflict' && a.t !== 'delremote')) await step(a);
           this.failed = failed;
           await this.saveState();
           this.pending = 0;

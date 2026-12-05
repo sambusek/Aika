@@ -182,3 +182,23 @@ test('cartella del vault su Dropbox: percorsi relativi verso la sincronizzazione
   const u = await api.upload('/261204-090000-ms.md', new Uint8Array(1));
   assert.equal(calls[2][1].path, '/Aika team UT/261204-090000-ms.md'); assert.equal(u.path_display, '/261204-090000-ms.md');
 });
+
+test('le modifiche fatte qui non aspettano dietro a centinaia di scaricamenti', async () => {
+  const { root, dbx, sync } = await setup();
+  await dbx.set('/261205-124616.md', 'in corso'); await sync.sync();
+  for (let i = 0; i < 60; i++) await dbx.set(`/2401${String(i).padStart(2, '0')}-100000.md`, 'vecchia ' + i);
+  // stesso file cambiato su entrambi i dispositivi: il conflitto si risolve prima degli scaricamenti
+  await put(root, '261205-124616.md', 'fermata alle 13:50'); await dbx.set('/261205-124616.md', 'fermata alle 17:28');
+  const order = []; const dl = dbx.download.bind(dbx);
+  dbx.download = async p => { order.push(p); if (order.length === 5) { await put(root, '261205-180000.md', 'nuova dal telefono'); sync.sync(true); } return dl(p); };
+  let upAt = -1; const up = dbx.upload.bind(dbx); dbx.upload = async (p, d, r) => { if (p === '/261205-180000.md') upAt = order.length; return up(p, d, r); };
+  dbx.uploadBatch = async items => Promise.all(items.map(async it => { try { return { ok: true, meta: await dbx.upload(it.path, it.data, it.rev) }; } catch (e) { return { error: e.message }; } }));
+  await sync.sync();
+  assert.equal(order[0], '/261205-124616.md', 'prima il conflitto');
+  assert.ok(upAt > 0 && upAt < 30, 'caricata a metà degli scaricamenti (' + upAt + ')');
+  assert.equal(await get(root, '261205-124616.md'), 'fermata alle 17:28');
+  assert.ok(tree(root).some(p => /copia in conflitto/.test(p)), 'la versione del telefono resta come copia');
+  // la entry nuova arriva su Dropbox prima che finiscano gli scaricamenti, e alla fine c'è tutto
+  assert.equal(dbx.text('261205-180000.md'), 'nuova dal telefono');
+  assert.equal(tree(root).filter(p => /^2401/.test(p)).length, 60);
+});

@@ -1294,16 +1294,16 @@ async function openDropbox(){
   runSync();
 }
 async function openSavedTeams(){if(!dbxFull())return;for(const c of savedTeams()){try{await openTeam(c)}catch(e){console.warn('team',e)}}whoBadge()}
-async function runSync(manual){
+async function runSync(manual,urgent){
   if(!sync)return;clearTimeout(syncTimer);
   if(vault)await vault.flush();
-  const changed=await sync.sync();
+  const changed=await sync.sync(urgent);
   if(changed&&vault)await vault.rescan();
-  for(const t of teams){await t.v.flush();try{if(await t.sync.sync())await t.v.rescan()}catch(e){console.warn(e)}}
+  for(const t of teams){await t.v.flush();try{if(await t.sync.sync(urgent))await t.v.rescan()}catch(e){console.warn(e)}}
   if(manual)status(sync.status==='ok'?'Sincronizzato con Dropbox.':sync.error||'');
   if(view==='impostazioni'&&!$('#ov').classList.contains('on'))render();
 }
-function scheduleSync(){clearTimeout(syncTimer);syncTimer=setTimeout(runSync,2500)}
+function scheduleSync(){clearTimeout(syncTimer);syncTimer=setTimeout(()=>runSync(false,true),2500)}
 function dbxLine(){if(!sync)return '';const s=sync,smp=s.status==='sync'&&s.sample?`<br><span class="small mute" style="overflow-wrap:anywhere">${Object.entries(s.sample).map(([t,l])=>`${{down:'da scaricare',up:'da caricare',conflict:'da confrontare',delremote:'da cancellare su Dropbox',dellocal:'da cancellare qui'}[t]||t}: ${l.map(esc).join(', ')}`).join(' · ')}</span>`:'';return (s.status==='ok'?`Ultima sincronizzazione: ${hm(s.last)}.`:s.status==='offline'?`Senza rete: ${s.pending||'le'} modifiche in attesa, partiranno appena torna la connessione.`:s.status==='auth'?'Accesso scaduto: ricollega Dropbox.':s.status==='error'?'Errore: '+esc(s.error):s.total?`Sincronizzazione in corso: ${s.done} file su ${s.total}${s.counts?` (restano ${[s.counts.down&&s.counts.down+' da scaricare',s.counts.up&&s.counts.up+' da caricare',s.counts.conflict&&s.counts.conflict+' da confrontare',s.counts.del&&s.counts.del+' da cancellare'].filter(Boolean).join(', ')||'pochi'})`:''}. Puoi continuare a usare Aika; se chiudi l’app riprende da dove era rimasta, ma va avanti solo mentre è aperta.`:'Sincronizzazione in corso…')+smp}
 function badge(){const all=[sync,...teams.map(t=>t.sync)].filter(Boolean);if(!all.length)return;
   const run=all.filter(x=>x.status==='sync'),err=all.find(x=>x.status==='error'),au=all.find(x=>x.status==='auth'),off=all.filter(x=>x.status==='offline');
