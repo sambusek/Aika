@@ -1209,7 +1209,21 @@ function skThumbs(note){const names=[...String(note||'').matchAll(/!\[\[([^\]\n]
 function insertEmbed(name){const t=$('#nt');if(!t)return;const s='\n![['+name+']]\n',p=t.selectionStart??t.value.length;t.value=t.value.slice(0,p)+s+t.value.slice(p);
   const l=$('#sklist');if(l)l.innerHTML=skThumbs(t.value);status('Schizzo salvato: ricordati di salvare anche la voce.')}
 function hydrate(){if(!vault)return;document.querySelectorAll('img.sk:not([data-l])').forEach(async img=>{img.dataset.l='1';const sv=[vault,...teams.map(t=>t.v)].find(v=>v&&v.assetPath(img.dataset.file))||vault,u=await assetUrl(sv,img.dataset.file);if(u)img.src=u;else{img.alt='Schizzo non trovato: '+img.dataset.file;img.classList.add('miss')}})}
-new MutationObserver(()=>hydrate()).observe(document.body,{childList:true,subtree:true});
+/* scelta dell'ora sul telefono: la finestra nativa di Android taglia i pulsanti, quindi Aika usa la sua (stessa grafica dell'app) */
+const coarse=window.matchMedia&&matchMedia('(pointer: coarse)').matches;
+function timeInputs(){if(!coarse)return;document.querySelectorAll('input[type=time]:not([data-tp])').forEach(i=>{i.dataset.tp='1';i.type='text';i.readOnly=true;i.inputMode='none';i.classList.add('tpin');if(!i.placeholder)i.placeholder='--:--'})}
+function timePicker(inp){const [h0,m0]=(inp.value||hm(Date.now())).split(':').map(Number),ov=document.createElement('div');ov.className='tpov';
+  const col=(n,cur,step)=>[...Array(n)].map((_,v)=>`<button type="button" data-v="${v}" class="${v===cur?'on':''}">${pad(v)}</button>`).join('');
+  ov.innerHTML=`<div class="tpbox" role="dialog" aria-label="Scegli l’ora"><div class="tpcols"><div class="tpcol" data-k="h" aria-label="Ore">${col(24,h0)}</div><div class="tpsep">:</div><div class="tpcol" data-k="m" aria-label="Minuti">${col(60,m0)}</div></div>
+   <div class="tpact"><button type="button" class="ghost" data-t="now">Adesso</button><span class="edsp"></span><button type="button" class="ghost" data-t="x">Annulla</button><button type="button" data-t="ok">OK</button></div></div>`;
+  document.body.appendChild(ov);let h=h0,m=m0;
+  ov.querySelectorAll('.tpcol').forEach(c=>{const on=c.querySelector('.on');if(on)c.scrollTop=on.offsetTop-c.clientHeight/2+on.offsetHeight/2});
+  const done=v=>{if(v!=null){inp.value=v;inp.dispatchEvent(new Event('input',{bubbles:true}));inp.dispatchEvent(new Event('change',{bubbles:true}))}ov.remove();inp.focus({preventScroll:true})};
+  ov.addEventListener('click',ev=>{const b=ev.target.closest('button');if(ev.target===ov)return done(null);if(!b)return;
+    if(b.dataset.v!=null){const c=b.closest('.tpcol');c.querySelectorAll('.on').forEach(x=>x.classList.remove('on'));b.classList.add('on');if(c.dataset.k==='h')h=+b.dataset.v;else m=+b.dataset.v;return}
+    if(b.dataset.t==='now')return done(hm(Date.now()));if(b.dataset.t==='x')return done(null);done(pad(h)+':'+pad(m))})}
+document.addEventListener('click',ev=>{const i=ev.target.closest&&ev.target.closest('input.tpin');if(i&&!i.disabled){ev.preventDefault();timePicker(i)}},true);
+new MutationObserver(()=>{hydrate();timeInputs()}).observe(document.body,{childList:true,subtree:true});
 
 /* ---------- vault: apertura, esportazione, importazione ---------- */
 let saved=null;

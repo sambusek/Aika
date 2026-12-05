@@ -508,3 +508,14 @@ ul.md{margin:2px 0;padding-left:1.3em}ul.md li{margin:1px 0}
 .mlist{display:grid;gap:6px}.mrow{display:grid;grid-template-columns:1.2fr 70px 1.6fr 140px;gap:6px}.mrow input,.mrow select{min-height:40px}
 @media(max-width:600px){.mrow{grid-template-columns:1fr 70px;}.mrow input[type=email]{grid-column:1/-1}.mrow select{grid-column:1/-1}}
 .whob{display:inline-flex;align-items:center;min-height:34px;padding:0 12px;border-radius:17px;border:1px solid var(--line);background:transparent;color:var(--ink);font-weight:700;font-size:14px}.whob.on{background:var(--ink);color:var(--bg)}.whob[hidden]{display:none}
+
+/* scelta dell'ora (telefono) */
+input.tpin{cursor:pointer;caret-color:transparent}
+.tpov{position:fixed;inset:0;z-index:60;background:rgb(0 0 0/.45);display:flex;align-items:flex-end;justify-content:center}
+.tpbox{background:var(--bg);color:var(--ink);width:min(420px,100%);border-radius:16px 16px 0 0;padding:16px 16px calc(16px + env(safe-area-inset-bottom));box-shadow:0 -8px 30px rgb(0 0 0/.3)}
+.tpcols{display:flex;align-items:stretch;justify-content:center;gap:6px}
+.tpcol{position:relative;height:240px;overflow-y:auto;width:90px;display:flex;flex-direction:column;gap:2px;scroll-snap-type:y proximity;overscroll-behavior:contain}
+.tpcol button{min-height:46px;font-size:22px;font-variant-numeric:tabular-nums;background:transparent;color:var(--ink);border:0;border-radius:10px;scroll-snap-align:center;flex:none}
+.tpcol button.on{background:var(--ink);color:var(--bg);font-weight:700}
+.tpsep{align-self:center;font-size:28px;font-weight:700}
+.tpact{display:flex;align-items:center;gap:8px;margin-top:14px}.tpact button{min-height:44px;padding:0 16px}
