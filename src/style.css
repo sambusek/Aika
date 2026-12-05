@@ -98,7 +98,7 @@ pre.copy{white-space:pre-wrap;background:var(--plane);padding:12px;max-height:30
 .track i{position:absolute;top:0;bottom:0}.track .sl,.sl0{background:repeating-linear-gradient(135deg,var(--line) 0 4px,transparent 4px 8px)}
 .track .en{top:5px;bottom:5px;border-radius:1px}.track .vi{top:5px;bottom:5px;background:#e03131}
 .sl0{display:inline-block;width:14px;height:10px;border:1px solid var(--line)}
-.tb{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}.tb th,.tb td{padding:8px 10px;border-top:1px solid var(--line);text-align:left;white-space:nowrap}.tb th{font-size:14px;color:var(--mute);font-weight:500}.tb .r{text-align:right}
+.tbl{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}.tbl th,.tbl td{padding:8px 10px;border-top:1px solid var(--line);text-align:left;white-space:nowrap}.tbl th{font-size:14px;color:var(--mute);font-weight:500}.tbl .r{text-align:right}
 .warn{margin-top:12px;font-weight:500}
 .dot{width:10px;height:10px;border-radius:50%;background:currentColor;display:inline-block}
 
