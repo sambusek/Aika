@@ -1045,7 +1045,9 @@ function editEntry(e,withTime,pre){const isNew=!e,now=Date.now();
    </details></div>`,
   f=>{const t0=f.d===dkey(e.at)&&f.h===hm(e.at)?e.at:new Date(f.d+'T'+f.h).getTime();if(isNaN(t0))return 'Data o ora non valida';
     const rows=[...document.querySelectorAll('#seslist .ses')].map(r=>r.dataset.i),ss=[];
-    for(const i of rows){const d=f['sd'+i],a=new Date(d+'T'+f['ss'+i]).getTime();if(isNaN(a))return 'Sessione non valida';let b=f['se'+i]?new Date(d+'T'+f['se'+i]).getTime():null;if(b!==null&&b<=a)b=addDays(b,1);ss.push([a,b])}
+    for(const i of rows){const d=f['sd'+i],o=(e.sessions||[])[+i];let a=new Date(d+'T'+f['ss'+i]).getTime();if(isNaN(a))return 'Sessione non valida';let b=f['se'+i]?new Date(d+'T'+f['se'+i]).getTime():null;if(b!==null&&b<=a)b=addDays(b,1);
+      // orari non toccati: si tengono quelli originali (con i secondi), così aprire e chiudere l'editor non cambia il file e non crea conflitti
+      if(o&&Math.floor(a/60000)===Math.floor(o[0]/60000))a=o[0];if(o&&o[1]&&b!==null&&Math.floor(b/60000)===Math.floor(o[1]/60000))b=o[1];ss.push([a,b])}
     ss.sort((x,y)=>x[0]-y[0]);
     if(ss.slice(0,-1).some(s=>!s[1]))return 'Solo l’ultima sessione può essere ancora in corso';
     const open=ss.length&&!ss[ss.length-1][1];const r=running();
