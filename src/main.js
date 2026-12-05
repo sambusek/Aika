@@ -402,7 +402,7 @@ function tkList(ds){const now=Date.now(),first=e=>{const s=(e.sessions||[]);retu
 function vTracker(){const ds=tkDays(),now=Date.now(),a=ds[0],b=addDays(ds[ds.length-1],1),r=running();
   const ss=segs().filter(x=>x.start<b&&(x.end||now)>a).map(x=>({...x,ms:inSpan(x,a,b,now)})),tot=ss.reduce((s,x)=>s+x.ms,0);
   const base=r&&r.start>=a&&r.start<b?tot-inSpan(r,a,b,now):null;
-  return `${tkTop()}${tkBar(ds,tot,base)}${tkStrip(ss)}${tk.tab==='list'?tkList(ds):tkGrid(ds)}`}
+  return `<div class="tkstick">${tkTop()}${tkBar(ds,tot,base)}${tk.tab==='list'?'':tkStrip(ss)}</div>${tk.tab==='list'?tkStrip(ss):''}${tk.tab==='list'?tkList(ds):tkGrid(ds)}`}
 
 function closeDay(k){const c=closeOf(k);
   modal(`<h2>Chiudi la giornata</h2><p class="small mute" style="margin:0">${esc(fday(fromKey(k),{weekday:'long',day:'numeric',month:'long'}))}</p>${mdBar()}<textarea name="c" id="nt" style="min-height:160px" placeholder="Cosa lascio in sospeso, cosa riprendo domani, cosa è andato bene. Anche qui puoi usare [[temi]] e #tag.">${esc(c&&c.note)}</textarea>
@@ -410,6 +410,11 @@ function closeDay(k){const c=closeOf(k);
   f=>{const txt=(f.c||'').trim(),now=Date.now();if(c){if(txt)put({...c,note:txt});else del(c.id)}else if(txt){const t=k===dkey(now)?now:at(fromKey(k),'20:00');put({id:newId(t),kind:'entry',at:t,sessions:[],title:'Chiusura della giornata',project:'',tags:[],note:txt,tipo:'chiusura'})}})}
 
 // posizione iniziale del calendario: dalla prima attività del periodo, o da poco prima di adesso
+// calendario del tracker alto quanto lo spazio sotto la barra fissa, così le intestazioni dei giorni restano visibili
+function fitTk(){const st=document.querySelector('.tkstick'),sc=$('#tkscroll');if(!st||!sc)return;
+  if(getComputedStyle(st).position!=='sticky'){sc.style.maxHeight='';return}
+  const top=sc.getBoundingClientRect().top+scrollY-st.getBoundingClientRect().top-scrollY;sc.style.maxHeight=Math.max(320,innerHeight-top-16)+'px'}
+addEventListener('resize',()=>fitTk());
 function tkScrollTo(sc){const ds=tkDays(),now=Date.now(),a=ds[0],b=addDays(ds[ds.length-1],1);let h=24;
   segs().forEach(x=>{if(x.start<b&&(x.end||now)>a){const d0=fromKey(dkey(Math.max(x.start,a)));h=Math.min(h,(Math.max(x.start,a)-d0)/H)}});
   if(h===24)h=8;const tdc=ds.findIndex(t=>dkey(t)===dkey(now));if(tdc>=0){const hn=(now-fromKey(dkey(now)))/H;if(hn-h>(sc.clientHeight-60)/PXH)h=hn-4}
@@ -1093,7 +1098,7 @@ function render(){if(!ready){$('#view').innerHTML=vWelcome();return}ctxBadge();r
   document.body.classList.toggle('wide',view==='tracker'||view==='planner'||view==='report');
   warnBadge();whoBadge();
   $('#view').innerHTML=V[view]();if(view==='diario')dFill();tick();hydrate();
-  const ns=$('#tkscroll');if(ns){const k=tkKey();if(keep&&keep.k===k){ns.scrollTop=keep.t;ns.scrollLeft=keep.l}else tkScrollTo(ns);lastTk=k}
+  const ns=$('#tkscroll');fitTk();if(ns){const k=tkKey();if(keep&&keep.k===k){ns.scrollTop=keep.t;ns.scrollLeft=keep.l}else tkScrollTo(ns);lastTk=k}
   const np=$('#pscroll');if(np){const k='p:'+pz.zoom+':'+dkey(pRange()[0]);if(keep&&keep.k===k){np.scrollTop=keep.t;np.scrollLeft=keep.l}else pScrollTo(np);lastTk=k}}
 let lastTk='';
 function tick(){const r=running();if(!r)return;const s=Math.floor(dur(r)/1000),el=$('#elapsed');

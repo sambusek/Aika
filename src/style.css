@@ -519,3 +519,9 @@ input.tpin{cursor:pointer;caret-color:transparent}
 .tpcol button.on{background:var(--ink);color:var(--bg);font-weight:700}
 .tpsep{align-self:center;font-size:28px;font-weight:700}
 .tpact{display:flex;align-items:center;gap:8px;margin-top:14px}.tpact button{min-height:44px;padding:0 16px}
+
+/* tracker: timer e barra del periodo restano in alto mentre si scorre (sul telefono no: lo spazio serve al calendario) */
+.tkstick{position:sticky;top:0;z-index:15;background:var(--bg);margin:-24px calc(-1 * max(3vw,16px)) 0;padding:16px max(3vw,16px) 1px;border-bottom:1px solid transparent}
+.tkstick .tkbar{margin-bottom:10px}
+@media(max-width:900px){.tkstick{position:static;margin:0;padding:0;border:0}}
+@media(min-width:901px){main:has(#tkscroll){padding-bottom:12px}}
