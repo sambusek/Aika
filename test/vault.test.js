@@ -254,10 +254,12 @@ test('copie in conflitto: si tolgono solo quelle uguali all’originale', async 
   await put(root, '261204-090000 (copia in conflitto di Aika 2026-12-04 1002).md', '---\ntitolo: A\ninizio: 2026-12-04T09:00:00\n---\nTesto\n');
   await put(root, '261204-100000.md', '---\ninizio: 2026-12-04T10:00:00\ntitolo: B\n---\n');
   await put(root, '261204-100000 (copia in conflitto di Aika 2026-12-04 1002).md', '---\ninizio: 2026-12-04T10:00:00\ntitolo: B diverso\n---\n');
+  await put(root, '261204-110000.md', '---\ninizio: 2026-12-04T11:00:00\ntitolo: C\n---\n');
+  await put(root, '261204-110000 (copia in conflitto di Aika 2026-12-05 1809).md', '');
   const docs = {}, v = new Vault(root, docs); await v.load();
-  assert.equal(v.conflicts.length, 2);
+  assert.equal(v.conflicts.length, 3);
   const r = await v.cleanConflicts();
-  assert.deepEqual(r, { removed: 1, left: 1 });
+  assert.deepEqual(r, { removed: 2, left: 1 });
   assert.ok(tree(root).includes('261204-100000 (copia in conflitto di Aika 2026-12-04 1002).md'));
 });
 

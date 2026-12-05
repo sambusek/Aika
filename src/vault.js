@@ -270,7 +270,8 @@ export class Vault {
       const orig = path.replace(/\s*\((?:[^)]*conflicted copy[^)]*|[^)]*copia in conflitto[^)]*)\)/i, '');
       if (orig === path) continue;
       let a, b; try { a = await (await readFile(this.root, path)).text(); b = await (await readFile(this.root, orig)).text(); } catch (e) { continue; }
-      const same = a === b || (/\.md$/i.test(path) && norm(a) === norm(b));
+      // uguale all'originale, oppure vuota (resto di uno scaricamento interrotto: non c'è niente da perdere)
+      const same = !a.trim() || a === b || (/\.md$/i.test(path) && norm(a) === norm(b));
       if (same) { await removeFile(this.root, path); removed++; }
     }
     await this.rescan();

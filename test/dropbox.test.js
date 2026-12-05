@@ -202,3 +202,16 @@ test('le modifiche fatte qui non aspettano dietro a centinaia di scaricamenti', 
   assert.equal(dbx.text('261205-180000.md'), 'nuova dal telefono');
   assert.equal(tree(root).filter(p => /^2401/.test(p)).length, 60);
 });
+
+test('file vuoto lasciato da uno scaricamento interrotto: si riscarica, niente copia in conflitto', async () => {
+  const { root, dbx, sync } = await setup();
+  await dbx.set('/250422-164500.md', 'vecchia'); await sync.sync();
+  await dbx.set('/250422-164500.md', 'entry vera');
+  await put(root, '250422-164500.md', ''); await put(root, '220115-151829.md', '');
+  await dbx.set('/220115-151829.md', 'mai scaricata');
+  await sync.sync();
+  assert.equal(await get(root, '250422-164500.md'), 'entry vera');
+  assert.equal(await get(root, '220115-151829.md'), 'mai scaricata');
+  assert.ok(!tree(root).some(p => /copia in conflitto/.test(p)));
+  assert.equal(dbx.text('250422-164500.md'), 'entry vera', 'il file vuoto non si carica mai');
+});

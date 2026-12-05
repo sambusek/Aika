@@ -180,7 +180,7 @@ export class DropboxSync {
     for (let i = 0; i < list.length; i++) {
       const f = list[i], file = files[i], k = key(f.path), old = this.st.local[k];
       const hash = old && old.mod === file.lastModified && old.size === file.size ? old.hash : await contentHash(new Uint8Array(await file.arrayBuffer()));
-      out[k] = { path: f.path, hash };
+      out[k] = { path: f.path, hash, empty: file.size === 0 };
       cache[k] = { mod: file.lastModified, size: file.size, hash };
     }
     this.st.local = cache;
@@ -210,6 +210,8 @@ export class DropboxSync {
       if (k.split('/').some(s => s.startsWith('.'))) continue;
       const L = local[k], R = this.st.remote[k], B = this.st.base[k];
       if (L && R && L.hash === R.hash) { if (B !== L.hash) acts.push({ t: 'same', k, hash: L.hash }); continue; }
+      // file vuoto qui: è uno scaricamento interrotto (app chiusa a metà), non una modifica. Mai caricarlo né farne una copia in conflitto
+      if (L && L.empty && !/^\.|\.csv$/i.test(k)) { if (R) acts.push({ t: 'down', k, path: R.path }); continue; }
       if (L && R) {
         if (B && L.hash === B) acts.push({ t: 'down', k, path: R.path });
         else if (B && R.hash === B) acts.push({ t: 'up', k, path: L.path, rev: R.rev });
