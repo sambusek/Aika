@@ -1313,7 +1313,7 @@ async function runSync(manual,urgent){
 }
 // start, stop e pause partono subito (syncNow); le altre modifiche aspettano un attimo per caricarne più insieme
 let syncNow=0;
-function scheduleSync(){clearTimeout(syncTimer);syncTimer=setTimeout(()=>runSync(false,true),Date.now()<syncNow?0:2500)}
+function scheduleSync(){clearTimeout(syncTimer);syncTimer=setTimeout(()=>runSync(false,true),Date.now()<syncNow?0:1200)}
 function timerChanged(){if(!sync)return;syncNow=Date.now()+3000;if(vault)vault.flush();for(const t of teams)t.v.flush()}
 const allSyncs=()=>[sync,...teams.map(t=>t.sync)].filter(Boolean);
 // modifiche fatte qui e non ancora su Dropbox (anche quelle non ancora scritte su disco)
