@@ -526,3 +526,13 @@ input.tpin{cursor:pointer;caret-color:transparent}
 .tkstick .tkbar{margin-bottom:10px}
 @media(max-width:900px){.tkstick{position:static;margin:0;padding:0;border:0}}
 @media(min-width:901px){main:has(#tkscroll){padding-bottom:12px}}
+
+/* avviso di sincronizzazione in basso */
+#syncnote{position:fixed;left:12px;right:12px;margin:0 auto;width:fit-content;bottom:calc(16px + env(safe-area-inset-bottom));z-index:70;max-width:560px;display:flex;gap:10px;align-items:center;padding:10px 16px;border-radius:14px;font-size:14px;line-height:1.35;box-shadow:0 6px 24px rgb(0 0 0/.18);cursor:pointer;background:var(--ink);color:var(--bg)}
+#syncnote[hidden]{display:none}
+#syncnote.busy,#syncnote.warn{background:color-mix(in srgb,var(--acc) 40%,var(--plane));color:var(--ink);border:1px solid var(--acc)}
+#syncnote.err{background:#e03131;color:#fff}
+#syncnote.info{background:var(--plane);color:var(--ink);border:1px solid var(--line)}
+#syncnote .spin{flex:none;width:14px;height:14px;border-radius:50%;border:2px solid currentColor;border-right-color:transparent;animation:snspin .8s linear infinite}
+@keyframes snspin{to{transform:rotate(360deg)}}
+@media (prefers-reduced-motion:reduce){#syncnote .spin{animation:none}}
