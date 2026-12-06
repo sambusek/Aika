@@ -270,3 +270,23 @@ test('dopo un giro riuscito il contatore si azzera', async () => {
   await sync.sync();
   assert.equal(sync.unsynced, 0);
 });
+
+test('pacco: un dispositivo nuovo scarica un solo archivio invece di centinaia di file', async () => {
+  const { root, dbx, sync } = await setup();
+  const raw = dbx.upload.bind(dbx);
+  dbx.upload = async (path, data, rev) => { if (!/pacco/.test(path)) return raw(path, data, rev); const f = await dbx.set(path, ''); f.data = data; f.content_hash = await contentHash(data); return { path_display: f.path_display, rev: f.rev, content_hash: f.content_hash }; };
+  await dbx.set('/aika.md', 'config');
+  for (let i = 0; i < 150; i++) await dbx.set(`/2412${String(i % 28 + 1).padStart(2, '0')}-${String(100000 + i)}.md`, 'entry ' + i);
+  await sync.sync();
+  assert.ok(await sync.refreshPack(true), 'pacco creato');
+  assert.ok(dbx.files.has('/.aika-pacco.zip'));
+  await dbx.set('/241201-100000.md', 'cambiata dopo il pacco');
+  // dispositivo nuovo
+  const root2 = new FakeDir(), sync2 = new DropboxSync(root2, dbx);
+  let downloads = 0; const dl = dbx.download.bind(dbx); dbx.download = async p => { downloads++; return dl(p); };
+  await sync2.sync();
+  assert.ok(downloads <= 3, 'scaricamenti: ' + downloads);
+  assert.equal(await get(root2, '241201-100000.md'), 'cambiata dopo il pacco');
+  assert.equal(await get(root2, '241202-100001.md'), 'entry 1');
+  assert.ok(!tree(root2).some(p => /pacco/.test(p)), 'il pacco non finisce tra i file del vault');
+});

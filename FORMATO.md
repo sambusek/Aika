@@ -206,3 +206,7 @@ membri:
 ## Note sulla sincronizzazione tra dispositivi
 
 Aprire il vault non riscrive `aika.md`: se una entry cita un progetto che in `aika.md` non c'è (per esempio perché la configurazione non è ancora arrivata da Dropbox), Aika lo usa in memoria e lo scrive in `aika.md` solo quando modifichi la configurazione. Così due dispositivi non si contendono lo stesso file.
+
+## Pacco per i dispositivi nuovi (`.aika-pacco.zip`)
+
+File ricavato, nascosto (comincia con un punto, quindi Obsidian e Aika non lo trattano come nota): un archivio zip con tutte le entry e `aika.md`, rifatto al massimo una volta alla settimana da un dispositivo allineato. Un dispositivo nuovo lo scarica con una sola richiesta invece di migliaia; ogni file preso dal pacco viene controllato con il `content_hash` di Dropbox e quelli cambiati dopo si scaricano uno per uno. Si può cancellare in qualsiasi momento: Aika lo rifà.

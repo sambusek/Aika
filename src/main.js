@@ -179,7 +179,7 @@ async function openTeam(cfg,{first}={}){
   teams.push(t);storeTeams();
   let empty=true;for await(const [n] of root.entries())if(!n.startsWith('.')){empty=false;break}
   if(empty||first){status(`Scarico il vault di team «${t.name}»…`);try{await t.sync.sync()}catch(e){}}
-  await v.load();mergeTeam(t);storeTeams();render();if(!empty)t.sync.sync().then(ch=>{if(ch)v.rescan()});if(!document.hidden)t.sync.watch(()=>runSync());status('');return t}
+  await v.load();mergeTeam(t);storeTeams();render();if(!empty)t.sync.sync().then(ch=>{if(ch)v.rescan()});if(!document.hidden)t.sync.watch(()=>runSync(false,true));status('');return t}
 async function forgetTeam(t){if(!window.confirm(`Togliere «${t.name}» da questo dispositivo? I file restano su Dropbox e per gli altri membri.`))return;
   const i=teams.indexOf(t);if(i>=0)teams.splice(i,1);for(const [k,o] of Object.entries(docs))if(o&&o.vault===t.id)delete docs[k];storeTeams();
   try{const r=await navigator.storage.getDirectory();await r.removeEntry('Aika-team-'+t.id,{recursive:true})}catch(e){}VER++;render()}
@@ -1318,7 +1318,7 @@ function timerChanged(){if(!sync)return;syncNow=Date.now()+3000;if(vault)vault.f
 const allSyncs=()=>[sync,...teams.map(t=>t.sync)].filter(Boolean);
 // modifiche fatte qui e non ancora su Dropbox (anche quelle non ancora scritte su disco)
 const unsynced=()=>allSyncs().reduce((n,s)=>n+s.unsynced,0)+(vault&&vault.unsaved?1:0)+teams.filter(t=>t.v.unsaved).length;
-function watchAll(){if(document.hidden)return;for(const s of allSyncs())s.watch(()=>runSync())}
+function watchAll(){if(document.hidden)return;for(const s of allSyncs())s.watch(()=>runSync(false,true))}
 // l'app si chiude o va in background: si scrive su disco e si carica subito ciò che manca (richieste che sopravvivono alla chiusura)
 async function pushOut(){if(!sync)return;try{if(vault)await vault.flush();for(const t of teams)await t.v.flush();await Promise.all(allSyncs().map(s=>s.quickPush()));badge()}catch(e){console.warn('invio rapido',e)}}
 function dbxLine(){if(!sync)return '';const s=sync,smp=s.status==='sync'&&s.sample?`<br><span class="small mute" style="overflow-wrap:anywhere">${Object.entries(s.sample).map(([t,l])=>`${{down:'da scaricare',up:'da caricare',conflict:'da confrontare',delremote:'da cancellare su Dropbox',dellocal:'da cancellare qui'}[t]||t}: ${l.map(esc).join(', ')}`).join(' · ')}</span>`:'';return (s.status==='ok'?`Ultima sincronizzazione: ${hm(s.last)}.`:s.status==='offline'?`Senza rete: ${s.pending||'le'} modifiche in attesa, partiranno appena torna la connessione.`:s.status==='auth'?'Accesso scaduto: ricollega Dropbox.':s.status==='error'?'Errore: '+esc(s.error):s.total?`Sincronizzazione in corso: ${s.done} file su ${s.total}${s.counts?` (restano ${[s.counts.down&&s.counts.down+' da scaricare',s.counts.up&&s.counts.up+' da caricare',s.counts.conflict&&s.counts.conflict+' da confrontare',s.counts.del&&s.counts.del+' da cancellare'].filter(Boolean).join(', ')||'pochi'})`:''}. Puoi continuare a usare Aika; se chiudi l’app riprende da dove era rimasta, ma va avanti solo mentre è aperta.`:'Sincronizzazione in corso…')+smp}

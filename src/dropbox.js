@@ -1,4 +1,4 @@
-import { unzipSync } from 'fflate';
+import { unzipSync, zipSync } from 'fflate';
 // Aika — collegamento diretto a Dropbox, con copia locale per lavorare offline.
 //
 // Il vault vive in una copia locale nel browser (OPFS): Aika legge e scrive lì,
@@ -31,6 +31,8 @@ export async function contentHash(data) {
 }
 const key = p => p.replace(/^\/+/, '').toLowerCase();
 // precedenza: prima la configurazione, poi le entry dalla più recente (il nome è la data), poi il resto
+// pacco: tutte le entry in un solo archivio su Dropbox, così un dispositivo nuovo scarica un file invece di migliaia (ricavato: si rifà da solo)
+export const PACK = '.aika-pacco.zip';
 const prio = k => k === 'aika.md' ? 0 : /^\d{6}-\d{6}/.test(k) ? 1 : 2;
 const pad = n => String(n).padStart(2, '0');
 
@@ -359,7 +361,7 @@ export class DropboxSync {
           if (ups.length < 4 || (ups.length <= 50 && !this.api.uploadBatch)) { for (const a of ups) await step(a); ups.length = 0; }
           else if (ups.length <= 100) { await this.uploadPart(ups.slice(), failed); done += ups.length; ups.length = 0; await this.saveState(); }
           // molti file da scaricare (dispositivo nuovo o rimasto indietro): prima si prova tutto in un unico archivio
-          if (downs.length >= 300 && this.api.downloadZip) {
+          if (downs.length >= 100 && (this.st.remote[PACK] || this.api.downloadZip)) {
             const got = await this.bulkDown(downs);
             if (got.size) { done += got.size; this.counts.down -= got.size; changedLocal = true; this.set('sync', { done, total: work }); await this.saveState(); if (this.onChunk) try { await this.onChunk(); } catch (e) { /* */ } }
             for (let i = downs.length - 1; i >= 0; i--) if (got.has(downs[i].k)) downs.splice(i, 1);
@@ -385,7 +387,7 @@ export class DropboxSync {
           this.pending = 0;
         } while (this.again);
         if (this.failed && this.failed.length) this.set('error', { last: Date.now(), done: 0, total: 0, error: `${this.failed.length} file non sincronizzati (gli altri sì). Primo: ${this.failed[0].path} — ${this.failed[0].error}` });
-        else this.set('ok', { last: Date.now(), error: '', done: 0, total: 0 });
+        else { this.set('ok', { last: Date.now(), error: '', done: 0, total: 0 }); this.refreshPack().catch(() => {}); }
       } catch (e) {
         const offline = e instanceof TypeError || (typeof navigator !== 'undefined' && navigator.onLine === false);
         this.set(e.auth ? 'auth' : offline ? 'offline' : 'error', { error: e.message });
@@ -395,10 +397,35 @@ export class DropboxSync {
     })();
     return this.running;
   }
+  // rifà il pacco quando manca o una volta alla settimana, solo se questo dispositivo è allineato e ha tutte le entry
+  async refreshPack(force) {
+    if (this.packing || !this.api.upload) return false;
+    const R = this.st.remote[PACK], week = 7 * 864e5;
+    if (!force && R && Date.now() - (this.st.packAt || 0) < week) return false;
+    const keys = Object.keys(this.st.remote).filter(k => !k.split('/').some(x => x.startsWith('.')));
+    if (!force && keys.length < 300) return false;
+    if (keys.some(k => this.st.base[k] !== this.st.remote[k].hash)) return false; // non ancora allineato
+    this.packing = true;
+    try {
+      const files = {};
+      for (const k of keys) { try { files[this.st.remote[k].path] = await readLocal(this.root, this.st.remote[k].path); } catch (e) { return false; } }
+      const data = zipSync(files, { level: 6 });
+      let meta;
+      try { meta = await this.api.upload('/' + PACK, data, R && R.rev); }
+      catch (e) { if (e.status !== 409) throw e; this.st.packAt = Date.now(); return false; } // un altro dispositivo l'ha appena rifatto
+      this.st.remote[PACK] = { path: meta.path_display.replace(/^\/+/, ''), rev: meta.rev, hash: meta.content_hash };
+      this.st.packAt = Date.now(); await this.saveState();
+      return true;
+    } finally { this.packing = false; }
+  }
   async bulkDown(downs) {
     const got = new Set();
     try {
-      const files = unzipSync(await this.api.downloadZip(''));
+      let zip = null;
+      if (this.st.remote[PACK]) try { zip = (await this.api.download('/' + this.st.remote[PACK].path)).data; } catch (e) { zip = null; }
+      if (!zip && downs.length >= 300 && this.api.downloadZip) zip = await this.api.downloadZip('');
+      if (!zip) return got;
+      const files = unzipSync(zip);
       const names = Object.keys(files).filter(n => !n.endsWith('/'));
       const pre = names.length && names.every(n => n.includes('/') && n.split('/')[0] === names[0].split('/')[0]) ? names[0].split('/')[0] + '/' : '';
       const byKey = new Map(names.map(n => [key(n.slice(pre.length)), n]));
