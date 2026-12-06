@@ -254,7 +254,46 @@ function mdInline(x,keep){
   return x.replace(/\u0000(\d+)\u0000/g,(_,n)=>{const m=keep[+n],e=m.startsWith('!'),v=m.slice(e?3:2,-2);
     if(e)return /\.(svg|webp|png|jpe?g|gif)$/i.test(v)?`<img class="sk" data-a="sk-edit" data-file="${v}" alt="Schizzo">`:m;
     return `<a class="lk" data-a="theme" data-k="${v.trim().toLowerCase()}">${v}</a>`})}
-function rnote(t){const keep=[];let out='',ul=false,first=true;
+/* ---------- PLUMBER (come in Plan 9): nel testo degli appunti progetti, @persone, date, codici e percorsi diventano collegamenti.
+   Il file non cambia: i collegamenti nascono solo nella vista. Si accende e spegne per dispositivo (aika-plumb). ---------- */
+let plumbOn=(()=>{try{return localStorage.getItem('aika-plumb')==='1'}catch(e){return false}})();
+const PLWD=["domenica","lunedi","martedi","mercoledi","giovedi","venerdi","sabato"];
+const noacc=x=>x.normalize('NFD').replace(/[̀-ͯ]/g,'');
+function plDate(w,ref){const r=new Date(ref||Date.now());r.setHours(0,0,0,0);const l=noacc(w.toLowerCase());
+  if(l==='oggi')return r;if(l==='domani')return addDays(r,1);if(l==='dopodomani')return addDays(r,2);
+  const i=PLWD.indexOf(l);if(i>=0){let d=(i-r.getDay()+7)%7||7;return addDays(r,d)}
+  const m=l.match(/^(\d{1,2})[\/.](\d{1,2})(?:[\/.](\d{2,4}))?$/);if(!m)return null;
+  let y=m[3]?+m[3]:r.getFullYear();if(y<100)y+=2000;const d=new Date(y,+m[2]-1,+m[1]);if(d.getMonth()!==+m[2]-1)return null;
+  if(!m[3]&&d<addDays(r,-60))d.setFullYear(y+1);return d}
+let plRe=null,plKey='';
+function plRegex(){const ps=list('project').filter(p=>p.name&&p.name.length>=3).sort((a,b)=>b.name.length-a.name.length),k=VER+':'+ps.length;
+  if(plRe&&plKey===k)return plRe;plKey=k;
+  const pn=ps.map(p=>esc(p.name).replace(/[.*+?^${}()|[\]\\]/g,'\\$&'));
+  const parts=[
+    pn.length?`(?<p>${pn.join('|')})(?![\\p{L}\\p{N}])`:null,
+    `@(?<u>[\\p{L}][\\p{L}\\p{N}_\\-]*(?:\\.[\\p{L}\\p{N}_\\-]+)*)`,
+    `(?<d>\\b\\d{1,2}[\\/.]\\d{1,2}(?:[\\/.]\\d{2,4})?\\b|\\b(?:oggi|domani|dopodomani|luned[iì]|marted[iì]|mercoled[iì]|gioved[iì]|venerd[iì]|sabato|domenica)(?![\\p{L}\\p{N}]))`,
+    `(?<w>https?:\\/\\/[^\\s<>"]+[^\\s<>".,;:)])`,
+    `(?<f>\\bDropbox\\/[^\\s<>"]+)`,
+    `(?<c>\\b[A-Z]{1,4}-?\\d{2,5}(?:\\.\\d{1,3})?\\b)`].filter(Boolean);
+  return plRe=new RegExp(`(?<![\\p{L}\\p{N}])(?:${parts.join('|')})`,'giu')}
+function plumb(html,e){const re=plRegex(),ps=list('project');let inA=0;
+  // progetto per le date: quello della entry, altrimenti il primo progetto citato nel testo
+  let p0=e&&e.project||'';if(!p0){re.lastIndex=0;const txt=html.replace(/<[^>]+>/g,' ');let mm;while((mm=re.exec(txt))){if(mm.groups.p){const q=ps.find(x=>low(esc(x.name))===low(mm[0]));if(q){p0=q.id;break}}}}
+  return html.split(/(<[^>]+>)/).map(seg=>{if(seg.startsWith('<')){if(/^<a[\s>]/i.test(seg))inA++;else if(/^<\/a>/i.test(seg))inA=Math.max(0,inA-1);return seg}
+    if(inA||!seg)return seg;re.lastIndex=0;
+    return seg.replace(re,(m,...a)=>{const g=a[a.length-1],at=a[a.length-3];
+      if(g.p){const p=ps.find(x=>low(esc(x.name))===low(m));return p?`<a class="lk pl" data-a="plp" data-id="${esc(p.id)}" title="Apri le entry di ${esc(p.name)}">${m}</a>`:m}
+      if(g.u)return `<a class="lk pl" data-a="plq" data-q="@${g.u}" title="Tutte le entry con @${g.u}">${m}</a>`;
+      if(g.d){const d=plDate(m.replace(/&#39;|'/g,''),e&&e.at);if(!d)return m;
+        const sent=seg.slice(0,at).split(/[.!?]\s/).pop()+seg.slice(at).split(/[.!?](\s|$)/)[0];
+        return `<a class="lk pl" data-a="pld" data-d="${dkey(d)}" data-p="${esc(p0)}" data-t="${sent.trim().slice(0,90)}" title="Pianifica per ${esc(fday(d,{weekday:'long',day:'numeric',month:'long'}))}">${m}</a>`}
+      if(g.w)return `<a class="lk pl" href="${m}" target="_blank" rel="noopener noreferrer">${m}</a>`;
+      if(g.f)return `<a class="lk pl" href="https://www.dropbox.com/home/${m.slice(8).split('/').map(x=>encodeURIComponent(x.replace(/&amp;/g,'&'))).join('/')}" target="_blank" rel="noopener noreferrer" title="Apri in Dropbox">${m}</a>`;
+      if(g.c)return `<a class="lk pl" data-a="plq" data-q="${m}" title="Tutte le note che citano ${m}">${m}</a>`;
+      return m})}).join('')}
+function rnote(t,e){const h=rnote0(t);return plumbOn?plumb(h,e):h}
+function rnote0(t){const keep=[];let out='',ul=false,first=true;
   for(const l of esc(t).split('\n')){const m=l.match(/^\s*[-*+] (.*)$/);
     if(m){if(!ul){out+='<ul class="md">';ul=true}out+='<li>'+mdInline(m[1],keep)+'</li>';first=true;continue}
     if(ul){out+='</ul>';ul=false;first=true}
@@ -391,7 +430,7 @@ function tkGrid(ds){const now=Date.now(),td=dkey(now),r=running();
 function tkRow(e,k){const p=proj(e.project),run=(e.sessions||[]).some(s=>!s[1]),d=(e.sessions||[]).filter(([a])=>dkey(a)===k).reduce((s,[a,b])=>s+((b||Date.now())-a),0);
   return `<div class="entry" data-a="edit" data-id="${esc(e.id)}" tabindex="0">
    <div class="t">${(e.sessions||[]).length||e.planned?spanTxt(e,k).split(', ').join('<br>'):`<span class="ndot" style="--c:${esc(proj(e.project).color)}" title="Appunto senza orario"></span>${hm(e.at)}`}</div>
-   <div><div class="ti">${authorChip(e)}${esc(e.title||'Senza titolo')}${e.planned?` <span class="small mute">· previste ${fdur(e.planned*H)}</span>`:''}</div>${pchip(p)}${p.client?`<span class="small mute"> • ${esc(p.client)}</span>`:''}${ambChip(e)}${tagChips(e)}${e.note?`<div class="note clip">${rnote(e.note)}</div>`:''}</div>
+   <div><div class="ti">${authorChip(e)}${esc(e.title||'Senza titolo')}${e.planned?` <span class="small mute">· previste ${fdur(e.planned*H)}</span>`:''}</div>${pchip(p)}${p.client?`<span class="small mute"> • ${esc(p.client)}</span>`:''}${ambChip(e)}${tagChips(e)}${e.note?`<div class="note clip">${rnote(e.note,e)}</div>`:''}</div>
    <div class="d"><span${run?' data-run="1"':''}>${(e.sessions||[]).length?clock(d):''}</span>${run?'':`<button type="button" class="ghost res" data-a="resume" data-id="${esc(e.id)}" aria-label="Riprendi il tempo" title="Riprendi">▶</button>`}</div></div>`}
 function tkList(ds){const now=Date.now(),first=e=>{const s=(e.sessions||[]);return s.length?s[0][0]:e.at};
   const out=ds.slice().reverse().map(t=>{const k=dkey(t),t1=addDays(t,1);
@@ -607,7 +646,7 @@ function vDiario(){const sv=views().find(v=>slug(v.name)===dview);
   const chip=(lbl,a,v)=>`<button type="button" class="tag on" data-a="${a}" data-v="${esc(v)}" title="Togli il filtro">${lbl} ×</button>`;
   const chips=[...df.projects.map(id=>chip(esc(proj(id).name),'dfrmp',id)),...df.themes.map(k=>chip('#'+esc((themeIndex().get(k)||{l:k}).l),'dfrmt',k)),
     df.ambito?chip('ambito: '+esc(df.ambito),'dfrma',''):'',df.per!=='tutto'?chip(esc(df.per==='custom'?(df.from||'…')+' → '+(df.to||'…'):PER[df.per]),'dfrmd',''):'',df.solo?chip(esc(SOLO[df.solo]),'dfrms',''):'',...(df.fields||[]).map((x,i)=>chip(esc((fieldKeys().find(y=>y.k===x.k)||{l:x.k}).l)+': '+esc(x.v),'dfrmf',i))].join('');
-  return `<div class="row" style="justify-content:space-between;align-items:baseline"><h1 style="margin:0">${sv?esc(sv.name):'Diario'}</h1><div class="row"><span class="mute" id="dcount"></span><button type="button" data-a="newnote">+ Appunto</button></div></div>
+  return `<div class="row" style="justify-content:space-between;align-items:baseline"><h1 style="margin:0">${sv?esc(sv.name):'Diario'}</h1><div class="row"><span class="mute" id="dcount"></span><button type="button" class="ghost sm${plumbOn?' on':''}" data-a="plumb" aria-pressed="${plumbOn}" title="Collegamenti nel testo: progetti, @persone, date, codici, link">${plumbOn?'Collegamenti: sì':'Collegamenti: no'}</button><button type="button" data-a="newnote">+ Appunto</button></div></div>
    <div class="dfil">
     <input id="dq" type="search" placeholder="Cerca nel testo, nei titoli, nei tag" value="${esc(df.q)}" aria-label="Cerca">
     <select id="dfp" aria-label="Filtra per progetto"><option value="">+ Progetto</option>${projects().filter(p=>!df.projects.includes(p.id)).map(p=>`<option value="${esc(p.id)}">${esc(p.name)}</option>`).join('')}</select>
@@ -628,7 +667,7 @@ function dFill(){const es=dFiltered(),shown=es.slice(0,dlimit),by=new Map();
   $('#dres').innerHTML=[...by].map(([k,list])=>`<section class="dday"><h3><span class="lk" data-a="dfday" data-d="${k}" title="Solo questo giorno">${esc(fday(fromKey(k),{weekday:'long',day:'numeric',month:'long',year:'numeric'}))}</span></h3>
      ${list.map(e=>`<article class="dent"><div class="small mute dt">${(e.sessions||[]).length||e.planned?spanTxt(e,k).split(', ').join('<br>'):`<span class="ndot" style="--c:${esc(proj(e.project).color)}" title="Appunto senza orario"></span>${hm(e.at)}`}${(e.sessions||[]).length?'<br><b>'+fdur(edur(e))+'</b>':''}${e.planned?'<br>prev. '+fdur(e.planned*H):''}</div>
       <div><div class="ti" data-a="edit" data-id="${esc(e.id)}">${isClose(e)?'<span class="amb">chiusura</span> ':''}${esc(e.title||(isClose(e)?'':'Senza titolo'))}</div>
-      <div>${authorChip(e)}${e.project?pchip(proj(e.project)):''}${ambChip(e)}${tagChips(e)}</div>${e.note?`<div class="note">${rnote(e.note)}</div>`:''}</div></article>`).join('')}</section>`).join('')
+      <div>${authorChip(e)}${e.project?pchip(proj(e.project)):''}${ambChip(e)}${tagChips(e)}</div>${e.note?`<div class="note">${rnote(e.note,e)}</div>`:''}</div></article>`).join('')}</section>`).join('')
     +(es.length>dlimit?`<div class="row" style="margin:16px 0"><button type="button" class="ghost" data-a="dmore">Mostra altre ${Math.min(60,es.length-dlimit)}</button></div>`:'')
     ||'<div class="empty">Nessuna entry con questi filtri.</div>';
   // a lato: percorso del tema scelto, calendario del mese, ricordi
@@ -958,7 +997,7 @@ function vReport(){const d=reportData();
   if(rprint&&document.body.classList.contains('printing')){const keep=new Set(ropen);if(rprint.x)group(d.es,rpx.by,x=>x.ms).forEach(o=>ropen.add(o.g.k));
     const html=`${rPrintHead(d)}<div class="rkpis"><div><span>Ore totali</span><b>${clock(d.T)}</b></div>${d.P?`<div><span>Previste</span><b>${fdur(d.P)}</b></div>`:''}<div><span>Media giornaliera</span><b>${(d.T/d.elapsed/H).toFixed(2).replace('.',',')} ore</b></div><div><span>Voci</span><b>${d.es.length}</b></div></div>
      ${rprint.g?`<div class="rgrid"><div class="rcard"><div class="rch"><h2>Durata per ${Math.round((d.b-d.a)/864e5)<=31?'giorno':Math.round((d.b-d.a)/864e5)<=190?'settimana':'mese'}</h2></div>${rBars(d)}</div><div class="rcard"><div class="rch"><h2>Distribuzione per ${esc(((DIMS.find(x=>x[0]===rpx.slice)||[])[1]||'').toLowerCase())}</h2></div>${rDonut(d)}</div></div>`:''}
-     ${rTable(d)}${rprint.e?rEntries(d):''}${rprint.n&&d.ns.length?`<div class="rcard"><div class="rch"><h2>Sintesi degli appunti</h2></div>${group(d.ns,'progetto',()=>1).map(o=>`<h3 style="margin:14px 0 4px">${esc(o.g.label)}</h3>${o.items.sort((x,y)=>x.start-y.start).map(e=>`<div class="step"><div class="small"><b>${esc(fday(e.start))}</b></div><div><div style="font-weight:600">${esc(e.title||'Senza titolo')}</div><div class="note">${rnote(e.note)}</div></div></div>`).join('')}`).join('')}</div>`:''}`;
+     ${rTable(d)}${rprint.e?rEntries(d):''}${rprint.n&&d.ns.length?`<div class="rcard"><div class="rch"><h2>Sintesi degli appunti</h2></div>${group(d.ns,'progetto',()=>1).map(o=>`<h3 style="margin:14px 0 4px">${esc(o.g.label)}</h3>${o.items.sort((x,y)=>x.start-y.start).map(e=>`<div class="step"><div class="small"><b>${esc(fday(e.start))}</b></div><div><div style="font-weight:600">${esc(e.title||'Senza titolo')}</div><div class="note">${rnote(e.note,e)}</div></div></div>`).join('')}`).join('')}</div>`:''}`;
     ropen.clear();keep.forEach(k=>ropen.add(k));return `<div class="rprint">${html}</div>`}
 
   const wo=Math.round((monday(fromKey(day))-monday(Date.now()))/(7*864e5)),lbl=rp.per==='week'?(wo===0?'Questa settimana':wo===-1?'Settimana scorsa':fday(d.a,{day:'numeric',month:'short'})+' – '+fday(d.b-1,{day:'numeric',month:'short',year:'numeric'}))+' · S'+isoWeek(d.a):rp.per==='month'?new Date(d.a).toLocaleDateString('it-IT',{month:'long',year:'numeric'}):rp.per==='year'?String(new Date(d.a).getFullYear()):fday(d.a,{day:'numeric',month:'short'})+' – '+fday(d.b-1,{day:'numeric',month:'short',year:'numeric'});
@@ -973,7 +1012,7 @@ function vReport(){const d=reportData();
    ${rTable(d)}
    <div class="rcard"><div class="rch"><h2>Sintesi degli appunti</h2></div>
    ${d.th.size?`<div style="margin-bottom:8px">${[...d.th].sort((a,b)=>b[1].n-a[1].n).map(([k,v])=>`<button type="button" class="tag" data-a="theme" data-k="${esc(k)}">${esc(v.l)} <span class="mute">&nbsp;${v.n}</span></button>`).join('')}</div>`:''}
-   ${group(d.ns,'progetto',()=>1).map(o=>`<h3 style="margin:18px 0 4px">${pchip(o.g.k?proj(o.g.k):NOP)}</h3>${o.items.sort((x,y)=>x.start-y.start).map(e=>`<div class="step"><div class="small"><b>${esc(fday(e.start))}</b>${(e.sessions||[]).length?' · '+fdur(edur(e)):''}</div><div><div style="font-weight:500;cursor:pointer" data-a="edit" data-id="${esc(e.id)}">${esc(e.title||'Senza titolo')}</div><div class="note clip">${rnote(e.note)}</div></div></div>`).join('')}`).join('')||'<div class="empty">Nessun appunto nel periodo.</div>'}</div>`}
+   ${group(d.ns,'progetto',()=>1).map(o=>`<h3 style="margin:18px 0 4px">${pchip(o.g.k?proj(o.g.k):NOP)}</h3>${o.items.sort((x,y)=>x.start-y.start).map(e=>`<div class="step"><div class="small"><b>${esc(fday(e.start))}</b>${(e.sessions||[]).length?' · '+fdur(edur(e)):''}</div><div><div style="font-weight:500;cursor:pointer" data-a="edit" data-id="${esc(e.id)}">${esc(e.title||'Senza titolo')}</div><div class="note clip">${rnote(e.note,e)}</div></div></div>`).join('')}`).join('')||'<div class="empty">Nessun appunto nel periodo.</div>'}</div>`}
 const isoWeek=t=>{const d=new Date(t);d.setHours(0,0,0,0);d.setDate(d.getDate()+3-(d.getDay()+6)%7);const w1=new Date(d.getFullYear(),0,4);return 1+Math.round(((d-w1)/864e5-3+(w1.getDay()+6)%7)/7)};
 function reportMd(){const d=reportData(),gs=group(d.es,rpx.by,x=>x.ms);let s=`# Report ${fday(d.a,{day:'numeric',month:'long',year:'numeric'})} – ${fday(d.b-1,{day:'numeric',month:'long',year:'numeric'})}\n\nOre ${fdur(d.T)}${d.P?` · previste ${fdur(d.P)}`:''}${ctx!=='completo'?` · contesto: ${ctx}`:''}\n\n## Per ${((DIMS.find(x=>x[0]===rpx.by)||[])[1]||'').toLowerCase()}\n`;
   gs.forEach(o=>{s+=`- ${o.g.label}: ${fdur(o.v)} (${(o.v/(d.T||1)*100).toFixed(1).replace('.',',')}%)\n`;if(rpx.sub&&rpx.sub!==rpx.by)group(o.items,rpx.sub,x=>x.ms).forEach(q=>s+=`  - ${q.g.label}: ${fdur(q.v)}\n`)});
@@ -1072,7 +1111,7 @@ function editEntry(e,withTime,pre){const isNew=!e,now=Date.now();
   setTimeout(()=>{const t=e.title?$('#nt'):$('#box [name=t]');if(t){t.focus();if(t.id==='nt'){t.selectionStart=t.selectionEnd=t.value.length;t.scrollTop=t.scrollHeight}}},40)}
 function editPlan(date,o){o=o||{};
   modal(`<h2>Pianifica</h2><div class="grid2"><label>Progetto${projPick(o.project||'')}</label><label>Dal<input type="date" name="d" value="${esc(date)}" required></label><label>Al (compreso)<input type="date" name="u" value="${esc(o.until||date)}"></label><label>Dalle<input type="time" name="o" value="09:00"></label><label>Ore previste in tutto<input name="h" inputmode="decimal" value="${o.until&&o.until!==date?8*Math.max(1,planDays({at:fromKey(date),until:o.until}).length):2}" required></label></div>
-   <label>Cosa<input name="t" placeholder="Es. revisione computo"></label>
+   <label>Cosa<input name="t" placeholder="Es. revisione computo" value="${esc(o.title||'')}"></label>
    <p class="small mute" style="margin:0">Diventa una entry come le altre: quando la avvii, il tempo reale si registra nella stessa entry. Se dura più giorni, le ore si dividono tra i giorni feriali.</p>
    <div class="row"><button>Salva</button><button type="button" class="ghost" data-a="close">Annulla</button></div>`,
   f=>{const h=parseFloat(String(f.h).replace(',','.'));if(!(h>0))return 'Indica le ore previste';const a=at(fromKey(f.d),f.o||'09:00');
@@ -1155,7 +1194,11 @@ document.addEventListener('click',ev=>{const b=ev.target.closest('[data-a]');if(
    dfreset:()=>{if(dview){dview='';location.hash='diario'}setDf(DF0())},dfsave:saveView,dmore:()=>{dlimit+=60;dFill()},
    dfupd:()=>{const st=sett();put({...st,views:views().map(v=>slug(v.name)===dview?{...v,f:JSON.parse(JSON.stringify(df))}:v)});status('Vista aggiornata.')},
    dfdel:()=>{const st=sett();put({...st,views:views().filter(v=>slug(v.name)!==dview)});dview='';location.hash='diario';status('Vista eliminata.')},
-   dfproj:()=>{df={...DF0(),projects:[id]};dview='';location.hash='diario'},tagren:()=>renameTag(b.dataset.k),
+   dfproj:()=>{df={...DF0(),projects:[id]};dview='';location.hash='diario'},
+   plp:()=>{ev.stopPropagation();close();df={...DF0(),projects:[id]};dview='';dlimit=60;if(location.hash!=='#diario')location.hash='diario';else{render();window.scrollTo(0,0)}},
+   plq:()=>{ev.stopPropagation();close();df={...DF0(),q:b.dataset.q};dview='';dlimit=60;if(location.hash!=='#diario')location.hash='diario';else{render();window.scrollTo(0,0)}},
+   pld:()=>{ev.stopPropagation();close();editPlan(b.dataset.d,{project:b.dataset.p,title:b.dataset.t})},
+   plumb:()=>{plumbOn=!plumbOn;try{localStorage.setItem('aika-plumb',plumbOn?'1':'0')}catch(e){}VER++;render()},tagren:()=>renameTag(b.dataset.k),
    tpprev:()=>{shiftDay(-7);render()},tpnext:()=>{shiftDay(7);render()},tpnow:()=>{day=dkey(Date.now());render()},
    menu:()=>document.body.classList.toggle('navopen'),
    rprev:()=>{shiftPer(rp.per,-1);render()},rnext:()=>{shiftPer(rp.per,1);render()},
