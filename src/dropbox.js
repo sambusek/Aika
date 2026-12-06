@@ -12,6 +12,7 @@ import { walk } from './vault.js';
 
 const API = 'https://api.dropboxapi.com/2';
 const CONTENT = 'https://content.dropboxapi.com/2';
+const NOTIFY = 'https://notify.dropboxapi.com/2';
 const STATE = '.aika-sync.json';
 
 // ---------- utilità ----------
@@ -69,13 +70,14 @@ export class DropboxAuth {
   }
   async revoke() { try { await this.call(API + '/auth/token/revoke', {}); } catch (e) { /* già scollegato */ } this.tokens = null; }
   // chiamata API con rinnovo automatico del token
-  async call(url, { json, arg, body } = {}) {
+  // keepalive: la richiesta parte anche se la pagina si sta chiudendo (solo corpi piccoli, < 64 KB)
+  async call(url, { json, arg, body, keepalive } = {}) {
     for (let attempt = 0, waits = 0; attempt < 2; attempt++) {
       const headers = { Authorization: 'Bearer ' + await this.access(attempt > 0) };
       let payload;
       if (arg !== undefined) { headers['Dropbox-API-Arg'] = argHeader(arg); if (body !== undefined) { headers['Content-Type'] = 'application/octet-stream'; payload = body; } }
       else if (json !== undefined) { headers['Content-Type'] = 'application/json'; payload = JSON.stringify(json); }
-      const r = await fetch(url, { method: 'POST', headers, body: payload });
+      const r = await fetch(url, { method: 'POST', headers, body: payload, ...(keepalive ? { keepalive: true } : {}) });
       if (r.status === 401 && attempt === 0) continue;
       // troppe scritture insieme (succede con importazioni grandi): si aspetta quanto chiede Dropbox e si riprova
       if (r.status === 429 && waits < 5) { waits++; attempt--; await new Promise(ok => setTimeout(ok, Math.min(60, +(r.headers.get('Retry-After') || 2 * waits)) * 1000)); continue; }
@@ -116,8 +118,8 @@ export function dropboxApi(auth, base = '') {
       const meta = relMeta(JSON.parse(r.headers.get('Dropbox-API-Result') || '{}'));
       return { data: new Uint8Array(await r.arrayBuffer()), meta };
     },
-    async upload(path, data, rev) {
-      const r = await auth.call(CONTENT + '/files/upload', { arg: { path: abs(path), mode: rev ? { '.tag': 'update', update: rev } : 'add', autorename: false, mute: true, strict_conflict: true }, body: data });
+    async upload(path, data, rev, opts = {}) {
+      const r = await auth.call(CONTENT + '/files/upload', { arg: { path: abs(path), mode: rev ? { '.tag': 'update', update: rev } : 'add', autorename: false, mute: true, strict_conflict: true }, body: data, keepalive: !!opts.keepalive });
       if (!r.ok) throw await err(r);
       return relMeta(await r.json());
     },
@@ -137,6 +139,24 @@ export function dropboxApi(auth, base = '') {
       const r = await auth.call(API + '/files/upload_session/finish_batch_v2', { json: { entries } });
       if (!r.ok) throw await err(r);
       return (await r.json()).entries.map(e => e['.tag'] === 'success' ? { ok: true, meta: relMeta(e) } : { ok: false, conflict: /conflict/.test(JSON.stringify(e)), error: 'Dropbox: ' + JSON.stringify(e.failure || e).slice(0, 160) });
+    },
+    // versioni precedenti di un file (per ritrovare l'ultima versione sincronizzata e unire le modifiche)
+    async revisions(path) {
+      const r = await auth.call(API + '/files/list_revisions', { json: { path: abs(path), mode: 'path', limit: 30 } });
+      if (!r.ok) throw await err(r);
+      return ((await r.json()).entries || []).map(e => ({ rev: e.rev, hash: e.content_hash }));
+    },
+    async downloadRev(rev) {
+      const r = await auth.call(CONTENT + '/files/download', { arg: { path: 'rev:' + rev } });
+      if (!r.ok) throw await err(r);
+      return new Uint8Array(await r.arrayBuffer());
+    },
+    // attesa di modifiche su Dropbox (fino a timeout secondi): risponde appena qualcosa cambia.
+    // Nessun token; il Content-Type "dropbox-cors-hack" evita la richiesta preliminare CORS
+    async longpoll(cursor, timeout = 120, signal) {
+      const r = await fetch(NOTIFY + '/files/list_folder/longpoll', { method: 'POST', headers: { 'Content-Type': 'text/plain; charset=dropbox-cors-hack' }, body: JSON.stringify({ cursor, timeout }), signal });
+      if (!r.ok) throw await err(r);
+      return r.json();
     },
     async remove(path) {
       const r = await auth.call(API + '/files/delete_v2', { json: { path: abs(path) } });
@@ -162,6 +182,71 @@ export class DropboxSync {
     this.st = { cursor: null, remote: {}, base: {}, local: {} };
     this.running = null; this.status = 'idle'; this.pending = 0; this.last = 0; this.error = '';
     this.onStatus = null;
+    this.marked = new Map(); // file modificati qui e non ancora caricati: chiave -> { path, t }
+  }
+  // segna i file appena scritti da Aika su questo dispositivo (per il contatore «da caricare» e per quickPush)
+  mark(paths) { const t = Date.now(); for (const p of paths || []) this.marked.set(key(p), { path: String(p).replace(/^\/+/, ''), t }); this.onStatus && this.onStatus(this); }
+  get unsynced() { return this.marked.size; }
+  // dopo un giro riuscito: tolti dal contatore i file segnati prima del giro e ormai allineati con Dropbox
+  settle(since) {
+    for (const [k, m] of [...this.marked]) {
+      if (m.t > since) continue;
+      const L = this.st.local[k], R = this.st.remote[k], B = this.st.base[k];
+      if ((L && B === L.hash && R && R.hash === B) || (!L && !R)) this.marked.delete(k);
+    }
+  }
+  // caricamento immediato dei file segnati (quando l'app si chiude o va in background): richieste keepalive,
+  // solo se su Dropbox il file è ancora quello dell'ultima sincronizzazione; i conflitti li gestisce il giro normale
+  async quickPush() {
+    if (!this.marked.size) return 0;
+    await this.loadStateOnce();
+    const jobs = [];
+    for (const [k, m] of this.marked) {
+      const R = this.st.remote[k], B = this.st.base[k];
+      if (R ? R.hash !== B : B) continue;
+      jobs.push((async () => {
+        let data; try { data = await readLocal(this.root, m.path); } catch (e) { return false; }
+        if (!data.length || data.length > 60000) return false;
+        const hash = await contentHash(data);
+        if (R && R.hash === hash) return false;
+        const meta = await this.api.upload('/' + m.path, data, R && R.rev, { keepalive: true });
+        this.st.remote[k] = { path: meta.path_display.replace(/^\/+/, ''), rev: meta.rev, hash: meta.content_hash };
+        this.st.base[k] = meta.content_hash;
+        if (this.marked.get(k) === m) this.marked.delete(k);
+        return true;
+      })().catch(() => false));
+    }
+    const n = (await Promise.all(jobs)).filter(Boolean).length;
+    if (n) { await this.saveState(); this.onStatus && this.onStatus(this); }
+    return n;
+  }
+  // ascolto delle modifiche su Dropbox: onChange appena qualcosa cambia (invece di aspettare il controllo periodico)
+  watch(onChange) {
+    if (this.watching || !this.api.longpoll) return;
+    const ctl = this.watching = new AbortController();
+    const nap = ms => new Promise(ok => { const t = setTimeout(ok, ms); ctl.signal.addEventListener('abort', () => { clearTimeout(t); ok(); }, { once: true }); });
+    (async () => {
+      while (!ctl.signal.aborted) {
+        try {
+          const c = this.st.cursor;
+          if (!c) { await nap(5000); continue; }
+          const r = await this.api.longpoll(c, 120, ctl.signal);
+          if (ctl.signal.aborted) break;
+          if (r.changes) { try { await onChange(); } catch (e) { /* */ } await nap(2000); }
+          if (r.backoff) await nap(r.backoff * 1000);
+        } catch (e) { if (ctl.signal.aborted) break; await nap(30000); }
+      }
+      if (this.watching === ctl) this.watching = null;
+    })();
+  }
+  unwatch() { if (this.watching) { this.watching.abort(); this.watching = null; } }
+  // testo dell'ultima versione sincronizzata (base) dalle versioni precedenti su Dropbox; null se non c'è più
+  async baseText(path, hash) {
+    if (!hash || !this.api.revisions) return null;
+    try {
+      const rv = (await this.api.revisions('/' + path)).find(x => x.hash === hash);
+      return rv ? new TextDecoder().decode(await this.api.downloadRev(rv.rev)) : null;
+    } catch (e) { return null; }
   }
   async loadState() {
     try { const t = new TextDecoder().decode(await readLocal(this.root, STATE)); this.st = { cursor: null, remote: {}, base: {}, local: {}, ...JSON.parse(t) }; } catch (e) { /* prima volta */ }
@@ -233,6 +318,7 @@ export class DropboxSync {
       let changedLocal = false;
       try {
         do {
+          const roundStart = Date.now();
           this.again = false; this.urgent = false;
           this.set('sync', { done: 0, total: 0 });
           await this.loadStateOnce();
@@ -294,6 +380,7 @@ export class DropboxSync {
           } else for (const a of ups) await step(a);
           for (const a of rest.filter(a => a.k !== 'aika.md' && a.t !== 'conflict' && a.t !== 'delremote')) await step(a);
           this.failed = failed;
+          this.settle(roundStart);
           await this.saveState();
           this.pending = 0;
         } while (this.again);
@@ -367,6 +454,24 @@ export class DropboxSync {
       if (this.derived && this.derived(a.k)) { const m = await api.upload('/' + a.rpath, mine, st.remote[a.k] && st.remote[a.k].rev); st.remote[a.k] = { path: m.path_display.replace(/^\/+/, ''), rev: m.rev, hash: m.content_hash }; st.base[a.k] = m.content_hash; return false; }
       const { data, meta } = await api.download('/' + a.rpath);
       let same = false; try { same = !!(this.equiv && this.equiv(a.path, mine, data)); } catch (e) { /* */ }
+      // prima di fare una copia si prova a unire le due versioni (modifiche su proprietà diverse, stop da una parte…)
+      if (!same && this.merge) {
+        let merged = null;
+        try { const dec = new TextDecoder(); merged = this.merge(a.rpath, await this.baseText(a.rpath, st.base[a.k]), dec.decode(mine), dec.decode(data)); } catch (e) { merged = null; }
+        if (merged != null) {
+          const out = new TextEncoder().encode(merged);
+          if (a.rpath !== a.path) await removeLocal(root, a.path);
+          const mod = await writeLocal(root, a.rpath, out);
+          const rh = meta.content_hash || await contentHash(data);
+          st.local[a.k] = { mod, size: out.length, hash: await contentHash(out) };
+          if (st.local[a.k].hash === rh) { st.base[a.k] = rh; return true; } // l'unione coincide con la versione di Dropbox
+          try {
+            const m = await api.upload('/' + a.rpath, out, meta.rev);
+            st.remote[a.k] = { path: m.path_display.replace(/^\/+/, ''), rev: m.rev, hash: m.content_hash }; st.base[a.k] = m.content_hash;
+          } catch (e) { if (e.status === 409) this.again = true; else throw e; } // cambiato ancora su Dropbox: si riunisce al prossimo giro
+          return true;
+        }
+      }
       if (!same) await writeLocal(root, conflictName(a.path), mine);
       if (a.rpath !== a.path) await removeLocal(root, a.path);
       const mod = await writeLocal(root, a.rpath, data);

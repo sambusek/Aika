@@ -128,6 +128,7 @@ img.sk.miss{min-height:44px;padding:10px;font-size:13px;color:var(--mute)}
 /* ---------- stato di Dropbox ---------- */
 .syncb{min-height:30px;padding:0 10px;margin-left:12px;font-size:13px;font-weight:500;border-radius:15px;background:var(--plane);color:var(--ink);border:1px solid var(--line);vertical-align:middle}
 .syncb.offline{background:var(--acc);color:var(--accInk);border-color:var(--acc)}
+.syncb.pending{background:color-mix(in srgb,var(--acc) 35%,var(--plane));color:var(--ink);border-color:var(--acc)}
 .syncb.error,.syncb.auth{background:#e03131;color:#fff;border-color:#e03131}
 
 

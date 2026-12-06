@@ -5,6 +5,7 @@ import { openSketch, assetUrl, forgetAsset } from './sketch.js';
 import { zipSync, unzipSync } from 'fflate';
 import { get as idbGet, set as idbSet } from 'idb-keyval';
 import { DropboxAuth, DropboxSync, dropboxApi } from './dropbox.js';
+import { mergeMd } from './merge.js';
 import { readToggl, summarize } from './toggl.js';
 import { DROPBOX_APP_KEY, DROPBOX_FOLDER, DROPBOX_TEAM_KEY } from './config.js';
 
@@ -173,12 +174,12 @@ async function openTeam(cfg,{first}={}){
   const root=await teamRoot(cfg.id),tdocs={},v=new Vault(root,tdocs);
   const t={id:cfg.id,path:cfg.path,name:cfg.name||cfg.path.split('/').pop(),root,v,docs:tdocs,role:'ospite',me:null,settings:{}};
   t.sync=new DropboxSync(root,dropboxApi(dbxAuth(),cfg.path));t.sync.tag=appKey()+'|'+low(cfg.path);
-  t.sync.equiv=sync.equiv;t.sync.onStatus=()=>badge();
-  v.onChange=()=>{mergeTeam(t);render()};v.onSaved=()=>scheduleSync();v.onError=e=>status(`Errore nel vault di team «${t.name}»: `+(e&&e.message||e));
+  t.sync.equiv=sync.equiv;t.sync.merge=sync.merge;t.sync.onStatus=()=>badge();
+  v.onChange=()=>{mergeTeam(t);render()};v.onSaved=paths=>{t.sync.mark(paths);scheduleSync()};v.onError=e=>status(`Errore nel vault di team «${t.name}»: `+(e&&e.message||e));
   teams.push(t);storeTeams();
   let empty=true;for await(const [n] of root.entries())if(!n.startsWith('.')){empty=false;break}
   if(empty||first){status(`Scarico il vault di team «${t.name}»…`);try{await t.sync.sync()}catch(e){}}
-  await v.load();mergeTeam(t);storeTeams();render();if(!empty)t.sync.sync().then(ch=>{if(ch)v.rescan()});status('');return t}
+  await v.load();mergeTeam(t);storeTeams();render();if(!empty)t.sync.sync().then(ch=>{if(ch)v.rescan()});if(!document.hidden)t.sync.watch(()=>runSync());status('');return t}
 async function forgetTeam(t){if(!window.confirm(`Togliere «${t.name}» da questo dispositivo? I file restano su Dropbox e per gli altri membri.`))return;
   const i=teams.indexOf(t);if(i>=0)teams.splice(i,1);for(const [k,o] of Object.entries(docs))if(o&&o.vault===t.id)delete docs[k];storeTeams();
   try{const r=await navigator.storage.getDirectory();await r.removeEntry('Aika-team-'+t.id,{recursive:true})}catch(e){}VER++;render()}
@@ -831,14 +832,14 @@ async function preset(){for(const [n,d,f,t] of [['Mattina per me',[0,1,2,3,4],'0
   const st=sett();await put({...st,cap:st.cap||35,goals:{...(st.goals||{}),[casa.id]:{h:10,t:'min'}}});status('Settimana tipo proposta: modifica pure ogni fascia.')}
 
 /* ---------- timer: sessioni, pause e ripresa ---------- */
-function stopRunning(t){const now=t||Date.now();for(const e of list('entry')){const i=(e.sessions||[]).findIndex(s=>!s[1]);if(i>=0){const ss=e.sessions.map((s,j)=>j===i?[s[0],Math.max(now,s[0]+1000)]:s);put({...e,sessions:ss})}}}
+function stopRunning(t){const now=t||Date.now();let n=0;for(const e of list('entry')){const i=(e.sessions||[]).findIndex(s=>!s[1]);if(i>=0){const ss=e.sessions.map((s,j)=>j===i?[s[0],Math.max(now,s[0]+1000)]:s);put({...e,sessions:ss});n++}}if(n)timerChanged()}
 // o: {project,title} per una entry nuova, oppure {id} per riprendere una entry esistente
 async function startTimer(o,force){const sl=inSlot(Date.now()),target=o.id?docs[o.id]:{project:o.project,tags:[]};
   if(!force&&sl&&target&&sph({e:target})==='lavoro'){modal(`<h2>Sei nella fascia “${esc(sl.s.name)}”</h2><p>Dalle ${esc(sl.s.from)} alle ${esc(sl.s.to)} questo tempo è tuo. Vuoi davvero avviare un lavoro adesso?</p><div class="row"><button type="button" class="ghost" data-a="close">No, lascio stare</button><button>Avvia comunque</button></div>`,()=>{startTimer(o,true).then(ok=>{if(ok&&o.go)location.hash='tracker'})});return false}
   const now=Date.now();stopRunning(now);
   if(o.id&&docs[o.id]){const e=docs[o.id];put({...e,sessions:[...(e.sessions||[]),[now,null]]})}
   else{const id=newId(now);put({id,kind:'entry',at:now,sessions:[[now,null]],title:o.title||'',project:o.project||'',tags:[],note:''})}
-  day=dkey(now);return true}
+  day=dkey(now);timerChanged();return true}
 
 /* ---------- REPORT: riepilogo come in Toggl (filtri, ore per giorno, distribuzione, dettaglio) ---------- */
 const DIMS=[['progetto','Progetti'],['committente','Committenti'],['ambito','Ambiti'],['tag','Tag'],['descrizione','Descrizioni'],['giorno','Giorni'],['persona','Persone']];
@@ -1247,7 +1248,7 @@ async function openRoot(root,m){
   vault.onChange=()=>{VER++;render()};
   vault.onError=e=>status('Errore di scrittura dei file: '+(e&&e.message||e));
   vault.onProgress=(n,t)=>status(`Salvo i file: ${n} di ${t}…`);
-  vault.onSaved=()=>{scheduleSummary();const s=$('#status');if(s&&/^Salvo/.test(s.textContent))status('');if(sync)scheduleSync()};
+  vault.onSaved=paths=>{scheduleSummary();const s=$('#status');if(s&&/^Salvo/.test(s.textContent))status('');if(sync){sync.mark(paths);scheduleSync()}};
   status('Leggo i file…');
   try{await vault.load();VER++}catch(e){status('Non riesco a leggere la cartella: '+e.message);ready=false;render();return}
   mode=m;try{localStorage.setItem('aika-mode',m)}catch(e){}
@@ -1288,17 +1289,17 @@ async function openDropbox(){
   const r=await navigator.storage.getDirectory(),root=await r.getDirectoryHandle('Aika-Dropbox',{create:true});
   try{navigator.storage.persist&&navigator.storage.persist()}catch(e){}
   let base='';if(dbxFull()){try{const a0=dropboxApi(dbxAuth());base=await findPersonalBase(a0);me=await a0.me();try{localStorage.setItem('aika-me',JSON.stringify(me))}catch(e){}}catch(e){try{me=JSON.parse(localStorage.getItem('aika-me')||'null')}catch(x){}base=dbxBase()||base;if(e.auth)status(e.message)}}
-  sync=new DropboxSync(root,dropboxApi(dbxAuth(),base));sync.tag=appKey()+'|'+low(base);sync.onStatus=badge;sync.derived=k=>k===SUMMARY;sync.equiv=(p,a,b)=>{if(!/\.md$/i.test(p))return false;const d=new TextDecoder();return normMd(d.decode(a))===normMd(d.decode(b))};sync.onChunk=()=>{if(vault)return vault.rescan()};
+  sync=new DropboxSync(root,dropboxApi(dbxAuth(),base));sync.tag=appKey()+'|'+low(base);sync.onStatus=badge;sync.derived=k=>k===SUMMARY;sync.equiv=(p,a,b)=>{if(!/\.md$/i.test(p))return false;const d=new TextDecoder();return normMd(d.decode(a))===normMd(d.decode(b))};sync.merge=(p,base,mine,theirs)=>/\.md$/i.test(p)?mergeMd(base,mine,theirs):null;sync.onChunk=()=>{if(vault)return vault.rescan()};
   let empty=true;for await(const [n] of root.entries())if(!n.startsWith('.')){empty=false;break}
   if(empty){
     // dispositivo nuovo: si apre appena arrivano la configurazione e le entry più recenti; il resto continua sotto
     status('Scarico da Dropbox la configurazione e le entry più recenti…');
     const first=new Promise(ok=>{sync.onChunk=()=>ok()});const all=sync.sync();
     await Promise.race([first,all]);sync.onChunk=()=>{if(vault)return vault.rescan()};
-    await openRoot(root,'dropbox');all.then(ch=>{if(ch&&vault)vault.rescan()});openSavedTeams();return}
+    await openRoot(root,'dropbox');all.then(ch=>{if(ch&&vault)vault.rescan()});openSavedTeams();watchAll();return}
   await openRoot(root,'dropbox');
   await openSavedTeams();
-  runSync();
+  runSync();watchAll();
 }
 async function openSavedTeams(){if(!dbxFull())return;for(const c of savedTeams()){try{await openTeam(c)}catch(e){console.warn('team',e)}}whoBadge()}
 async function runSync(manual,urgent){
@@ -1310,20 +1311,31 @@ async function runSync(manual,urgent){
   if(manual)status(sync.status==='ok'?'Sincronizzato con Dropbox.':sync.error||'');
   if(view==='impostazioni'&&!$('#ov').classList.contains('on'))render();
 }
-function scheduleSync(){clearTimeout(syncTimer);syncTimer=setTimeout(()=>runSync(false,true),2500)}
+// start, stop e pause partono subito (syncNow); le altre modifiche aspettano un attimo per caricarne più insieme
+let syncNow=0;
+function scheduleSync(){clearTimeout(syncTimer);syncTimer=setTimeout(()=>runSync(false,true),Date.now()<syncNow?0:2500)}
+function timerChanged(){if(!sync)return;syncNow=Date.now()+3000;if(vault)vault.flush();for(const t of teams)t.v.flush()}
+const allSyncs=()=>[sync,...teams.map(t=>t.sync)].filter(Boolean);
+// modifiche fatte qui e non ancora su Dropbox (anche quelle non ancora scritte su disco)
+const unsynced=()=>allSyncs().reduce((n,s)=>n+s.unsynced,0)+(vault&&vault.unsaved?1:0)+teams.filter(t=>t.v.unsaved).length;
+function watchAll(){if(document.hidden)return;for(const s of allSyncs())s.watch(()=>runSync())}
+// l'app si chiude o va in background: si scrive su disco e si carica subito ciò che manca (richieste che sopravvivono alla chiusura)
+async function pushOut(){if(!sync)return;try{if(vault)await vault.flush();for(const t of teams)await t.v.flush();await Promise.all(allSyncs().map(s=>s.quickPush()));badge()}catch(e){console.warn('invio rapido',e)}}
 function dbxLine(){if(!sync)return '';const s=sync,smp=s.status==='sync'&&s.sample?`<br><span class="small mute" style="overflow-wrap:anywhere">${Object.entries(s.sample).map(([t,l])=>`${{down:'da scaricare',up:'da caricare',conflict:'da confrontare',delremote:'da cancellare su Dropbox',dellocal:'da cancellare qui'}[t]||t}: ${l.map(esc).join(', ')}`).join(' · ')}</span>`:'';return (s.status==='ok'?`Ultima sincronizzazione: ${hm(s.last)}.`:s.status==='offline'?`Senza rete: ${s.pending||'le'} modifiche in attesa, partiranno appena torna la connessione.`:s.status==='auth'?'Accesso scaduto: ricollega Dropbox.':s.status==='error'?'Errore: '+esc(s.error):s.total?`Sincronizzazione in corso: ${s.done} file su ${s.total}${s.counts?` (restano ${[s.counts.down&&s.counts.down+' da scaricare',s.counts.up&&s.counts.up+' da caricare',s.counts.conflict&&s.counts.conflict+' da confrontare',s.counts.del&&s.counts.del+' da cancellare'].filter(Boolean).join(', ')||'pochi'})`:''}. Puoi continuare a usare Aika; se chiudi l’app riprende da dove era rimasta, ma va avanti solo mentre è aperta.`:'Sincronizzazione in corso…')+smp}
 function badge(){const all=[sync,...teams.map(t=>t.sync)].filter(Boolean);if(!all.length)return;
   const run=all.filter(x=>x.status==='sync'),err=all.find(x=>x.status==='error'),au=all.find(x=>x.status==='auth'),off=all.filter(x=>x.status==='offline');
   const s=au?{status:'auth',error:au.error}:run.length?{status:'sync',done:run.reduce((a,x)=>a+(x.done||0),0),total:run.reduce((a,x)=>a+(x.total||0),0)}:err?{status:'error',error:err.error}:off.length?{status:'offline',pending:off.reduce((a,x)=>a+(x.pending||0),0)}:{status:'ok',last:Math.min(...all.map(x=>x.last||Date.now()))};
   document.querySelectorAll('.syncb').forEach(b=>{b.hidden=false;
-  const nar=window.innerWidth<600;b.textContent=s.status==='sync'?(s.total?(nar?`↻ ${s.done}/${s.total}`:`Sincronizzo ${s.done} di ${s.total}…`):(nar?'↻':'Sincronizzo…')):s.status==='ok'?'Dropbox ✓ '+hm(s.last):s.status==='offline'?(s.pending?`Offline · ${s.pending} in attesa`:'Offline'):s.status==='auth'?'Ricollega Dropbox':'Errore di sincronizzazione';
-  b.className='syncb '+s.status;b.title=s.error||'';b.dataset.a=s.status==='auth'?'dbxConnect':'dbxSync'})}
+  const nar=window.innerWidth<600,un=unsynced();b.textContent=s.status==='ok'&&un?(nar?`↑ ${un}`:`Da caricare: ${un}`):s.status==='sync'?(s.total?(nar?`↻ ${s.done}/${s.total}`:`Sincronizzo ${s.done} di ${s.total}…`):(nar?'↻':'Sincronizzo…')):s.status==='ok'?'Dropbox ✓ '+hm(s.last):s.status==='offline'?(s.pending?`Offline · ${s.pending} in attesa`:'Offline'):s.status==='auth'?'Ricollega Dropbox':'Errore di sincronizzazione';
+  b.className='syncb '+s.status+(s.status==='ok'&&un?' pending':'');b.title=s.error||(un?`${un} ${un===1?'modifica':'modifiche'} di questo dispositivo non ancora su Dropbox`:'');b.dataset.a=s.status==='auth'?'dbxConnect':'dbxSync'})}
 async function disconnectDropbox(){if(!window.confirm('Scollegare Dropbox? I file restano su Dropbox; la copia su questo dispositivo viene tolta.'))return;
   await runSync();await dbxAuth().revoke();try{localStorage.removeItem('aika-mode');const r=await navigator.storage.getDirectory();await r.removeEntry('Aika-Dropbox',{recursive:true});for(const t of teams)await r.removeEntry('Aika-team-'+t.id,{recursive:true}).catch(()=>{});localStorage.removeItem('aika-teams')}catch(e){}location.reload()}
 window.addEventListener('online',()=>{if(sync)runSync()});
 setInterval(()=>{if(sync&&!document.hidden&&navigator.onLine!==false)runSync()},30000);
-document.addEventListener('visibilitychange',()=>{if(!sync)return;if(document.hidden){if(sync.running)sync.saveState()}else runSync()});
-window.addEventListener('pagehide',()=>{if(sync&&sync.running)sync.saveState()});
+document.addEventListener('visibilitychange',()=>{if(!sync)return;if(document.hidden){allSyncs().forEach(s=>s.unwatch());if(sync.running)sync.saveState();pushOut()}else{runSync();watchAll()}});
+window.addEventListener('pagehide',()=>{if(!sync)return;if(sync.running)sync.saveState();pushOut()});
+// sul computer: chiudendo la scheda con modifiche non ancora caricate il browser chiede conferma (intanto si prova a caricarle)
+window.addEventListener('beforeunload',ev=>{if(!sync||!unsynced())return;pushOut();ev.preventDefault();ev.returnValue=''});
 
 /* ---------- avvio ---------- */
 document.addEventListener('visibilitychange',()=>{if(!vault)return;if(document.hidden)vault.flush();else vault.rescan()});

@@ -5,18 +5,20 @@ import { FakeDir, put, get, tree } from './fakefs.js';
 
 // Dropbox finto: file in memoria, cursore = posizione nel registro degli eventi
 class FakeDropbox {
-  constructor() { this.files = new Map(); this.log = []; this.n = 0; this.offline = false; }
+  constructor() { this.files = new Map(); this.log = []; this.n = 0; this.offline = false; this.revs = new Map(); this.uploads = []; }
   check() { if (this.offline) throw new TypeError('Failed to fetch'); }
-  async set(path, text) { const data = new TextEncoder().encode(text); const f = { path_display: path, data, rev: 'r' + (++this.n), content_hash: await contentHash(data) }; this.files.set(path.toLowerCase(), f); this.log.push({ '.tag': 'file', path_lower: path.toLowerCase(), path_display: path, rev: f.rev, content_hash: f.content_hash }); return f; }
+  async set(path, text) { const data = new TextEncoder().encode(text); const f = { path_display: path, data, rev: 'r' + (++this.n), content_hash: await contentHash(data) }; this.files.set(path.toLowerCase(), f); const l = this.revs.get(path.toLowerCase()) || []; l.unshift(f); this.revs.set(path.toLowerCase(), l); this.log.push({ '.tag': 'file', path_lower: path.toLowerCase(), path_display: path, rev: f.rev, content_hash: f.content_hash }); return f; }
   del(path) { this.files.delete(path.toLowerCase()); this.log.push({ '.tag': 'deleted', path_lower: path.toLowerCase(), path_display: path }); }
   async list(cursor) { this.check(); const from = cursor ? +cursor : 0; const entries = cursor ? this.log.slice(from) : [...this.files.values()].map(f => ({ '.tag': 'file', path_lower: f.path_display.toLowerCase(), path_display: f.path_display, rev: f.rev, content_hash: f.content_hash })); return { entries, cursor: String(this.log.length), has_more: false }; }
   async download(path) { this.check(); const f = this.files.get(path.toLowerCase()); if (!f) { const e = new Error('not found'); e.status = 409; throw e; } return { data: f.data, meta: { rev: f.rev, content_hash: f.content_hash } }; }
-  async upload(path, data, rev) {
-    this.check(); const cur = this.files.get(path.toLowerCase());
+  async upload(path, data, rev, opts = {}) {
+    this.check(); this.uploads.push({ path, keepalive: !!opts.keepalive }); const cur = this.files.get(path.toLowerCase());
     if ((cur && cur.rev !== rev) || (!cur && rev)) { const e = new Error('conflict'); e.status = 409; throw e; }
     const f = await this.set(path, new TextDecoder().decode(data)); return { path_display: f.path_display, rev: f.rev, content_hash: f.content_hash };
   }
   async remove(path) { this.check(); this.del(path); }
+  async revisions(path) { this.check(); return (this.revs.get(path.toLowerCase()) || []).map(f => ({ rev: f.rev, hash: f.content_hash })); }
+  async downloadRev(rev) { this.check(); for (const l of this.revs.values()) for (const f of l) if (f.rev === rev) return f.data; throw Object.assign(new Error('no rev'), { status: 409 }); }
   text(path) { const f = this.files.get(('/' + path).toLowerCase()); return f && new TextDecoder().decode(f.data); }
 }
 const setup = async () => { const root = new FakeDir(), dbx = new FakeDropbox(); return { root, dbx, sync: new DropboxSync(root, dbx) }; };
@@ -214,4 +216,57 @@ test('file vuoto lasciato da uno scaricamento interrotto: si riscarica, niente c
   assert.equal(await get(root, '220115-151829.md'), 'mai scaricata');
   assert.ok(!tree(root).some(p => /copia in conflitto/.test(p)));
   assert.equal(dbx.text('250422-164500.md'), 'entry vera', 'il file vuoto non si carica mai');
+});
+
+import { mergeMd } from '../src/merge.js';
+const E = s => `---\ninizio: 2026-12-05T12:46:16\nsessioni:\n  - [${s}]\ntitolo: Lavoro\n---\n`;
+
+test('stop fatto sul PC e titolo cambiato sul telefono: si uniscono senza copie', async () => {
+  const { root, dbx, sync } = await setup(); sync.merge = (p, b, m, t) => mergeMd(b, m, t);
+  await dbx.set('/261205-124616.md', E('2026-12-05T17:02:00')); await sync.sync();
+  await put(root, '261205-124616.md', E('2026-12-05T17:02:00').replace('Lavoro', 'Lavoro bis')); // telefono
+  await dbx.set('/261205-124616.md', E('2026-12-05T17:02:00, 2026-12-05T23:10:00'));            // PC
+  await sync.sync();
+  const t = await get(root, '261205-124616.md');
+  assert.match(t, /23:10:00/); assert.match(t, /Lavoro bis/);
+  assert.equal(dbx.text('261205-124616.md'), t, 'la versione unita arriva su Dropbox');
+  assert.ok(!tree(root).some(p => /conflitto/.test(p)), 'nessuna copia in conflitto');
+});
+
+test('conflitto vero: resta la copia in conflitto', async () => {
+  const { root, dbx, sync } = await setup(); sync.merge = (p, b, m, t) => mergeMd(b, m, t);
+  await dbx.set('/a.md', E('2026-12-05T17:02:00')); await sync.sync();
+  await put(root, 'a.md', E('2026-12-05T17:02:00').replace('Lavoro', 'Qui'));
+  await dbx.set('/a.md', E('2026-12-05T17:02:00').replace('Lavoro', 'Là'));
+  await sync.sync();
+  assert.ok(tree(root).some(p => /copia in conflitto/.test(p)));
+});
+
+test('file segnati: contatore «da caricare» e invio rapido con keepalive', async () => {
+  const { root, dbx, sync } = await setup();
+  await dbx.set('/a.md', 'v1'); await sync.sync();
+  await put(root, 'a.md', 'v2'); await put(root, 'b.md', 'nuovo'); sync.mark(['a.md', 'b.md']);
+  assert.equal(sync.unsynced, 2);
+  assert.equal(await sync.quickPush(), 2);
+  assert.equal(dbx.text('a.md'), 'v2'); assert.equal(dbx.text('b.md'), 'nuovo');
+  assert.ok(dbx.uploads.every(u => u.keepalive));
+  assert.equal(sync.unsynced, 0);
+  await sync.sync(); assert.equal(dbx.text('a.md'), 'v2');
+});
+
+test('invio rapido: se Dropbox è cambiato non carica, ci pensa il giro normale', async () => {
+  const { root, dbx, sync } = await setup();
+  await dbx.set('/a.md', 'v1'); await sync.sync();
+  await put(root, 'a.md', 'qui'); sync.mark(['a.md']);
+  await dbx.set('/a.md', 'altrove');
+  assert.equal(await sync.quickPush(), 0, 'rifiutato: Dropbox è cambiato');
+  await sync.sync(); // il giro vede il conflitto
+  assert.ok(tree(root).some(p => /copia in conflitto/.test(p)));
+});
+
+test('dopo un giro riuscito il contatore si azzera', async () => {
+  const { root, sync } = await setup();
+  await put(root, 'a.md', 'x'); sync.mark(['a.md']);
+  await sync.sync();
+  assert.equal(sync.unsynced, 0);
 });
