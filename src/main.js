@@ -1374,7 +1374,7 @@ function badge(){const all=[sync,...teams.map(t=>t.sync)].filter(Boolean);if(!al
 /* avviso chiaro in basso: modifiche di questo dispositivo non ancora su Dropbox (non chiudere), salvate, offline, aggiornamento lungo in corso */
 let snShown=0,snTimer=0,snHide=0,snWas=false;
 function syncNote(s,un){let n=document.getElementById('syncnote');
-  if(!n){n=document.createElement('div');n.id='syncnote';n.setAttribute('role','status');n.setAttribute('aria-live','polite');n.dataset.a='dbxSync';document.body.appendChild(n)}
+  if(!n){n=document.createElement('div');n.id='syncnote';n.hidden=true;n.setAttribute('role','status');n.setAttribute('aria-live','polite');n.dataset.a='dbxSync';document.body.appendChild(n)}
   const show=(cls,html)=>{clearTimeout(snHide);n.className=cls;n.innerHTML=html;n.hidden=false},hide=()=>{n.hidden=true;n.className=''};
   const p=k=>k===1?'1 modifica':k+' modifiche';
   if(un&&(s.status==='offline'||!navigator.onLine)){snWas=true;return show('warn',`<b>Offline</b> · ${p(un)} su questo dispositivo: partiranno quando torna la rete. Non disinstallare né cancellare i dati del browser.`)}

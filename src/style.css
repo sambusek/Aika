@@ -547,3 +547,4 @@ input.tpin{cursor:pointer;caret-color:transparent}
   .rtl{display:block}.rtl .lb{display:block}.rts{font-size:13px;margin-top:1px}.rts .rsb::before{content:''}
   .rtp .pcv{width:auto}.rtr.lvl1{padding-left:22px}
 }
+#syncnote:empty{display:none}
