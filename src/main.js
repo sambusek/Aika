@@ -646,7 +646,7 @@ function vDiario(){const sv=views().find(v=>slug(v.name)===dview);
   const chip=(lbl,a,v)=>`<button type="button" class="tag on" data-a="${a}" data-v="${esc(v)}" title="Togli il filtro">${lbl} ×</button>`;
   const chips=[...df.projects.map(id=>chip(esc(proj(id).name),'dfrmp',id)),...df.themes.map(k=>chip('#'+esc((themeIndex().get(k)||{l:k}).l),'dfrmt',k)),
     df.ambito?chip('ambito: '+esc(df.ambito),'dfrma',''):'',df.per!=='tutto'?chip(esc(df.per==='custom'?(df.from||'…')+' → '+(df.to||'…'):PER[df.per]),'dfrmd',''):'',df.solo?chip(esc(SOLO[df.solo]),'dfrms',''):'',...(df.fields||[]).map((x,i)=>chip(esc((fieldKeys().find(y=>y.k===x.k)||{l:x.k}).l)+': '+esc(x.v),'dfrmf',i))].join('');
-  return `<div class="row" style="justify-content:space-between;align-items:baseline"><h1 style="margin:0">${sv?esc(sv.name):'Diario'}</h1><div class="row"><span class="mute" id="dcount"></span><button type="button" class="ghost sm${plumbOn?' on':''}" data-a="plumb" aria-pressed="${plumbOn}" title="Collegamenti nel testo: progetti, @persone, date, codici, link">${plumbOn?'Collegamenti: sì':'Collegamenti: no'}</button><button type="button" data-a="newnote">+ Appunto</button></div></div>
+  return `<div class="row" style="justify-content:space-between;align-items:baseline"><h1 style="margin:0">${sv?esc(sv.name):'Diario'}</h1><div class="row"><span class="mute" id="dcount"></span><div class="seg ctl dmode" role="group" aria-label="Modalità del diario"><button type="button" class="${rdMode?'on':''}" data-a="dmode" data-v="r" aria-pressed="${rdMode}" title="Lettura: toccando una entry si apre in sola lettura">${svgi('<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>')}<span>Lettura</span></button><button type="button" class="${rdMode?'':'on'}" data-a="dmode" data-v="m" aria-pressed="${!rdMode}" title="Modifica: toccando il titolo si apre l’editor">${svgi('<path d="M4 20h4L19 9l-4-4L4 16v4z"/>')}<span>Modifica</span></button></div><button type="button" class="ghost sm${plumbOn?' on':''}" data-a="plumb" aria-pressed="${plumbOn}" title="Collegamenti nel testo: progetti, @persone, date, codici, link">${plumbOn?'Collegamenti: sì':'Collegamenti: no'}</button><button type="button" data-a="newnote">+ Appunto</button></div></div>
    <div class="dfil">
     <input id="dq" type="search" placeholder="Cerca nel testo, nei titoli, nei tag" value="${esc(df.q)}" aria-label="Cerca">
     <select id="dfp" aria-label="Filtra per progetto"><option value="">+ Progetto</option>${projects().filter(p=>!df.projects.includes(p.id)).map(p=>`<option value="${esc(p.id)}">${esc(p.name)}</option>`).join('')}</select>
@@ -664,9 +664,10 @@ function dFill(){const es=dFiltered(),shown=es.slice(0,dlimit),by=new Map();
   shown.forEach(e=>{const k=dkey(e.start);if(!by.has(k))by.set(k,[]);by.get(k).push(e)});
   const tot=es.reduce((s,e)=>s+edur(e),0);
   $('#dcount').textContent=`${es.length} entry${tot?' · '+fdur(tot):''}`;
+  dIds=shown.map(e=>e.id);
   $('#dres').innerHTML=[...by].map(([k,list])=>`<section class="dday"><h3><span class="lk" data-a="dfday" data-d="${k}" title="Solo questo giorno">${esc(fday(fromKey(k),{weekday:'long',day:'numeric',month:'long',year:'numeric'}))}</span></h3>
-     ${list.map(e=>`<article class="dent"><div class="small mute dt">${(e.sessions||[]).length||e.planned?spanTxt(e,k).split(', ').join('<br>'):`<span class="ndot" style="--c:${esc(proj(e.project).color)}" title="Appunto senza orario"></span>${hm(e.at)}`}${(e.sessions||[]).length?'<br><b>'+fdur(edur(e))+'</b>':''}${e.planned?'<br>prev. '+fdur(e.planned*H):''}</div>
-      <div><div class="ti" data-a="edit" data-id="${esc(e.id)}">${isClose(e)?'<span class="amb">chiusura</span> ':''}${esc(e.title||(isClose(e)?'':'Senza titolo'))}</div>
+     ${list.map(e=>`<article class="dent${rdMode?' rdable':''}"${rdMode?` data-a="dread" data-id="${esc(e.id)}"`:''}><div class="small mute dt">${(e.sessions||[]).length||e.planned?spanTxt(e,k).split(', ').join('<br>'):`<span class="ndot" style="--c:${esc(proj(e.project).color)}" title="Appunto senza orario"></span>${hm(e.at)}`}${(e.sessions||[]).length?'<br><b>'+fdur(edur(e))+'</b>':''}${e.planned?'<br>prev. '+fdur(e.planned*H):''}</div>
+      <div><div class="ti"${rdMode?'':` data-a="edit" data-id="${esc(e.id)}"`}>${isClose(e)?'<span class="amb">chiusura</span> ':'' }${esc(e.title||(isClose(e)?'':'Senza titolo'))}</div>
       <div>${authorChip(e)}${e.project?pchip(proj(e.project)):''}${ambChip(e)}${tagChips(e)}</div>${e.note?`<div class="note">${rnote(e.note,e)}</div>`:''}</div></article>`).join('')}</section>`).join('')
     +(es.length>dlimit?`<div class="row" style="margin:16px 0"><button type="button" class="ghost" data-a="dmore">Mostra altre ${Math.min(60,es.length-dlimit)}</button></div>`:'')
     ||'<div class="empty">Nessuna entry con questi filtri.</div>';
@@ -1044,7 +1045,7 @@ function chooseCtx(){modal(`<h2>Contesto di visualizzazione</h2><p class="small 
 /* ---------- finestre ---------- */
 let onSub=null;
 function modal(html,fn){$('#box').innerHTML=html;onSub=fn;$('#ov').classList.add('on');setTimeout(()=>{const f=$('#box').querySelector('[autofocus],input:not([type=hidden]),textarea');f&&f.focus()},30)}
-function close(){$('#ov').classList.remove('on','full');onSub=null}
+function close(){$('#ov').classList.remove('on','full','reading');onSub=null;rdCur=null}
 const sesRow=(i,s,e)=>`<div class="row ses" data-i="${i}"><input type="date" name="sd${i}" value="${dkey(s)}" style="width:auto" aria-label="Data"><input type="time" name="ss${i}" value="${hm(s)}" style="width:auto" required aria-label="Inizio"><span>–</span><input type="time" name="se${i}" value="${e?hm(e):''}" style="width:auto" aria-label="Fine"${e?'':' placeholder="in corso"'}><button type="button" class="ghost" data-a="sesdel" aria-label="Togli sessione">×</button></div>`;
 // e: entry esistente, oppure null per una nuova (withTime: con una sessione già pronta)
 const mdBar=()=>`<span class="mdbar" role="toolbar" aria-label="Formattazione"><button type="button" data-a="md" data-v="b" title="Grassetto (Ctrl+B)" aria-label="Grassetto"><b>G</b></button><button type="button" data-a="md" data-v="i" title="Corsivo (Ctrl+I)" aria-label="Corsivo"><i>C</i></button><button type="button" data-a="md" data-v="s" title="Barrato" aria-label="Barrato"><s>S</s></button><button type="button" data-a="md" data-v="ul" title="Elenco a trattini" aria-label="Elenco a trattini">${svgi('<path d="M9 7h11M9 12h11M9 17h11M4.5 7h1M4.5 12h1M4.5 17h1"/>')}</button></span>`;
@@ -1057,6 +1058,25 @@ function mdApply(t,k){const a=t.selectionStart,b=t.selectionEnd,v=t.value;
   else if(v.slice(a-n,a)===m&&v.slice(b,b+n)===m&&!(k==='i'&&(v[a-n-1]==='*'||v[b+n]==='*'))){t.value=v.slice(0,a-n)+sel+v.slice(b+n);t.selectionStart=a-n;t.selectionEnd=b-n}
   else{t.value=v.slice(0,a)+m+sel+m+v.slice(b);t.selectionStart=a+n;t.selectionEnd=b+n}
   t.focus()}
+/* ---------- LETTURA del diario: la entry si apre in sola lettura, si scorre tra le entry senza rischiare di aprire l'editor ---------- */
+let rdMode=(()=>{try{return localStorage.getItem('aika-dmode')!=='m'}catch(e){return true}})(),dIds=[],rdCur=null;
+function readEntry(id){const e=docs[id];if(!e)return;rdCur=id;const i=dIds.indexOf(id),n=dIds.length,pv=i>0?dIds[i-1]:'',nx=i>=0&&i<n-1?dIds[i+1]:'';
+  const ss=e.sessions||[],run=ss.some(x=>!x[1]);
+  const when=ss.length?`${esc(fday(ss[0][0],{weekday:'long',day:'numeric',month:'long',year:'numeric'}))} · ${esc(spanTxt(e))}${run?' · in corso':' · '+fdur(edur(e))}`:`${esc(fday(e.at,{weekday:'long',day:'numeric',month:'long',year:'numeric'}))} · ${hm(e.at)}`;
+  const nav=(t,l,ic)=>`<button type="button" class="ghost sm" data-a="rdnav" data-id="${esc(t)}" aria-label="${l}"${t?'':' disabled'}>${svgi(ic)}</button>`;
+  modal(`<div class="rd">
+   <div class="edtop"><button type="button" class="ghost edback" data-a="close" title="Torna al diario (Esc)">${svgi('<path d="M15 5l-7 7 7 7"/>')}<span>Diario</span></button><span class="edsp"></span>
+    ${nav(pv,'Entry più recente','<path d="M15 5l-7 7 7 7"/>')}<span class="small mute">${i>=0?(i+1)+' di '+n:''}</span>${nav(nx,'Entry precedente','<path d="M9 5l7 7-7 7"/>')}
+    <button type="button" data-a="edit" data-id="${esc(e.id)}">${svgi('<path d="M4 20h4L19 9l-4-4L4 16v4z"/>')} Modifica</button></div>
+   <article class="rdbody"><div class="small mute">${when}</div><h1>${isClose(e)?'<span class="amb">chiusura</span> ':''}${esc(e.title||(isClose(e)?'':'Senza titolo'))}</h1>
+    <div class="rdchips">${authorChip(e)}${e.project?pchip(proj(e.project)):''}${ambChip(e)}${tagChips(e)}</div>
+    ${e.note?`<div class="note rdnote">${rnote(e.note,e)}</div>`:'<p class="mute">Nessun appunto.</p>'}</article></div>`,null);
+  $('#ov').classList.add('full','reading');$('#box').scrollTop=0;
+  const r=$('#box').querySelector('.rd');let x0=null,y0=0;
+  r.addEventListener('touchstart',ev=>{const t=ev.touches[0];x0=t.clientX;y0=t.clientY},{passive:true});
+  r.addEventListener('touchend',ev=>{if(x0==null)return;const t=ev.changedTouches[0],dx=t.clientX-x0,dy=t.clientY-y0;x0=null;
+    if(Math.abs(dx)>70&&Math.abs(dx)>2*Math.abs(dy)){const to=dx<0?nx:pv;if(to)readEntry(to)}},{passive:true});
+  const f=r.querySelector('[data-a=edit]');f&&f.focus({preventScroll:true})}
 function editEntry(e,withTime,pre){const isNew=!e,now=Date.now();
   if(isNew){const t=pre?pre.start:view!=='tracker'||day===dkey(now)?now:at(fromKey(day),'09:00');e={id:newId(t),kind:'entry',at:t,sessions:withTime?[pre?[pre.start,pre.end]:[t-H,t]]:[],title:'',project:'',tags:[],note:'',fields:{}}}
   const ths=[...themeIndex().values()].sort((a,b)=>b.es.length-a.es.length).slice(0,24),ai=ambitoInfo(e),run=(e.sessions||[]).some(s=>!s[1]);
@@ -1198,6 +1218,9 @@ document.addEventListener('click',ev=>{const b=ev.target.closest('[data-a]');if(
    plp:()=>{ev.stopPropagation();close();df={...DF0(),projects:[id]};dview='';dlimit=60;if(location.hash!=='#diario')location.hash='diario';else{render();window.scrollTo(0,0)}},
    plq:()=>{ev.stopPropagation();close();df={...DF0(),q:b.dataset.q};dview='';dlimit=60;if(location.hash!=='#diario')location.hash='diario';else{render();window.scrollTo(0,0)}},
    pld:()=>{ev.stopPropagation();close();editPlan(b.dataset.d,{project:b.dataset.p,title:b.dataset.t})},
+   dread:()=>{if(ev.target.closest('a,button,input,select,textarea,summary'))return;if(getSelection&&String(getSelection()).length>2)return;readEntry(id)},
+   rdnav:()=>{if(id)readEntry(id)},
+   dmode:()=>{rdMode=b.dataset.v!=='m';try{localStorage.setItem('aika-dmode',rdMode?'r':'m')}catch(e){}render()},
    plumb:()=>{plumbOn=!plumbOn;try{localStorage.setItem('aika-plumb',plumbOn?'1':'0')}catch(e){}VER++;render()},tagren:()=>renameTag(b.dataset.k),
    tpprev:()=>{shiftDay(-7);render()},tpnext:()=>{shiftDay(7);render()},tpnow:()=>{day=dkey(Date.now());render()},
    menu:()=>document.body.classList.toggle('navopen'),
@@ -1218,7 +1241,7 @@ document.addEventListener('click',ev=>{const b=ev.target.closest('[data-a]');if(
   act[a]&&act[a]()});
 document.addEventListener('mousedown',ev=>{if(ev.target.closest('.mdbar'))ev.preventDefault()});
 document.addEventListener('pointerdown',ev=>{if(rpop&&!ev.target.closest('.tkpopw')){rpop=false;setTimeout(render,0)}});
-document.addEventListener('keydown',ev=>{if(ev.key==='Escape'&&rpop){rpop=false;render();return}if(ev.target.id==='nt'){const t=ev.target;
+document.addEventListener('keydown',ev=>{if(ev.key==='Escape'&&rpop){rpop=false;render();return}if(rdCur&&$('#ov').classList.contains('reading')){if(ev.key==='Escape'){ev.preventDefault();close();return}if(ev.key==='ArrowLeft'||ev.key==='ArrowRight'){const i=dIds.indexOf(rdCur),to=dIds[i+(ev.key==='ArrowRight'?1:-1)];if(i>=0&&to){ev.preventDefault();readEntry(to)}return}if(ev.key==='e'&&!ev.ctrlKey&&!ev.metaKey){ev.preventDefault();const id=rdCur;close();if(docs[id])editEntry(docs[id]);return}}if(ev.target.id==='nt'){const t=ev.target;
     if((ev.ctrlKey||ev.metaKey)&&!ev.altKey&&/^[bi]$/i.test(ev.key)){ev.preventDefault();mdApply(t,ev.key.toLowerCase());return}
     if(ev.key==='Enter'&&!ev.shiftKey&&t.selectionStart===t.selectionEnd){const v=t.value,a=t.selectionStart,ls=v.lastIndexOf('\n',a-1)+1,line=v.slice(ls,a),m=line.match(/^(\s*)- (.*)$/);
       if(m){ev.preventDefault();if(!m[2].trim()){t.value=v.slice(0,ls)+v.slice(a);t.selectionStart=t.selectionEnd=ls}else{const ins='\n'+m[1]+'- ';t.value=v.slice(0,a)+ins+v.slice(a);t.selectionStart=t.selectionEnd=a+ins.length}return}}}
