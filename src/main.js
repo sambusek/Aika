@@ -1126,35 +1126,49 @@ function editCtx(k){const st=sett(),c=k?ctxs()[k]:{hide:[]},am=knownAmbiti();
    <label>Altri ambiti (separati da virgola)<input name="x" value=""></label>
    <details class="nsbox"${(c.vaults||[]).length||(c.clients||[]).length||(c.projects||[]).length?' open':''}><summary>Cosa includere in questo contesto <span class="small mute">(se lasci vuoto, vale tutto)</span></summary>
     ${teams.length?`<div class="small mute">Vault</div><div class="row">${['personale',...teams.map(t=>t.name)].map((n,i)=>`<label class="ck"><input type="checkbox" name="nv${i}" value="${esc(n)}" ${(c.vaults||[]).map(low).includes(low(n))?'checked':''}>${esc(n)}</label>`).join('')}</div>`:''}
-    ${chipField('nc','Solo questi committenti',c.clients||[],[...new Set(list('project').map(p=>p.client).filter(Boolean))].sort(),'Scrivi un committente, es. Il Prisma')}
-    ${chipField('np','Solo questi progetti',c.projects||[],[...new Set(list('project').map(p=>p.name).filter(Boolean))].sort(),'Scrivi un progetto, es. Salesforce')}</details>
+    ${chipField('nc','Solo questi committenti',c.clients||[],[...new Set(list('project').map(p=>p.client).filter(Boolean))].sort(),'Cerca un committente')}
+    ${chipField('np','Solo questi progetti',c.projects||[],list('project').filter(p=>p.name&&!p.archived).map(p=>({v:p.name,c:p.color,g:p.client||''})),'Cerca un progetto')}</details>
    <div class="row" style="justify-content:space-between"><div class="row"><button>Salva</button><button type="button" class="ghost" data-a="close">Annulla</button></div>${k&&k!=='completo'?`<button type="button" class="ghost" data-a="ctxdel" data-k="${esc(k)}">Elimina</button>`:''}</div>`,
   f=>{const n=f.n.trim();if(!n)return 'Serve un nome';const hide=[...am.filter((a,i)=>f['h'+i]),...f.x.split(',').map(s=>s.trim()).filter(Boolean)];
     const sp=x=>(x||'').split(',').map(y=>y.trim()).filter(Boolean),vaults=teams.length?['personale',...teams.map(t=>t.name)].filter((x,i)=>f['nv'+i]):(c.vaults||[]);const contexts={...ctxs()};if(k&&k!==n)delete contexts[k];contexts[n]={hide,vaults,clients:sp(f.nc),projects:sp(f.np)};if(k===ctx&&k!==n)setCtx(n);put({...st,contexts})})}
 function setCtx(k){ctx=k;try{localStorage.setItem('aika-contesto',k)}catch(e){}ctxBadge();render()}
 function warnBadge(){const n=vault&&ready?vault.conflicts.length:0;document.querySelectorAll('.warnb').forEach(b=>{b.hidden=!n;b.innerHTML=n?`<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4l9 16H3z"/><path d="M12 10v4.5M12 17.3v.2"/></svg><span>${n}</span>`:'';b.title=b.ariaLabel=n?`${n} ${n===1?'copia':'copie'} in conflitto: vedi Impostazioni`:''})}
 function ctxBadge(){const cc=ctxs()[ctx]||{},on=ctx!=='completo'&&[cc.hide,cc.vaults,cc.clients,cc.projects].some(x=>(x||[]).length);document.querySelectorAll('.ctxb').forEach(b=>{b.hidden=!ready;b.textContent=window.innerWidth<600?ctx:(on?'Vista: '+ctx:'Contesto: '+ctx);b.title='Contesto di visualizzazione: '+ctx;b.classList.toggle('on',!!on)});document.body.classList.toggle('ctxon',!!on)}
-/* ---------- CAMPO A PILLOLE: scrivi un valore, Aika lo riconosce tra quelli esistenti (maiuscole, accenti e spazi non contano) e lo trasforma in una pillola con la spunta ---------- */
+/* ---------- CAMPO A PILLOLE con menu cercabile: scrivi per filtrare, scegli dall'elenco; il testo scritto a mano si convalida (maiuscole, accenti e spazi non contano) ---------- */
 const chipNorm=x=>low(String(x)).normalize('NFD').replace(/[̀-ͯ]/g,'').replace(/[^\p{L}\p{N}]+/gu,' ').trim();
-function chipField(name,label,vals,opts,ph){const id='cf'+name+Math.random().toString(36).slice(2,6);
+const chipO=o=>typeof o==='string'?{v:o}:o;
+function chipField(name,label,vals,opts,ph){opts=opts.map(chipO);
   return `<div class="chipf" data-name="${esc(name)}" data-opts="${esc(JSON.stringify(opts))}"><span class="chipl">${esc(label)}</span>
-   <div class="chipbox">${vals.map(v=>chipHtml(v,opts)).join('')}<input class="chipin" list="${id}" placeholder="${esc(ph||'')}" aria-label="${esc(label)}" autocomplete="off" enterkeyhint="done"></div>
-   <datalist id="${id}">${opts.map(o=>`<option value="${esc(o)}">`).join('')}</datalist><input type="hidden" name="${esc(name)}" value="${esc(vals.join(', '))}"><div class="chiperr small" role="status"></div></div>`}
-const chipHtml=(v,opts)=>{const ok=!opts||opts.some(o=>chipNorm(o)===chipNorm(v));return `<span class="chip${ok?' ok':' bad'}" data-v="${esc(v)}">${ok?'✓ ':'? '}${esc(v)}<button type="button" class="chipx" aria-label="Togli ${esc(v)}">×</button></span>`};
-function chipSync(f){const h=f.querySelector('input[type=hidden]');h.value=[...f.querySelectorAll('.chip')].map(c=>c.dataset.v).join(', ')}
-function chipCommit(inp){const f=inp.closest('.chipf'),t=inp.value.trim().replace(/,$/,'').trim(),err=f.querySelector('.chiperr');if(!t){err.textContent='';return}
-  const opts=JSON.parse(f.dataset.opts||'[]'),n=chipNorm(t);
-  let hit=opts.find(o=>chipNorm(o)===n);
+   <div class="chipbox">${vals.map(v=>chipHtml(v,opts)).join('')}<input class="chipin" placeholder="${esc(ph||'')}" aria-label="${esc(label)}" autocomplete="off" enterkeyhint="done" role="combobox" aria-expanded="false"></div>
+   <input type="hidden" name="${esc(name)}" value="${esc(vals.join(', '))}"><div class="chiperr small" role="status"></div></div>`}
+const chipHtml=(v,opts)=>{const o=opts&&opts.find(x=>chipNorm(x.v)===chipNorm(v)),ok=!opts||!!o;return `<span class="chip${ok?' ok':' bad'}" data-v="${esc(v)}"${o&&o.c?` style="--c:${esc(o.c)}"`:''}>${o&&o.c?'<i></i>':ok?'✓ ':'? '}${esc(v)}<button type="button" class="chipx" aria-label="Togli ${esc(v)}">×</button></span>`};
+const chipOpts=f=>JSON.parse(f.dataset.opts||'[]');
+function chipSync(f){f.querySelector('input[type=hidden]').value=[...f.querySelectorAll('.chip')].map(c=>c.dataset.v).join(', ')}
+function chipAdd(f,v){const opts=chipOpts(f),inp=f.querySelector('.chipin');if(![...f.querySelectorAll('.chip')].some(c=>chipNorm(c.dataset.v)===chipNorm(v)))inp.insertAdjacentHTML('beforebegin',chipHtml(v,opts));inp.value='';f.querySelector('.chiperr').textContent='';chipSync(f);chipClose(f)}
+function chipPanel(f){let pan=f.querySelector('.chippan');const inp=f.querySelector('.chipin'),q=chipNorm(inp.value),have=new Set([...f.querySelectorAll('.chip')].map(c=>chipNorm(c.dataset.v)));
+  if(!pan){pan=document.createElement('div');pan.className='pppanel chippan';pan.setAttribute('role','listbox');f.appendChild(pan)}
+  const os=chipOpts(f).filter(o=>!have.has(chipNorm(o.v))&&(!q||chipNorm([o.v,o.g].filter(Boolean).join(' ')).includes(q)));
+  os.sort((a,b)=>(q?(chipNorm(a.v).startsWith(q)?0:1)-(chipNorm(b.v).startsWith(q)?0:1):0)||String(a.g||'').localeCompare(String(b.g||''))||String(a.v).localeCompare(String(b.v)));
+  let g=null,html='';os.slice(0,80).forEach((o,i)=>{if(o.g!=null&&o.g!==g&&!q){g=o.g;html+=`<div class="ppg">${esc(g||'Senza committente')}</div>`}html+=`<div class="ppo${i===0&&q?' on':''}" role="option" data-v="${esc(o.v)}" style="--c:${esc(o.c||'var(--ink)')}">${o.c?'<i></i>':''}<span>${esc(o.v)}</span>${q&&o.g?`<small>${esc(o.g)}</small>`:''}</div>`});
+  pan.innerHTML=html||`<div class="ppg">${q?'Nessun risultato per «'+esc(inp.value.trim())+'»':'Niente da aggiungere'}</div>`;inp.setAttribute('aria-expanded','true')}
+function chipClose(f){const pan=f&&f.querySelector('.chippan');if(pan)pan.remove();const i=f&&f.querySelector('.chipin');if(i)i.setAttribute('aria-expanded','false')}
+function chipCommit(inp){const f=inp.closest('.chipf'),t=inp.value.trim().replace(/,$/,'').trim(),err=f.querySelector('.chiperr');if(!t)return;
+  const on=f.querySelector('.chippan .ppo.on');if(on)return chipAdd(f,on.dataset.v);
+  const opts=chipOpts(f).map(o=>o.v),n=chipNorm(t);let hit=opts.find(o=>chipNorm(o)===n);
   if(!hit){const st=opts.filter(o=>chipNorm(o).startsWith(n));if(st.length===1)hit=st[0];else{const inc=opts.filter(o=>chipNorm(o).includes(n));if(inc.length===1)hit=inc[0];
-    else{err.textContent=inc.length>1?`«${t}» corrisponde a più valori: ${inc.slice(0,4).join(', ')}${inc.length>4?'…':''}. Scrivi di più o scegli dall’elenco.`:`«${t}» non esiste. Controlla come è scritto, oppure scegli dall’elenco.`;return}}}
-  err.textContent='';if(![...f.querySelectorAll('.chip')].some(c=>chipNorm(c.dataset.v)===chipNorm(hit)))inp.insertAdjacentHTML('beforebegin',chipHtml(hit,opts));inp.value='';chipSync(f)}
-document.addEventListener('keydown',ev=>{const i=ev.target;if(!i.classList||!i.classList.contains('chipin'))return;
-  if(ev.key==='Enter'||ev.key===','||ev.key==='Tab'&&i.value.trim()){ev.preventDefault();ev.stopPropagation();chipCommit(i)}
-  else if(ev.key==='Backspace'&&!i.value){const c=i.previousElementSibling;if(c&&c.classList.contains('chip')){c.remove();chipSync(i.closest('.chipf'))}}},true);
-document.addEventListener('input',ev=>{const i=ev.target;if(!i.classList||!i.classList.contains('chipin'))return;const f=i.closest('.chipf'),opts=JSON.parse(f.dataset.opts||'[]');f.querySelector('.chiperr').textContent='';
-  if(i.value.endsWith(','))return chipCommit(i);if(ev.inputType==='insertReplacementText'||!ev.inputType&&opts.includes(i.value))chipCommit(i)});
-document.addEventListener('focusout',ev=>{const i=ev.target;if(i.classList&&i.classList.contains('chipin')&&i.value.trim())chipCommit(i)});
-document.addEventListener('click',ev=>{const x=ev.target.closest&&ev.target.closest('.chipx');if(x){ev.preventDefault();ev.stopPropagation();const f=x.closest('.chipf');x.closest('.chip').remove();chipSync(f)}
+    else{err.textContent=inc.length>1?`«${t}» corrisponde a più valori: scegli dall’elenco.`:`«${t}» non esiste. Controlla come è scritto, oppure scegli dall’elenco.`;return}}}
+  chipAdd(f,hit)}
+document.addEventListener('focusin',ev=>{const i=ev.target;if(i.classList&&i.classList.contains('chipin'))chipPanel(i.closest('.chipf'))});
+document.addEventListener('keydown',ev=>{const i=ev.target;if(!i.classList||!i.classList.contains('chipin'))return;const f=i.closest('.chipf'),pan=f.querySelector('.chippan');
+  if(ev.key==='ArrowDown'||ev.key==='ArrowUp'){if(!pan)return;ev.preventDefault();const os=[...pan.querySelectorAll('.ppo')];if(!os.length)return;let k=os.findIndex(o=>o.classList.contains('on'));os.forEach(o=>o.classList.remove('on'));k=ev.key==='ArrowDown'?Math.min(os.length-1,k+1):Math.max(0,k-1);os[k].classList.add('on');os[k].scrollIntoView({block:'nearest'});return}
+  if(ev.key==='Escape'&&pan){ev.preventDefault();ev.stopPropagation();chipClose(f);return}
+  if(ev.key==='Enter'||ev.key===','){ev.preventDefault();ev.stopPropagation();const on=pan&&pan.querySelector('.ppo.on');if(on&&!i.value.trim())return chipAdd(f,on.dataset.v);chipCommit(i);return}
+  if(ev.key==='Backspace'&&!i.value){const c=i.previousElementSibling;if(c&&c.classList.contains('chip')){c.remove();chipSync(f);chipPanel(f)}}},true);
+document.addEventListener('input',ev=>{const i=ev.target;if(!i.classList||!i.classList.contains('chipin'))return;const f=i.closest('.chipf');f.querySelector('.chiperr').textContent='';if(i.value.endsWith(','))return chipCommit(i);chipPanel(f)});
+document.addEventListener('focusout',ev=>{const i=ev.target;if(!i.classList||!i.classList.contains('chipin'))return;const f=i.closest('.chipf');setTimeout(()=>{if(f.contains(document.activeElement))return;if(i.value.trim()){const p=f.querySelector('.chippan .ppo.on');if(p)p.classList.remove('on');chipCommit(i)}chipClose(f)},150)});
+document.addEventListener('pointerdown',ev=>{const o=ev.target.closest&&ev.target.closest('.chippan .ppo');if(o){ev.preventDefault();const f=o.closest('.chipf');chipAdd(f,o.dataset.v);f.querySelector('.chipin').focus()}},true);
+document.addEventListener('click',ev=>{const x=ev.target.closest&&ev.target.closest('.chipx');if(x){ev.preventDefault();ev.stopPropagation();const f=x.closest('.chipf');x.closest('.chip').remove();chipSync(f);if(f.querySelector('.chippan'))chipPanel(f)}
+  else if(ev.target.classList&&ev.target.classList.contains('chipin')&&!ev.target.closest('.chipf').querySelector('.chippan'))chipPanel(ev.target.closest('.chipf'));
   else if(ev.target.classList&&ev.target.classList.contains('chipbox'))ev.target.querySelector('.chipin').focus()},true);
 const ctxSum=v=>{const p=[];if((v.hide||[]).length)p.push('nasconde '+v.hide.map(esc).join(', '));if((v.vaults||[]).length)p.push('vault: '+v.vaults.map(esc).join(', '));if((v.clients||[]).length)p.push('solo '+v.clients.map(esc).join(', '));if((v.projects||[]).length)p.push('progetti: '+v.projects.map(esc).join(', '));return p.join(' · ')||'tutto visibile'};
 function chooseCtx(){modal(`<h2>Contesto di visualizzazione</h2><p class="small mute" style="margin:-4px 0 4px">Vale solo su questo dispositivo.</p><div class="ctxlist" role="group" aria-label="Contesti">${Object.entries(ctxs()).map(([k,v])=>`<button type="button" class="ctxopt${k===ctx?' on':''}" data-a="ctxset" data-k="${esc(k)}" aria-pressed="${k===ctx}"><span class="ck" aria-hidden="true">${k===ctx?'✓':''}</span><span class="cn"><b>${esc(k)}</b><small>${ctxSum(v)}</small></span></button><button type="button" class="ghost ctxed" data-a="ctxedit" data-k="${esc(k)}" aria-label="Modifica il contesto ${esc(k)}" title="Modifica">${svgi('<path d="M4 20h4L19 9l-4-4L4 16v4z"/>')}</button>`).join('')}</div><div class="row" style="margin-top:4px"><button type="button" class="ghost" data-a="ctxadd">+ Nuovo contesto</button><span class="edsp"></span><button type="button" class="ghost" data-a="close">Chiudi</button></div>`,null)}
