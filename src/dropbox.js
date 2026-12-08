@@ -400,7 +400,7 @@ export class DropboxSync {
     return this.running;
   }
   // rifà il pacco quando manca o una volta alla settimana, solo se questo dispositivo è allineato e ha tutte le entry
-  // dump (come in Plan 9): una fotografia del vault per settimana, in .aika-dump/AAAA-MM-GG.zip (lunedì della settimana)
+  // dump: una fotografia del vault per settimana, in .aika-dump/AAAA-MM-GG.zip (lunedì della settimana)
   dumps() { return Object.keys(this.st.remote || {}).filter(k => k.startsWith(DUMP_DIR + '/') && /\.zip$/.test(k)).map(k => ({ key: k, path: this.st.remote[k].path, date: k.slice(DUMP_DIR.length + 1, -4) })).sort((a, b) => b.date.localeCompare(a.date)); }
   async loadDump(key) { const R = this.st.remote[key]; if (!R) throw new Error('Fotografia non trovata'); return unzipSync((await this.api.download('/' + R.path)).data); }
   async refreshPack(force) {

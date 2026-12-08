@@ -610,3 +610,13 @@ input[type=search],input[type=text],input[type=date],input[type=time],select{pad
 .nsbox{border:1px solid var(--line);border-radius:var(--rad);padding:8px 12px;margin:8px 0}.nsbox summary{cursor:pointer;font-weight:600}.nsbox label{margin-top:8px}
 .ck{display:flex;align-items:center;gap:6px;color:var(--ink)}.ck input{width:20px;min-height:20px;height:20px}
 .ctxlist{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px}.ctxed{width:var(--ctl);padding:0;align-self:stretch;height:auto;border-color:var(--line)}
+
+/* campo a pillole */
+.chipf{margin-top:10px}.chipl{display:block;font-size:14px;color:var(--mute);margin-bottom:4px}
+.chipbox{display:flex;flex-wrap:wrap;gap:6px;align-items:center;min-height:var(--ctl);padding:4px 6px;border:1px solid var(--line);border-radius:var(--rad);background:var(--field);box-sizing:border-box;cursor:text}
+.chipbox:focus-within{outline:2px solid var(--ink);outline-offset:1px}
+.chipin{flex:1 1 140px;border:0!important;background:transparent!important;outline:none;height:30px!important;min-height:0!important;padding:0 4px!important}
+.chip{display:inline-flex;align-items:center;gap:4px;padding:2px 4px 2px 10px;border-radius:999px;font-size:14px;background:color-mix(in srgb,var(--ink) 8%,transparent);border:1px solid var(--line)}
+.chip.ok{border-color:color-mix(in srgb,var(--ink) 35%,transparent)}.chip.bad{border-style:dashed;opacity:.75}
+.chipx{border:0;background:transparent;color:var(--ink);min-height:0;height:24px;width:24px;padding:0;font-size:16px;line-height:1}
+.chiperr{color:var(--ink);min-height:0;margin-top:4px}.chiperr:empty{display:none}

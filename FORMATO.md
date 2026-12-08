@@ -98,7 +98,7 @@ contesti:
   completo: {}
   lavoro:
     nascondi: [privato, attivismo politico]
-  ufficio:              # contesto come «namespace» (Plan 9): monta solo ciò che elenchi; liste assenti = tutto
+  ufficio:              # contesto che include solo ciò che elenchi; liste assenti = tutto
     nascondi: [privato]
     vault: [personale, Ufficio tecnico]   # «personale» e i nomi dei vault di team
     committenti: [Il Prisma]
@@ -218,7 +218,7 @@ File ricavato, nascosto (comincia con un punto, quindi Obsidian e Aika non lo tr
 
 ## Archivio settimanale (`.aika-dump/AAAA-MM-GG.zip`)
 
-Come il «dump» di Plan 9: una fotografia del vault per settimana, datata al lunedì, fatta da un dispositivo allineato con Dropbox. È uno zip con tutte le entry e `aika.md` com'erano in quel momento. La cartella è nascosta (comincia con un punto): Aika non la sincronizza sui dispositivi e Obsidian non la mostra. In Impostazioni → Archivio settimanale si confronta una fotografia con il vault di oggi (entry cancellate o cambiate) e si ripristina una entry. Le fotografie si possono cancellare a mano da Dropbox senza conseguenze.
+Una fotografia del vault per settimana, datata al lunedì, fatta da un dispositivo allineato con Dropbox. È uno zip con tutte le entry e `aika.md` com'erano in quel momento. La cartella è nascosta (comincia con un punto): Aika non la sincronizza sui dispositivi e Obsidian non la mostra. In Impostazioni → Archivio settimanale si confronta una fotografia con il vault di oggi (entry cancellate o cambiate) e si ripristina una entry. Le fotografie si possono cancellare a mano da Dropbox senza conseguenze.
 
 ## Regole del plumber (`plumber:` in `aika.md`)
 
@@ -237,7 +237,7 @@ plumber:
 
 ## File di comando (`comandi.md`)
 
-Come i file «ctl» di Plan 9: un file Markdown nella cartella principale del vault con cui si danno ordini ad Aika (da Obsidian, da un altro editor o da Claude via Dropbox). Ogni riga `- [ ] …` viene eseguita alla prima apertura o sincronizzazione e poi spuntata con l'esito e l'ora:
+Un file Markdown nella cartella principale del vault con cui si danno ordini ad Aika (da Obsidian, da un altro editor o da Claude via Dropbox). Ogni riga `- [ ] …` viene eseguita alla prima apertura o sincronizzazione e poi spuntata con l'esito e l'ora:
 
 ```markdown
 - [ ] avvia Salesforce: revisione PCSA     → avvia il tempo (progetto per nome, codice o inizio del nome)

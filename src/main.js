@@ -88,7 +88,7 @@ function ambitoInfo(e){
   return {a:'lavoro',why:'predefinito'};
 }
 const ambitoOf=e=>ambitoInfo(e).a;
-// namespace (come in Plan 9): un contesto «monta» solo certi vault, committenti e progetti; liste vuote = tutto
+// namespace: un contesto «monta» solo certi vault, committenti e progetti; liste vuote = tutto
 const nsOf=()=>{const c=ctxs()[ctx]||{},L=x=>(x||[]).map(low);return {v:L(c.vaults),c:L(c.clients),p:L(c.projects)}};
 const vaultName=v=>v?((teams.find(t=>t.id===v)||{}).name||v):'personale';
 const nsProj=(p,vid)=>{const n=nsOf();if(n.v.length&&!n.v.includes(low(vaultName(vid))))return false;
@@ -216,7 +216,7 @@ function membersDialog(t){const ms=(t.settings.members||[]).map(m=>({...m})),ro=
   ro?null:f=>{const out=[];for(let i=0;i<=ms.length;i++){const n=(f['n'+i]||'').trim(),e=low((f['e'+i]||'').trim()),s=low((f['s'+i]||'').trim())||initials(n);if(!n&&!e)continue;if(!e)return 'Ogni membro ha bisogno della sua email Dropbox';out.push({name:n,sigla:s,email:e,role:f['r'+i]||'membro'})}
     if(!out.some(m=>m.role==='amministratore'))return 'Serve almeno un amministratore';const sg=out.map(m=>m.sigla);if(new Set(sg).size!==sg.length)return 'Le sigle devono essere diverse';
     putTeamSettings(t,{members:out})})}
-/* ---------- FILE DI COMANDO (come i file «ctl» di Plan 9): righe «- [ ] avvia Progetto: titolo» in comandi.md ---------- */
+/* ---------- FILE DI COMANDO: righe «- [ ] avvia Progetto: titolo» in comandi.md ---------- */
 const CMDF='comandi.md';
 const CMD_HELP=`---
 tipo: comandi
@@ -257,7 +257,7 @@ function plumbSection(){const rs=sett().plumb||[];
   return `<h2>Collegamenti nel testo</h2><p class="small mute" style="max-width:68ch;margin-top:0">Con «Collegamenti» acceso nel Diario, Aika riconosce già progetti, @persone, date, codici come A-301, link e percorsi Dropbox. Qui aggiungi regole tue: uno <b>schema</b> (espressione regolare) e cosa fare con il testo trovato. Esempi: <code>[A-Z]{2}-\\d{3}</code> per i codici delle tavole; <code>C(\\d{2}-\\d{3})</code> con link <code>https://…/commesse/$1</code>.</p>
   ${rs.map((r,i)=>`<div class="drow"><div><b>${esc(r.name||'Regola '+(i+1))}</b><div class="small mute"><code>${esc(r.re)}</code> → ${r.act==='link'?'apre '+esc(r.url):'cerca nel diario'}${r.bad?' · <b>schema non valido, regola spenta</b>':''}</div></div><span class="edsp"></span><button type="button" class="ghost sm" data-a="pldel" data-i="${i}">Togli</button></div>`).join('')}
   <form data-f="plrule" class="plform"><input name="n" placeholder="Nome (es. Tavole)" aria-label="Nome della regola"><input name="re" required placeholder="Schema, es. [A-Z]-\\d{3}" aria-label="Schema"><select name="act" aria-label="Azione"><option value="cerca">Cerca nel diario</option><option value="link">Apri un link</option></select><input name="url" placeholder="Link con $0 o $1 (solo per «Apri un link»)" aria-label="Link"><button type="submit">Aggiungi regola</button></form>`}
-/* ---------- DUMP (come in Plan 9): com'era il vault in una certa settimana ---------- */
+/* ---------- DUMP: com'era il vault in una certa settimana ---------- */
 function dumpSection(){if(!sync)return '';const ds=sync.dumps();
   return `<h2>Archivio settimanale</h2><p class="small mute" style="max-width:68ch;margin-top:0">Ogni settimana Aika mette su Dropbox una fotografia del vault (cartella nascosta <code>.aika-dump</code>). Puoi vedere com'era il vault in quella settimana, ritrovare entry cancellate o versioni precedenti e ripristinarle.</p>
   ${ds.length?`<div class="row"><select id="dumpsel" aria-label="Settimana" style="width:auto">${ds.map(d=>`<option value="${esc(d.key)}">settimana del ${esc(fday(fromKey(d.date),{day:'numeric',month:'long',year:'numeric'}))}</option>`).join('')}</select><button type="button" class="ghost" data-a="dumpopen">Apri</button></div>`:'<p class="small">La prima fotografia arriva appena questo dispositivo è allineato con Dropbox.</p>'}`}
@@ -333,7 +333,7 @@ function mdInline(x,keep){
   return x.replace(/\u0000(\d+)\u0000/g,(_,n)=>{const m=keep[+n],e=m.startsWith('!'),v=m.slice(e?3:2,-2);
     if(e)return /\.(svg|webp|png|jpe?g|gif)$/i.test(v)?`<img class="sk" data-a="sk-edit" data-file="${v}" alt="Schizzo">`:m;
     return `<a class="lk" data-a="theme" data-k="${v.trim().toLowerCase()}">${v}</a>`})}
-/* ---------- PLUMBER (come in Plan 9): nel testo degli appunti progetti, @persone, date, codici e percorsi diventano collegamenti.
+/* ---------- PLUMBER: nel testo degli appunti progetti, @persone, date, codici e percorsi diventano collegamenti.
    Il file non cambia: i collegamenti nascono solo nella vista. Si accende e spegne per dispositivo (aika-plumb). ---------- */
 let plumbOn=(()=>{try{return localStorage.getItem('aika-plumb')==='1'}catch(e){return false}})();
 const PLWD=["domenica","lunedi","martedi","mercoledi","giovedi","venerdi","sabato"];
@@ -818,7 +818,7 @@ function vProgetti(){const ps=projects(),tot=id=>segs().filter(e=>e.project===id
   <h2>Ambiti e regole</h2><p class="small mute" style="max-width:68ch;margin-top:-4px">Ogni entry ha un ambito (lavoro, privato, attivismo politico…). Se non lo scrivi nella entry lo decidono, in ordine, le regole qui sotto e poi l’ambito del progetto. Le regole valgono anche per le entry passate.</p>
   ${(st.rules||[]).map((r,i)=>`<div class="entry" data-a="ruleedit" data-i="${i}" tabindex="0" style="grid-template-columns:minmax(0,1fr) auto"><div>Se ${r.project?`il progetto è <b>${esc(r.project)}</b>`:r.tag?`ha il tag <b>#${esc(r.tag)}</b>`:`<b>${esc(r.field)}</b> è <b>${esc(r.value)}</b>`} → ambito <span class="amb">${esc(r.ambito)}</span></div><div class="d small mute">${i+1}</div></div>`).join('')||'<div class="empty">Nessuna regola.</div>'}
   <div class="row" style="margin-top:10px"><button type="button" class="ghost" data-a="ruleadd">+ Regola</button></div>
-  <h2>Contesti di visualizzazione</h2><p class="small mute" style="max-width:68ch;margin-top:-4px">Un contesto decide cosa vedi in tutte le viste, report compresi: può nascondere alcuni ambiti (utile quando condividi lo schermo) e «montare» solo certi vault, committenti o progetti (per esempio un contesto «ufficio»). Si cambia e si modifica dal pulsante «Contesto» in fondo al menu, oppure da qui. Nascondere non protegge i file: restano leggibili nel vault.</p>
+  <h2>Contesti di visualizzazione</h2><p class="small mute" style="max-width:68ch;margin-top:-4px">Un contesto decide cosa vedi in tutte le viste, report compresi: può nascondere alcuni ambiti (utile quando condividi lo schermo) e includere solo certi vault, committenti o progetti (per esempio un contesto «ufficio»). Si cambia e si modifica dal pulsante «Contesto» in fondo al menu, oppure da qui. Nascondere non protegge i file: restano leggibili nel vault.</p>
   ${Object.entries(ctxs()).map(([k,v])=>`<div class="entry" data-a="ctxedit" data-k="${esc(k)}" tabindex="0" style="grid-template-columns:minmax(0,1fr) auto"><div><b>${esc(k)}</b>${k===ctx?' <span class="amb">attivo</span>':''}<br><span class="small mute">${ctxSum(v)}</span></div><div class="d"></div></div>`).join('')}
   <div class="row" style="margin-top:10px"><button type="button" class="ghost" data-a="ctxadd">+ Contesto</button></div>`}
 function editDef(sc,i){const st=sett(),ds=defs(),d=i!=null?ds[sc][i]:{name:'',type:'testo',options:[]},RES=sc==='entry'?['inizio','sessioni','fine','durata','titolo','progetto','tag','tags','ambito','pianificata','tipo']:['nome','commessa','committente','colore','ambito','archiviato'];
@@ -1124,16 +1124,38 @@ function editCtx(k){const st=sett(),c=k?ctxs()[k]:{hide:[]},am=knownAmbiti();
   modal(`<h2>${k?'Contesto':'Nuovo contesto'}</h2><label>Nome<input name="n" value="${esc(k||'')}" required placeholder="es. lavoro, presentazione"></label>
    <div class="small mute">Ambiti da nascondere</div><div class="row">${am.map((a,i)=>`<label style="display:flex;align-items:center;gap:6px;color:var(--ink)"><input type="checkbox" name="h${i}" value="${esc(a)}" ${(c.hide||[]).map(low).includes(low(a))?'checked':''} style="width:20px;min-height:20px">${esc(a)}</label>`).join('')}</div>
    <label>Altri ambiti (separati da virgola)<input name="x" value=""></label>
-   <details class="nsbox"${(c.vaults||[]).length||(c.clients||[]).length||(c.projects||[]).length?' open':''}><summary>Cosa «montare» in questo contesto <span class="small mute">(come i namespace di Plan 9: se lasci vuoto, vale tutto)</span></summary>
+   <details class="nsbox"${(c.vaults||[]).length||(c.clients||[]).length||(c.projects||[]).length?' open':''}><summary>Cosa includere in questo contesto <span class="small mute">(se lasci vuoto, vale tutto)</span></summary>
     ${teams.length?`<div class="small mute">Vault</div><div class="row">${['personale',...teams.map(t=>t.name)].map((n,i)=>`<label class="ck"><input type="checkbox" name="nv${i}" value="${esc(n)}" ${(c.vaults||[]).map(low).includes(low(n))?'checked':''}>${esc(n)}</label>`).join('')}</div>`:''}
-    <label>Solo questi committenti (separati da virgola)<input name="nc" value="${esc((c.clients||[]).join(', '))}" list="nsclients" placeholder="es. Il Prisma"></label><datalist id="nsclients">${[...new Set(list('project').map(p=>p.client).filter(Boolean))].sort().map(x=>`<option value="${esc(x)}">`).join('')}</datalist>
-    <label>Solo questi progetti (separati da virgola)<input name="np" value="${esc((c.projects||[]).join(', '))}" placeholder="es. Salesforce, Organizzazione"></label></details>
+    ${chipField('nc','Solo questi committenti',c.clients||[],[...new Set(list('project').map(p=>p.client).filter(Boolean))].sort(),'Scrivi un committente, es. Il Prisma')}
+    ${chipField('np','Solo questi progetti',c.projects||[],[...new Set(list('project').map(p=>p.name).filter(Boolean))].sort(),'Scrivi un progetto, es. Salesforce')}</details>
    <div class="row" style="justify-content:space-between"><div class="row"><button>Salva</button><button type="button" class="ghost" data-a="close">Annulla</button></div>${k&&k!=='completo'?`<button type="button" class="ghost" data-a="ctxdel" data-k="${esc(k)}">Elimina</button>`:''}</div>`,
   f=>{const n=f.n.trim();if(!n)return 'Serve un nome';const hide=[...am.filter((a,i)=>f['h'+i]),...f.x.split(',').map(s=>s.trim()).filter(Boolean)];
     const sp=x=>(x||'').split(',').map(y=>y.trim()).filter(Boolean),vaults=teams.length?['personale',...teams.map(t=>t.name)].filter((x,i)=>f['nv'+i]):(c.vaults||[]);const contexts={...ctxs()};if(k&&k!==n)delete contexts[k];contexts[n]={hide,vaults,clients:sp(f.nc),projects:sp(f.np)};if(k===ctx&&k!==n)setCtx(n);put({...st,contexts})})}
 function setCtx(k){ctx=k;try{localStorage.setItem('aika-contesto',k)}catch(e){}ctxBadge();render()}
 function warnBadge(){const n=vault&&ready?vault.conflicts.length:0;document.querySelectorAll('.warnb').forEach(b=>{b.hidden=!n;b.innerHTML=n?`<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4l9 16H3z"/><path d="M12 10v4.5M12 17.3v.2"/></svg><span>${n}</span>`:'';b.title=b.ariaLabel=n?`${n} ${n===1?'copia':'copie'} in conflitto: vedi Impostazioni`:''})}
 function ctxBadge(){const cc=ctxs()[ctx]||{},on=ctx!=='completo'&&[cc.hide,cc.vaults,cc.clients,cc.projects].some(x=>(x||[]).length);document.querySelectorAll('.ctxb').forEach(b=>{b.hidden=!ready;b.textContent=window.innerWidth<600?ctx:(on?'Vista: '+ctx:'Contesto: '+ctx);b.title='Contesto di visualizzazione: '+ctx;b.classList.toggle('on',!!on)});document.body.classList.toggle('ctxon',!!on)}
+/* ---------- CAMPO A PILLOLE: scrivi un valore, Aika lo riconosce tra quelli esistenti (maiuscole, accenti e spazi non contano) e lo trasforma in una pillola con la spunta ---------- */
+const chipNorm=x=>low(String(x)).normalize('NFD').replace(/[̀-ͯ]/g,'').replace(/[^\p{L}\p{N}]+/gu,' ').trim();
+function chipField(name,label,vals,opts,ph){const id='cf'+name+Math.random().toString(36).slice(2,6);
+  return `<div class="chipf" data-name="${esc(name)}" data-opts="${esc(JSON.stringify(opts))}"><span class="chipl">${esc(label)}</span>
+   <div class="chipbox">${vals.map(v=>chipHtml(v,opts)).join('')}<input class="chipin" list="${id}" placeholder="${esc(ph||'')}" aria-label="${esc(label)}" autocomplete="off" enterkeyhint="done"></div>
+   <datalist id="${id}">${opts.map(o=>`<option value="${esc(o)}">`).join('')}</datalist><input type="hidden" name="${esc(name)}" value="${esc(vals.join(', '))}"><div class="chiperr small" role="status"></div></div>`}
+const chipHtml=(v,opts)=>{const ok=!opts||opts.some(o=>chipNorm(o)===chipNorm(v));return `<span class="chip${ok?' ok':' bad'}" data-v="${esc(v)}">${ok?'✓ ':'? '}${esc(v)}<button type="button" class="chipx" aria-label="Togli ${esc(v)}">×</button></span>`};
+function chipSync(f){const h=f.querySelector('input[type=hidden]');h.value=[...f.querySelectorAll('.chip')].map(c=>c.dataset.v).join(', ')}
+function chipCommit(inp){const f=inp.closest('.chipf'),t=inp.value.trim().replace(/,$/,'').trim(),err=f.querySelector('.chiperr');if(!t){err.textContent='';return}
+  const opts=JSON.parse(f.dataset.opts||'[]'),n=chipNorm(t);
+  let hit=opts.find(o=>chipNorm(o)===n);
+  if(!hit){const st=opts.filter(o=>chipNorm(o).startsWith(n));if(st.length===1)hit=st[0];else{const inc=opts.filter(o=>chipNorm(o).includes(n));if(inc.length===1)hit=inc[0];
+    else{err.textContent=inc.length>1?`«${t}» corrisponde a più valori: ${inc.slice(0,4).join(', ')}${inc.length>4?'…':''}. Scrivi di più o scegli dall’elenco.`:`«${t}» non esiste. Controlla come è scritto, oppure scegli dall’elenco.`;return}}}
+  err.textContent='';if(![...f.querySelectorAll('.chip')].some(c=>chipNorm(c.dataset.v)===chipNorm(hit)))inp.insertAdjacentHTML('beforebegin',chipHtml(hit,opts));inp.value='';chipSync(f)}
+document.addEventListener('keydown',ev=>{const i=ev.target;if(!i.classList||!i.classList.contains('chipin'))return;
+  if(ev.key==='Enter'||ev.key===','||ev.key==='Tab'&&i.value.trim()){ev.preventDefault();ev.stopPropagation();chipCommit(i)}
+  else if(ev.key==='Backspace'&&!i.value){const c=i.previousElementSibling;if(c&&c.classList.contains('chip')){c.remove();chipSync(i.closest('.chipf'))}}},true);
+document.addEventListener('input',ev=>{const i=ev.target;if(!i.classList||!i.classList.contains('chipin'))return;const f=i.closest('.chipf'),opts=JSON.parse(f.dataset.opts||'[]');f.querySelector('.chiperr').textContent='';
+  if(i.value.endsWith(','))return chipCommit(i);if(ev.inputType==='insertReplacementText'||!ev.inputType&&opts.includes(i.value))chipCommit(i)});
+document.addEventListener('focusout',ev=>{const i=ev.target;if(i.classList&&i.classList.contains('chipin')&&i.value.trim())chipCommit(i)});
+document.addEventListener('click',ev=>{const x=ev.target.closest&&ev.target.closest('.chipx');if(x){ev.preventDefault();ev.stopPropagation();const f=x.closest('.chipf');x.closest('.chip').remove();chipSync(f)}
+  else if(ev.target.classList&&ev.target.classList.contains('chipbox'))ev.target.querySelector('.chipin').focus()},true);
 const ctxSum=v=>{const p=[];if((v.hide||[]).length)p.push('nasconde '+v.hide.map(esc).join(', '));if((v.vaults||[]).length)p.push('vault: '+v.vaults.map(esc).join(', '));if((v.clients||[]).length)p.push('solo '+v.clients.map(esc).join(', '));if((v.projects||[]).length)p.push('progetti: '+v.projects.map(esc).join(', '));return p.join(' · ')||'tutto visibile'};
 function chooseCtx(){modal(`<h2>Contesto di visualizzazione</h2><p class="small mute" style="margin:-4px 0 4px">Vale solo su questo dispositivo.</p><div class="ctxlist" role="group" aria-label="Contesti">${Object.entries(ctxs()).map(([k,v])=>`<button type="button" class="ctxopt${k===ctx?' on':''}" data-a="ctxset" data-k="${esc(k)}" aria-pressed="${k===ctx}"><span class="ck" aria-hidden="true">${k===ctx?'✓':''}</span><span class="cn"><b>${esc(k)}</b><small>${ctxSum(v)}</small></span></button><button type="button" class="ghost ctxed" data-a="ctxedit" data-k="${esc(k)}" aria-label="Modifica il contesto ${esc(k)}" title="Modifica">${svgi('<path d="M4 20h4L19 9l-4-4L4 16v4z"/>')}</button>`).join('')}</div><div class="row" style="margin-top:4px"><button type="button" class="ghost" data-a="ctxadd">+ Nuovo contesto</button><span class="edsp"></span><button type="button" class="ghost" data-a="close">Chiudi</button></div>`,null)}
 
