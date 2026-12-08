@@ -416,9 +416,12 @@ export class DropboxSync {
       const files = {};
       for (const k of keys) { try { files[this.st.remote[k].path] = await readLocal(this.root, this.st.remote[k].path); } catch (e) { return false; } }
       const data = zipSync(files, { level: 6 });
-      const put = async (key, rev) => { const meta = await this.api.upload('/' + key, data, rev); this.st.remote[key] = { path: meta.path_display.replace(/^\/+/, ''), rev: meta.rev, hash: meta.content_hash }; };
+      // la fotografia settimanale tiene solo i testi e gli schizzi: foto e PDF cambiano di rado e restano tra le versioni di Dropbox
+      const text = Object.fromEntries(Object.entries(files).filter(([p]) => /\.(md|svg|csv|txt)$/i.test(p)));
+      const dumpData = Object.keys(text).length === Object.keys(files).length ? data : zipSync(text, { level: 6 });
+      const put = async (key, rev, body = data) => { const meta = await this.api.upload('/' + key, body, rev); this.st.remote[key] = { path: meta.path_display.replace(/^\/+/, ''), rev: meta.rev, hash: meta.content_hash }; };
       let done = false;
-      if (needDump) { try { await put(dumpKey); done = true; } catch (e) { if (e.status !== 409) throw e; this.st.remote[dumpKey] = this.st.remote[dumpKey] || { path: dumpKey }; } } // 409: un altro dispositivo l'ha già fatta
+      if (needDump) { try { await put(dumpKey, undefined, dumpData); done = true; } catch (e) { if (e.status !== 409) throw e; this.st.remote[dumpKey] = this.st.remote[dumpKey] || { path: dumpKey }; } } // 409: un altro dispositivo l'ha già fatta
       if (needPack) { try { await put(PACK, R && R.rev); done = true; } catch (e) { if (e.status !== 409) throw e; } this.st.packAt = Date.now(); }
       await this.saveState();
       return done;

@@ -247,3 +247,11 @@ Un file Markdown nella cartella principale del vault con cui si danno ordini ad 
 ```
 
 diventa `- [x] avvia Salesforce: revisione PCSA — avviato su Salesforce (08/12, 12:23)`. Le righe già spuntate e il resto del file non si toccano. Aika non tratta `comandi.md` come una entry.
+
+## Allegati, collegamenti tra entry e cose da fare (negli appunti)
+
+Tutto resta Markdown compatibile con Obsidian:
+
+- **Foto e PDF**: si salvano nella cartella principale del vault con il nome della entry (`261208-133000 foto 1.jpg`, `261208-133000 tavola.pdf`) e si incorporano con `![[nome]]`. Le foto vengono ridotte a 2000 px sul lato lungo (JPEG). La fotografia settimanale (`.aika-dump`) contiene solo testi e schizzi.
+- **Collegamenti tra entry**: `[[AAMMGG-HHMMSS|titolo]]` (il nome del file della entry, con un'etichetta facoltativa). In Aika diventa un collegamento; la entry citata mostra «Citata in» con chi la richiama. `[[testo]]` che non è il nome di una entry resta un tema, come prima.
+- **Cose da fare**: righe `- [ ] …` (da fare) e `- [x] …` (fatto). In Aika diventano caselle che si spuntano anche dalla lettura; nel Diario il filtro «Con cose da fare» mostra le entry con caselle ancora aperte.

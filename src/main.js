@@ -314,8 +314,9 @@ function whoBadge(){const on=teams.length>0;document.querySelectorAll('.whob').f
 const newId=t=>vault?vault.newEntryId(t):uid('e');
 
 /* ---------- temi: tag, [[link]] e #tag nel testo ---------- */
+const ENTRY_LINK=/^\d{6}-\d{6}(-[a-z0-9]{1,8}){0,2}(\|.*)?$/i;
 function themesOf(t,tags){const m=new Map();(tags||[]).forEach(x=>{x=String(x).trim();if(x)m.set(x.toLowerCase(),x)});t=(t||'').replace(/!\[\[[^\]\n]*\]\]/g,' ');
-  t.replace(/\[\[([^\]\n]{1,80})\]\]/g,(_,x)=>{x=x.trim();if(x&&!m.has(x.toLowerCase()))m.set(x.toLowerCase(),x);return _});
+  t.replace(/\[\[([^\]\n]{1,80})\]\]/g,(_,x)=>{x=x.trim();if(ENTRY_LINK.test(x))return _;if(x&&!m.has(x.toLowerCase()))m.set(x.toLowerCase(),x);return _});
   t.replace(/(^|[\s(,;])#([\p{L}\p{N}_\-]{2,40})/gu,(_,a,x)=>{if(!/^\d+$/.test(x)&&!m.has(x.toLowerCase()))m.set(x.toLowerCase(),x);return _});
   return m}
 const thOf=e=>themesOf((e.title||'')+'\n'+(e.note||''),e.tags);
@@ -331,7 +332,10 @@ function mdInline(x,keep){
     .replace(/~~(?=\S)(.+?)(?<=\S)~~/g,'<del>$1</del>')
     .replace(/(^|[\s(,;>])#([\p{L}\p{N}_\-]{2,40})/gu,(m,a,t)=>/^\d+$/.test(t)?m:`${a}<a class="lk" data-a="theme" data-k="${t.toLowerCase()}">#${t}</a>`);
   return x.replace(/\u0000(\d+)\u0000/g,(_,n)=>{const m=keep[+n],e=m.startsWith('!'),v=m.slice(e?3:2,-2);
-    if(e)return /\.(svg|webp|png|jpe?g|gif)$/i.test(v)?`<img class="sk" data-a="sk-edit" data-file="${v}" alt="Schizzo">`:m;
+    if(e){if(/\.svg$/i.test(v))return `<img class="sk" data-a="sk-edit" data-file="${v}" alt="Schizzo">`;
+      if(/\.(webp|png|jpe?g|gif)$/i.test(v))return `<img class="sk att" data-a="att" data-file="${v}" alt="Foto ${v}" loading="lazy">`;
+      if(/\.pdf$/i.test(v))return `<a class="attpdf" data-a="att" data-file="${v}">${svgi('<path d="M7 3.5h7l4 4v13H7z"/><path d="M14 3.5v4h4M9.5 13h5M9.5 16h5"/>')}<span>${v}</span></a>`;return m}
+    if(ENTRY_LINK.test(v)){const [id,lbl]=v.split('|'),t=docs[id.trim()];return t&&t.kind==='entry'?`<a class="lk elink" data-a="elink" data-id="${esc(t.id)}" title="${esc(fday(t.at,{day:'numeric',month:'short',year:'numeric'}))}">↗ ${lbl?lbl.trim():esc(t.title||'Senza titolo')}</a>`:`<span class="lk miss" title="Entry non trovata">↗ ${lbl?lbl.trim():id}</span>`}
     return `<a class="lk" data-a="theme" data-k="${v.trim().toLowerCase()}">${v}</a>`})}
 /* ---------- PLUMBER: nel testo degli appunti progetti, @persone, date, codici e percorsi diventano collegamenti.
    Il file non cambia: i collegamenti nascono solo nella vista. Si accende e spegne per dispositivo (aika-plumb). ---------- */
@@ -379,9 +383,10 @@ function plumb(html,e){const re=plRegex(),ps=list('project');let inA=0;
       if(g.f)return `<a class="lk pl" href="https://www.dropbox.com/home/${m.slice(8).split('/').map(x=>encodeURIComponent(x.replace(/&amp;/g,'&'))).join('/')}" target="_blank" rel="noopener noreferrer" title="Apri in Dropbox">${m}</a>`;
       if(g.c)return `<a class="lk pl" data-a="plq" data-q="${m}" title="Tutte le note che citano ${m}">${m}</a>`;
       return m})}).join('')}
-function rnote(t,e){const h=rnote0(t);return plumbOn?plumb(h,e):h}
-function rnote0(t){const keep=[];let out='',ul=false,first=true;
-  for(const l of esc(t).split('\n')){const m=l.match(/^\s*[-*+] (.*)$/);
+function rnote(t,e){const h=rnote0(t,e);return plumbOn?plumb(h,e):h}
+function rnote0(t,e){const keep=[];let out='',ul=false,first=true,i=-1;const ro=!e||!e.id||!canEdit(e);
+  for(const l of esc(t).split('\n')){i++;const k=l.match(/^\s*[-*+] \[([ xX])\] (.*)$/),m=l.match(/^\s*[-*+] (.*)$/);
+    if(k){if(!ul){out+='<ul class="md">';ul=true}const on=k[1]!==' ';out+=`<li class="task${on?' done':''}"><input type="checkbox" class="tbox"${on?' checked':''}${ro?' disabled':` data-a="task" data-id="${esc(e.id)}" data-i="${i}"`} aria-label="${on?'Fatto':'Da fare'}"><span>${mdInline(k[2],keep)}</span></li>`;first=true;continue}
     if(m){if(!ul){out+='<ul class="md">';ul=true}out+='<li>'+mdInline(m[1],keep)+'</li>';first=true;continue}
     if(ul){out+='</ul>';ul=false;first=true}
     out+=(first?'':'<br>')+mdInline(l,keep);first=false}
@@ -710,7 +715,7 @@ let df=DF0(),dview='',dlimit=60;
 const slug=s=>low(s).normalize('NFD').replace(/[̀-ͯ]/g,'').replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'')||'vista';
 const views=()=>sett().views||[];
 const PER={tutto:'Sempre',settimana:'Ultimi 7 giorni',mese:'Ultimi 30 giorni',anno:'Ultimo anno',custom:'Intervallo'};
-const SOLO={'':'Tutte le entry',senza:'Appunti senza orario',appunti:'Con testo',tempo:'Con tempo',pianificate:'Pianificate',chiusure:'Chiusure della giornata'};
+const SOLO={'':'Tutte le entry',senza:'Appunti senza orario',appunti:'Con testo',todo:'Con cose da fare',tempo:'Con tempo',pianificate:'Pianificate',chiusure:'Chiusure della giornata'};
 function dRange(){const now=Date.now();if(df.per==='settimana')return [addDays(now,-7),Infinity];if(df.per==='mese')return [addDays(now,-30),Infinity];if(df.per==='anno')return [addDays(now,-365),Infinity];
   if(df.per==='custom')return [df.from?fromKey(df.from):-Infinity,df.to?addDays(fromKey(df.to),1):Infinity];return [-Infinity,Infinity]}
 const dActive=()=>!!(df.q||df.projects.length||df.themes.length||df.ambito||df.per!=='tutto'||df.solo||(df.fields||[]).length);
@@ -721,6 +726,7 @@ function dFiltered(){const [a,b]=dRange(),s=low(df.q);
     if(df.ambito&&low(ambitoOf(e))!==low(df.ambito))return false;
     if(df.themes.length){const t=thOf(e);if(!df.themes.every(k=>t.has(k)))return false}
     if(df.solo==='appunti'&&!(e.note||'').trim())return false;
+    if(df.solo==='todo'&&!/^\s*[-*+] \[ \] /m.test(e.note||''))return false;
     if(df.solo==='tempo'&&!(e.sessions||[]).length)return false;
     if(df.solo==='senza'&&((e.sessions||[]).length||e.planned||isClose(e)))return false;
     if(df.solo==='pianificate'&&!e.planned)return false;
@@ -1179,9 +1185,45 @@ function modal(html,fn){$('#box').innerHTML=html;onSub=fn;$('#ov').classList.add
 function close(){$('#ov').classList.remove('on','full','reading');onSub=null;rdCur=null}
 const sesRow=(i,s,e)=>`<div class="row ses" data-i="${i}"><input type="date" name="sd${i}" value="${dkey(s)}" style="width:auto" aria-label="Data"><input type="time" name="ss${i}" value="${hm(s)}" style="width:auto" required aria-label="Inizio"><span>–</span><input type="time" name="se${i}" value="${e?hm(e):''}" style="width:auto" aria-label="Fine"${e?'':' placeholder="in corso"'}><button type="button" class="ghost" data-a="sesdel" aria-label="Togli sessione">×</button></div>`;
 // e: entry esistente, oppure null per una nuova (withTime: con una sessione già pronta)
-const mdBar=()=>`<span class="mdbar" role="toolbar" aria-label="Formattazione"><button type="button" data-a="md" data-v="b" title="Grassetto (Ctrl+B)" aria-label="Grassetto"><b>G</b></button><button type="button" data-a="md" data-v="i" title="Corsivo (Ctrl+I)" aria-label="Corsivo"><i>C</i></button><button type="button" data-a="md" data-v="s" title="Barrato" aria-label="Barrato"><s>S</s></button><button type="button" data-a="md" data-v="ul" title="Elenco a trattini" aria-label="Elenco a trattini">${svgi('<path d="M9 7h11M9 12h11M9 17h11M4.5 7h1M4.5 12h1M4.5 17h1"/>')}</button></span>`;
+const mdBar=()=>`<span class="mdbar" role="toolbar" aria-label="Formattazione"><button type="button" data-a="md" data-v="b" title="Grassetto (Ctrl+B)" aria-label="Grassetto"><b>G</b></button><button type="button" data-a="md" data-v="i" title="Corsivo (Ctrl+I)" aria-label="Corsivo"><i>C</i></button><button type="button" data-a="md" data-v="s" title="Barrato" aria-label="Barrato"><s>S</s></button><button type="button" data-a="md" data-v="ul" title="Elenco a trattini" aria-label="Elenco a trattini">${svgi('<path d="M9 7h11M9 12h11M9 17h11M4.5 7h1M4.5 12h1M4.5 17h1"/>')}</button><button type="button" data-a="md" data-v="task" title="Cosa da fare (casella)" aria-label="Cosa da fare">${svgi('<rect x="4" y="4" width="16" height="16" rx="2"/><path d="M8 12l3 3 5-6"/>')}</button></span>`;
 // formattazione nel testo: avvolge la selezione con i segni Markdown, o li toglie se ci sono già
+/* ---------- ALLEGATI: foto (ridotte) e PDF nel vault, incorporati come in Obsidian con ![[nome]] ---------- */
+async function shrinkImage(file){try{const bm=await createImageBitmap(file),M=2000,k=Math.min(1,M/Math.max(bm.width,bm.height)),c=document.createElement('canvas');
+  c.width=Math.round(bm.width*k);c.height=Math.round(bm.height*k);c.getContext('2d').drawImage(bm,0,0,c.width,c.height);
+  const blob=await new Promise(r=>c.toBlob(r,'image/jpeg',.82));return blob&&blob.size<file.size?new Uint8Array(await blob.arrayBuffer()):null}catch(e){return null}}
+async function attachFiles(files,id){const pv=$('#box [name=p]'),sv=vaultOf(homeOf({kind:'entry',project:pv?pv.value:''}))||vault;if(!sv)return;let n=0;
+  for(const f of files){const pdf=/pdf$/i.test(f.type)||/\.pdf$/i.test(f.name),img=/^image\//.test(f.type);if(!pdf&&!img){status('Si possono allegare foto e PDF.');continue}
+    status(`Allego ${f.name}…`);let data=null,ext='';
+    if(img){data=await shrinkImage(f);ext=data?'jpg':(f.name.split('.').pop()||'jpg').toLowerCase()}if(!data)data=new Uint8Array(await f.arrayBuffer());if(pdf)ext='pdf';
+    const base=pdf?`${id} ${f.name.replace(/\.pdf$/i,'').replace(/[\\/:*?"<>|#^[\]]+/g,' ').trim().slice(0,60)||'documento'}`:`${id} foto`;
+    let k=1,name=pdf?`${base}.pdf`:`${base} ${k}.${ext}`;while(sv.assetPath(name))name=pdf?`${base} ${++k}.pdf`:`${base} ${++k}.${ext}`;
+    await sv.writeAsset(name,data);insertEmbed(name);n++}
+  if(n){status(n===1?'Allegato aggiunto.':`${n} allegati aggiunti.`);if(sync)scheduleSync()}}
+document.addEventListener('change',ev=>{if(ev.target.id==='attfile'){const f=ev.target;attachFiles([...f.files],f.dataset.id);f.value=''}});
+function attView(name,u){const o=document.createElement('div');o.id='attov';o.className='attov';const pdf=/\.pdf$/i.test(name);
+  o.innerHTML=`<div class="atttop"><span>${esc(name)}</span><span class="edsp"></span><a class="btn ghost" href="${u}" download="${esc(name)}">Scarica</a>${pdf?`<a class="btn ghost" href="${u}" target="_blank" rel="noopener">Apri</a>`:''}<button type="button" data-a="attclose">Chiudi</button></div>
+   ${pdf?`<object data="${u}" type="application/pdf" class="attpdfv"><p class="small">Questo browser non mostra i PDF qui: usa «Apri» o «Scarica».</p></object>`:`<img src="${u}" alt="${esc(name)}">`}`;
+  document.body.appendChild(o)}
+document.addEventListener('keydown',ev=>{if(ev.key==='Escape'){const o=document.getElementById('attov');if(o){ev.stopPropagation();o.remove()}}},true);
+/* ---------- COLLEGAMENTI tra entry [[AAMMGG-HHMMSS|titolo]] e «Citata in» ---------- */
+const backlinks=memo(()=>{const m=new Map();for(const e of list('entry'))for(const x of String(e.note||'').matchAll(/\[\[(\d{6}-\d{6}(?:-[a-z0-9]{1,8}){0,2})(?:\|[^\]\n]*)?\]\]/gi)){const k=x[1];if(k===e.id)continue;if(!m.has(k))m.set(k,new Set());m.get(k).add(e.id)}return m});
+const citedBy=id=>[...(backlinks().get(id)||[])].map(x=>docs[x]).filter(e=>e&&visible(e)).sort((a,b)=>b.at-a.at);
+function elinkPanel(btn){const t=$('#nt');if(!t)return;let pan=document.getElementById('elpan');if(pan){pan.remove();return}
+  const self=btn.dataset.id;pan=document.createElement('div');pan.id='elpan';pan.className='pppanel elpan';
+  pan.innerHTML=`<div class="ppsearch">${svgi('<circle cx="11" cy="11" r="6"/><path d="M20 20l-4.5-4.5"/>')}<input type="search" id="elq" placeholder="Cerca per titolo, progetto, testo o data" autocomplete="off"></div><div class="ppl" id="ell"></div>`;
+  btn.closest('.edtools').after(pan);const q=pan.querySelector('#elq');
+  const fill=()=>{const w=low(q.value).split(/\s+/).filter(Boolean);const es=list('entry').filter(e=>e.id!==self&&visible(e)&&!isClose(e)&&(!w.length||w.every(x=>low([e.title,proj(e.project).name,e.note,fday(e.at,{day:'numeric',month:'long',year:'numeric'}),dkey(e.at)].join(' ')).includes(x)))).sort((a,b)=>b.at-a.at).slice(0,40);
+    $('#ell').innerHTML=es.map(e=>`<div class="ppo" data-el="${esc(e.id)}" style="--c:${esc(proj(e.project).color)}"><i></i><span>${esc(e.title||(e.note||'').split('\n')[0].slice(0,60)||'Senza titolo')}</span><small>${esc(fday(e.at,{day:'numeric',month:'short',year:'2-digit'}))}${e.project?' · '+esc(proj(e.project).name):''}</small></div>`).join('')||'<div class="ppg">Nessuna entry trovata</div>'};
+  q.addEventListener('input',fill);fill();q.focus();
+  pan.addEventListener('pointerdown',ev=>{const o=ev.target.closest('[data-el]');if(!o)return;ev.preventDefault();const e=docs[o.dataset.el],lbl=(e.title||'').replace(/[\]|\n]/g,' ').trim(),ins=`[[${e.id}${lbl?'|'+lbl:''}]]`;
+    const p=t.selectionStart??t.value.length;t.value=t.value.slice(0,p)+ins+t.value.slice(p);t.selectionStart=t.selectionEnd=p+ins.length;pan.remove();t.focus();t.dispatchEvent(new Event('input',{bubbles:true}))});
+  q.addEventListener('keydown',ev=>{if(ev.key==='Escape'){ev.preventDefault();ev.stopPropagation();pan.remove();t.focus()}if(ev.key==='Enter'){ev.preventDefault();const o=pan.querySelector('[data-el]');if(o)o.dispatchEvent(new PointerEvent('pointerdown',{bubbles:true}))}})}
+// scrivendo «[[» nell'editor si apre la ricerca delle entry
+document.addEventListener('input',ev=>{const t=ev.target;if(t.id!=='nt'||ev.inputType!=='insertText')return;const p=t.selectionStart;if(t.value.slice(p-2,p)==='[['){const b=document.querySelector('#box [data-a=elinkins]');if(b&&!document.getElementById('elpan')){t.value=t.value.slice(0,p-2)+t.value.slice(p);t.selectionStart=t.selectionEnd=p-2;elinkPanel(b)}}});
+const citedHtml=id=>{const cs=citedBy(id);return cs.length?`<div class="cited"><h3>Citata in</h3>${cs.map(x=>`<div class="mini" data-a="elink" data-id="${esc(x.id)}"><span class="small mute">${esc(fday(x.at,{day:'numeric',month:'short',year:'numeric'}))}</span><span><span style="font-weight:500">${esc(x.title||'Senza titolo')}</span> ${x.project?pchip(proj(x.project)):''}</span></div>`).join('')}</div>`:''};
 function mdApply(t,k){const a=t.selectionStart,b=t.selectionEnd,v=t.value;
+  if(k==='task'){const ls=v.lastIndexOf('\n',a-1)+1,le=v.indexOf('\n',b>a&&v[b-1]==='\n'?b-1:b),end=le<0?v.length:le,blk=v.slice(ls,end).split('\n'),all=blk.every(l=>/^\s*- \[[ xX]\] /.test(l));
+    const nb=blk.map(l=>all?l.replace(/^(\s*)- \[[ xX]\] /,'$1'):/^\s*- \[[ xX]\] /.test(l)?l:l.replace(/^(\s*)(- )?/,'$1- [ ] ')).join('\n');t.value=v.slice(0,ls)+nb+v.slice(end);t.selectionStart=t.selectionEnd=ls+nb.split('\n')[0].length;t.focus();return}
   if(k==='ul'){const ls=v.lastIndexOf('\n',a-1)+1,le=v.indexOf('\n',b>a&&v[b-1]==='\n'?b-1:b),end=le<0?v.length:le,blk=v.slice(ls,end).split('\n'),all=blk.every(l=>/^\s*- /.test(l));
     const nb=blk.map(l=>all?l.replace(/^(\s*)- /,'$1'):(/^\s*- /.test(l)?l:'- '+l)).join('\n');t.value=v.slice(0,ls)+nb+v.slice(end);t.selectionStart=a===b?Math.max(ls,a+(nb.length-(end-ls))):ls;t.selectionEnd=a===b?t.selectionStart:ls+nb.length;t.focus();return}
   const m={b:'**',i:'*',s:'~~'}[k],sel=v.slice(a,b),n=m.length;
@@ -1201,7 +1243,7 @@ function readEntry(id,list){const e=docs[id];if(!e)return;rdCur=id;if(list)rdLis
     <button type="button" data-a="edit" data-id="${esc(e.id)}">${svgi('<path d="M4 20h4L19 9l-4-4L4 16v4z"/>')} Modifica</button></div>
    <article class="rdbody"><div class="small mute">${when}</div><h1>${isClose(e)?'<span class="amb">chiusura</span> ':''}${esc(e.title||(isClose(e)?'':'Senza titolo'))}</h1>
     <div class="rdchips">${authorChip(e)}${e.project?pchip(proj(e.project)):''}${ambChip(e)}${tagChips(e)}</div>
-    ${e.note?`<div class="note rdnote">${rnote(e.note,e)}</div>`:'<p class="mute">Nessun appunto.</p>'}</article></div>`,null);
+    ${e.note?`<div class="note rdnote">${rnote(e.note,e)}</div>`:'<p class="mute">Nessun appunto.</p>'}${citedHtml(e.id)}</article></div>`,null);
   $('#ov').classList.add('full','reading');$('#box').scrollTop=0;
   const r=$('#box').querySelector('.rd');let x0=null,y0=0;
   r.addEventListener('touchstart',ev=>{const t=ev.touches[0];x0=t.clientX;y0=t.clientY},{passive:true});
@@ -1221,9 +1263,9 @@ function editEntry(e,withTime,pre){const isNew=!e,now=Date.now();
     <input name="t" class="edtitle" value="${esc(e.title)}" placeholder="Titolo" aria-label="Titolo">
     <div class="edmeta"><span class="edproj">${projPick(e.project)}</span><span class="mute">${when}</span>${ambChip(e)}</div>
     ${mdBar()}
-    <textarea name="n" id="nt" class="ednote" placeholder="Scrivi qui. Usa [[tema]] o #tag per collegare questo appunto ad altri lavori; **grassetto**, *corsivo*, elenchi con “- ”." aria-label="Appunti">${esc(e.note)}</textarea>
-    <div id="sklist" class="sklist">${skThumbs(e.note)}</div>
-    <div class="edtools"><button type="button" class="ghost sm" data-a="sk-new" data-id="${esc(e.id)}">✎ Schizzo a pennino</button>
+    <textarea name="n" id="nt" class="ednote" placeholder="Scrivi qui. #tag o [[tema]] per i temi; [[ per collegare un’altra entry; - [ ] per una cosa da fare; **grassetto**, *corsivo*, elenchi con “- ”." aria-label="Appunti">${esc(e.note)}</textarea>
+    <div id="sklist" class="sklist">${skThumbs(e.note)}</div>${isNew?'':citedHtml(e.id)}
+    <div class="edtools"><button type="button" class="ghost sm" data-a="sk-new" data-id="${esc(e.id)}">✎ Schizzo a pennino</button><button type="button" class="ghost sm" data-a="attach" data-id="${esc(e.id)}">${svgi('<path d="M15.5 7.5l-6.8 6.8a2 2 0 0 0 2.8 2.8l7-7a4 4 0 0 0-5.6-5.6l-7 7a6 6 0 0 0 8.5 8.5l6-6"/>')} Foto o PDF</button><input type="file" id="attfile" data-id="${esc(e.id)}" accept="image/*,application/pdf" multiple hidden><button type="button" class="ghost sm" data-a="elinkins" data-id="${esc(e.id)}">↗ Collega una entry</button>
      ${ths.length?`<span class="small mute">Temi:</span>${ths.slice(0,12).map(t=>`<button type="button" class="tag" data-a="ins" data-l="${esc(t.l)}">${esc(t.l)}</button>`).join('')}`:''}</div>
    </div>
    <details class="edside" id="edside"><summary>Dettagli: data, tempo, tag, ambito, pianificazione</summary>
@@ -1352,6 +1394,13 @@ document.addEventListener('click',ev=>{const b=ev.target.closest('[data-a]');if(
    dread:()=>{if(ev.target.closest('a,button,input,select,textarea,summary'))return;if(getSelection&&String(getSelection()).length>2)return;const box=b.closest('.dbox');readEntry(id,box?[...box.querySelectorAll('[data-a=dread]')].map(x=>x.dataset.id):dIds)},
    rdnav:()=>{if(id)readEntry(id)},
    dmode:()=>{rdMode=b.dataset.v!=='m';try{localStorage.setItem('aika-dmode',rdMode?'r':'m')}catch(e){}render()},
+   att:async()=>{ev.preventDefault();ev.stopPropagation();const name=b.dataset.file,sv=[vault,...teams.map(t=>t.v)].find(v=>v&&v.assetPath(name));const u=sv&&await assetUrl(sv,name);if(!u){status('File non trovato nel vault: '+name);return}attView(name,u)},
+   attclose:()=>{const o=document.getElementById('attov');if(o)o.remove()},
+   elink:()=>{ev.preventDefault();ev.stopPropagation();const t=docs[id];if(!t)return;if($('#ov').classList.contains('reading')||(view==='diario'&&rdMode))readEntry(id,[id]);else{close();editEntry(t)}},
+   task:()=>{ev.stopPropagation();const e=docs[id];if(!e||!canEdit(e))return;const ls=String(e.note||'').split('\n'),i=+b.dataset.i;if(ls[i]==null)return;
+     ls[i]=ls[i].replace(/^(\s*[-*+] \[)([ xX])(\])/,(_,a,c,z)=>a+(c===' '?'x':' ')+z);put({...e,note:ls.join('\n')});if(rdCur===id)readEntry(id)},
+   attach:()=>{const f=$('#attfile');if(f){f.dataset.id=b.dataset.id;f.click()}},
+   elinkins:()=>elinkPanel(b),
    cmdcreate:cmdCreate,cmdrun:runCommands,
    pldel:()=>{const rs=[...(sett().plumb||[])];rs.splice(+b.dataset.i,1);put({...sett(),plumb:rs});render()},
    dumpopen:()=>{const k=$('#dumpsel');if(k)dumpOpen(k.value)},
@@ -1381,7 +1430,7 @@ document.addEventListener('pointerdown',ev=>{if(rpop&&!ev.target.closest('.tkpop
 document.addEventListener('keydown',ev=>{if(ev.key==='Escape'&&rpop){rpop=false;render();return}if(rdCur&&$('#ov').classList.contains('reading')){if(ev.key==='Escape'){ev.preventDefault();close();return}if(ev.key==='ArrowLeft'||ev.key==='ArrowRight'){const i=rdList.indexOf(rdCur),to=rdList[i+(ev.key==='ArrowRight'?1:-1)];if(i>=0&&to){ev.preventDefault();readEntry(to)}return}if(ev.key==='e'&&!ev.ctrlKey&&!ev.metaKey){ev.preventDefault();const id=rdCur;close();if(docs[id])editEntry(docs[id]);return}}if(ev.target.id==='nt'){const t=ev.target;
     if((ev.ctrlKey||ev.metaKey)&&!ev.altKey&&/^[bi]$/i.test(ev.key)){ev.preventDefault();mdApply(t,ev.key.toLowerCase());return}
     if(ev.key==='Enter'&&!ev.shiftKey&&t.selectionStart===t.selectionEnd){const v=t.value,a=t.selectionStart,ls=v.lastIndexOf('\n',a-1)+1,line=v.slice(ls,a),m=line.match(/^(\s*)- (.*)$/);
-      if(m){ev.preventDefault();if(!m[2].trim()){t.value=v.slice(0,ls)+v.slice(a);t.selectionStart=t.selectionEnd=ls}else{const ins='\n'+m[1]+'- ';t.value=v.slice(0,a)+ins+v.slice(a);t.selectionStart=t.selectionEnd=a+ins.length}return}}}
+      if(m){ev.preventDefault();const tk=/^\[[ xX]\] ?/.test(m[2]),rest=tk?m[2].replace(/^\[[ xX]\] ?/,''):m[2];if(!rest.trim()){t.value=v.slice(0,ls)+v.slice(a);t.selectionStart=t.selectionEnd=ls}else{const ins='\n'+m[1]+(tk?'- [ ] ':'- ');t.value=v.slice(0,a)+ins+v.slice(a);t.selectionStart=t.selectionEnd=a+ins.length}return}}}
   if(ev.key==='Escape'&&$('#ov').classList.contains('on')){if($('#ov').classList.contains('full')&&!ppCur&&!document.querySelector('.skov')){ev.preventDefault();$('#box').requestSubmit()}else close()}
   if((ev.key==='Enter'||ev.key===' ')&&ev.target.matches('.entry[data-a],.rtr[data-a]')){ev.preventDefault();ev.target.click()}});
 $('#ov').addEventListener('click',ev=>{if(ev.target.id==='ov')close()});
@@ -1418,10 +1467,10 @@ document.addEventListener('change',ev=>{const t=ev.target;
   if(t.id==='rfrom'){rp.from=t.value;if(t.value)day=t.value;render()}if(t.id==='rto'){rp.to=t.value;render()}});
 
 /* ---------- schizzi nelle note ---------- */
-function skThumbs(note){const names=[...String(note||'').matchAll(/!\[\[([^\]\n]+?\.svg)\]\]/gi)].map(m=>m[1]);
-  return names.map(n=>`<img class="sk" data-a="sk-edit" data-file="${esc(n)}" alt="Schizzo" title="Tocca per modificare">`).join('')}
+function skThumbs(note){const names=[...String(note||'').matchAll(/!\[\[([^\]\n]+?\.(?:svg|webp|png|jpe?g|gif|pdf))\]\]/gi)].map(m=>m[1]);
+  return names.map(n=>/\.svg$/i.test(n)?`<img class="sk" data-a="sk-edit" data-file="${esc(n)}" alt="Schizzo" title="Tocca per modificare">`:/\.pdf$/i.test(n)?`<a class="attpdf" data-a="att" data-file="${esc(n)}">${svgi('<path d="M7 3.5h7l4 4v13H7z"/><path d="M14 3.5v4h4M9.5 13h5M9.5 16h5"/>')}<span>${esc(n)}</span></a>`:`<img class="sk att" data-a="att" data-file="${esc(n)}" alt="Foto" title="Tocca per vedere">`).join('')}
 function insertEmbed(name){const t=$('#nt');if(!t)return;const s='\n![['+name+']]\n',p=t.selectionStart??t.value.length;t.value=t.value.slice(0,p)+s+t.value.slice(p);
-  const l=$('#sklist');if(l)l.innerHTML=skThumbs(t.value);status('Schizzo salvato: ricordati di salvare anche la voce.')}
+  const l=$('#sklist');if(l)l.innerHTML=skThumbs(t.value);if(/\.svg$/i.test(name))status('Schizzo salvato: ricordati di salvare anche la voce.')}
 function hydrate(){if(!vault)return;document.querySelectorAll('img.sk:not([data-l])').forEach(async img=>{img.dataset.l='1';const sv=[vault,...teams.map(t=>t.v)].find(v=>v&&v.assetPath(img.dataset.file))||vault,u=await assetUrl(sv,img.dataset.file);if(u)img.src=u;else{img.alt='Schizzo non trovato: '+img.dataset.file;img.classList.add('miss')}})}
 /* scelta dell'ora sul telefono: la finestra nativa di Android taglia i pulsanti, quindi Aika usa la sua (stessa grafica dell'app) */
 const coarse=window.matchMedia&&matchMedia('(pointer: coarse)').matches;
