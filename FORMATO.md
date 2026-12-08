@@ -210,3 +210,7 @@ Aprire il vault non riscrive `aika.md`: se una entry cita un progetto che in `ai
 ## Pacco per i dispositivi nuovi (`.aika-pacco.zip`)
 
 File ricavato, nascosto (comincia con un punto, quindi Obsidian e Aika non lo trattano come nota): un archivio zip con tutte le entry e `aika.md`, rifatto al massimo una volta alla settimana da un dispositivo allineato. Un dispositivo nuovo lo scarica con una sola richiesta invece di migliaia; ogni file preso dal pacco viene controllato con il `content_hash` di Dropbox e quelli cambiati dopo si scaricano uno per uno. Si può cancellare in qualsiasi momento: Aika lo rifà.
+
+## Archivio settimanale (`.aika-dump/AAAA-MM-GG.zip`)
+
+Come il «dump» di Plan 9: una fotografia del vault per settimana, datata al lunedì, fatta da un dispositivo allineato con Dropbox. È uno zip con tutte le entry e `aika.md` com'erano in quel momento. La cartella è nascosta (comincia con un punto): Aika non la sincronizza sui dispositivi e Obsidian non la mostra. In Impostazioni → Archivio settimanale si confronta una fotografia con il vault di oggi (entry cancellate o cambiate) e si ripristina una entry. Le fotografie si possono cancellare a mano da Dropbox senza conseguenze.

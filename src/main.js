@@ -211,6 +211,39 @@ function membersDialog(t){const ms=(t.settings.members||[]).map(m=>({...m})),ro=
   ro?null:f=>{const out=[];for(let i=0;i<=ms.length;i++){const n=(f['n'+i]||'').trim(),e=low((f['e'+i]||'').trim()),s=low((f['s'+i]||'').trim())||initials(n);if(!n&&!e)continue;if(!e)return 'Ogni membro ha bisogno della sua email Dropbox';out.push({name:n,sigla:s,email:e,role:f['r'+i]||'membro'})}
     if(!out.some(m=>m.role==='amministratore'))return 'Serve almeno un amministratore';const sg=out.map(m=>m.sigla);if(new Set(sg).size!==sg.length)return 'Le sigle devono essere diverse';
     putTeamSettings(t,{members:out})})}
+/* ---------- DUMP (come in Plan 9): com'era il vault in una certa settimana ---------- */
+function dumpSection(){if(!sync)return '';const ds=sync.dumps();
+  return `<h2>Archivio settimanale</h2><p class="small mute" style="max-width:68ch;margin-top:0">Ogni settimana Aika mette su Dropbox una fotografia del vault (cartella nascosta <code>.aika-dump</code>). Puoi vedere com'era il vault in quella settimana, ritrovare entry cancellate o versioni precedenti e ripristinarle.</p>
+  ${ds.length?`<div class="row"><select id="dumpsel" aria-label="Settimana" style="width:auto">${ds.map(d=>`<option value="${esc(d.key)}">settimana del ${esc(fday(fromKey(d.date),{day:'numeric',month:'long',year:'numeric'}))}</option>`).join('')}</select><button type="button" class="ghost" data-a="dumpopen">Apri</button></div>`:'<p class="small">La prima fotografia arriva appena questo dispositivo è allineato con Dropbox.</p>'}`}
+let dumpCur=null;
+async function dumpOpen(key){status('Apro la fotografia…');let files;try{files=await sync.loadDump(key)}catch(e){status('Non riesco ad aprire la fotografia: '+(e.message||e));return}
+  const cur=new Map((await vault.allFiles()).map(f=>[f.path.toLowerCase(),f.data])),dec=new TextDecoder(),rows=[];
+  const ENT=/^(\d{6}-\d{6})(-[a-z0-9]{1,8}){0,2}\.md$/i;
+  for(const [path,data] of Object.entries(files)){if(!ENT.test(path.split('/').pop()))continue;const old=dec.decode(data),now=cur.get(path.toLowerCase());
+    const kind=now==null?'del':normMd(old)!==normMd(dec.decode(now))?'mod':'';if(!kind)continue;
+    const {fm,body}=parseMdLite(old);rows.push({path,kind,old,fm,body,at:Date.parse(fm.inizio)||0})}
+  rows.sort((a,b)=>b.at-a.at);dumpCur={key,files,rows};status('');
+  const d=sync.dumps().find(x=>x.key===key),lbl=d?fday(fromKey(d.date),{day:'numeric',month:'long',year:'numeric'}):'';
+  const item=r=>`<div class="drow"><div><b>${esc(r.fm.titolo||'Senza titolo')}</b><div class="small mute">${r.at?esc(fday(r.at,{weekday:'short',day:'numeric',month:'short',year:'numeric'}))+' · ':''}${esc(r.fm.progetto||'senza progetto')}</div></div><span class="edsp"></span><button type="button" class="ghost sm" data-a="dumpview" data-p="${esc(r.path)}">Vedi</button><button type="button" class="sm" data-a="dumprestore" data-p="${esc(r.path)}">Ripristina</button></div>`;
+  const del=rows.filter(r=>r.kind==='del'),mod=rows.filter(r=>r.kind==='mod'),cap=150;
+  modal(`<div class="rd"><div class="edtop"><button type="button" class="ghost edback" data-a="close">${svgi('<path d="M15 5l-7 7 7 7"/>')}<span>Indietro</span></button><span class="edkind">Fotografia della settimana del ${esc(lbl)}</span></div>
+   <div class="rdbody"><p class="small mute">${Object.keys(files).length} file in questa fotografia. Ripristinare riscrive la entry com'era allora; la versione di oggi resta tra le versioni precedenti di Dropbox.</p>
+   <h2>Cancellate da allora <span class="mute">(${del.length})</span></h2>${del.slice(0,cap).map(item).join('')||'<p class="small mute">Nessuna.</p>'}${del.length>cap?`<p class="small mute">…e altre ${del.length-cap}.</p>`:''}
+   <h2>Cambiate da allora <span class="mute">(${mod.length})</span></h2>${mod.slice(0,cap).map(item).join('')||'<p class="small mute">Nessuna.</p>'}${mod.length>cap?`<p class="small mute">…e altre ${mod.length-cap}.</p>`:''}</div></div>`,null);
+  $('#ov').classList.add('full','reading')}
+function parseMdLite(t){const m=String(t).match(/^---\r?\n([\s\S]*?)\r?\n---\r?\n?([\s\S]*)$/);const fm={};if(m)m[1].split(/\r?\n/).forEach(l=>{const x=l.match(/^([\wàèéìòù]+):\s*(.*)$/i);if(x)fm[x[1]]=x[2].replace(/^["']|["']$/g,'')});return{fm,body:m?m[2]:String(t)}}
+function dumpView(path){const r=dumpCur&&dumpCur.rows.find(x=>x.path===path);if(!r)return;const now=docs[path.replace(/\.md$/i,'')];
+  modal(`<div class="rd"><div class="edtop"><button type="button" class="ghost edback" data-a="dumpback">${svgi('<path d="M15 5l-7 7 7 7"/>')}<span>Fotografia</span></button><span class="edsp"></span><button type="button" data-a="dumprestore" data-p="${esc(path)}">Ripristina questa versione</button></div>
+   <article class="rdbody"><div class="small mute">Versione di allora${r.at?' · '+esc(fday(r.at,{weekday:'long',day:'numeric',month:'long',year:'numeric'})):''}${r.kind==='del'?' · oggi cancellata':''}</div><h1>${esc(r.fm.titolo||'Senza titolo')}</h1>
+    <div class="rdchips">${r.fm.progetto?`<span class="chip">${esc(r.fm.progetto)}</span>`:''}</div>
+    ${r.body.trim()?`<div class="note rdnote">${rnote(r.body.trim())}</div>`:'<p class="mute">Nessun appunto.</p>'}
+    ${now&&now.note!==undefined&&r.kind==='mod'?`<h2 style="margin-top:28px">Oggi</h2><div class="note rdnote">${now.note?rnote(now.note,now):'<span class="mute">Nessun appunto.</span>'}</div>`:''}
+    <details style="margin-top:24px"><summary class="small mute">File originale</summary><pre class="small" style="white-space:pre-wrap">${esc(r.old)}</pre></details></article></div>`,null);
+  $('#ov').classList.add('full','reading')}
+async function dumpRestore(path){const r=dumpCur&&dumpCur.rows.find(x=>x.path===path);if(!r)return;
+  if(!confirm(`Ripristino «${r.fm.titolo||path}» com'era nella fotografia?`))return;
+  await vault.importFiles([{path,data:dumpCur.files[path]}]);VER++;dumpCur.rows=dumpCur.rows.filter(x=>x.path!==path);status('Ripristinata: '+(r.fm.titolo||path));
+  if(sync)runSync(false,true);dumpOpen(dumpCur.key)}
 function teamSection(){
   if(mode!=='dropbox')return `<p class="small mute">I vault di team funzionano con Dropbox: collega prima Dropbox.</p>`;
   if(!dbxFull())return `<p class="small mute" style="max-width:70ch;margin-top:0">Un vault di team è una cartella Dropbox condivisa con i colleghi. Serve l’accesso all’intero Dropbox (l’app attuale vede solo la sua cartella): crea l’app «Aika team» su dropbox.com/developers (accesso <b>Full Dropbox</b>) e incolla qui la sua App key. Il tuo vault personale resta dov’è.</p>
@@ -777,6 +810,7 @@ function vImpostazioni(){return `<h1>Impostazioni</h1>
   <h2>Vault</h2><p class="small" style="max-width:68ch">${mode==='dropbox'?`Il vault è in <b>${DROPBOX_FOLDER}</b>; questo dispositivo ne tiene una copia per lavorare anche senza rete. ${dbxLine()}`:mode==='folder'?`I dati sono file di testo nella cartella <b>${esc(vault&&vault.root.name||'')}</b>: puoi aprirla anche con Obsidian o con qualsiasi editor.`:'I dati sono file di testo nell’archivio interno di questo browser. Per sincronizzarli tra dispositivi o aprirli con Obsidian, spostali in una cartella.'} Ogni entry è un file <code>AAMMGG-HHMMSS.md</code>; progetti, regole, contesti e viste salvate sono in <code>aika.md</code>.</p>
   <div class="row"><button type="button" class="ghost" data-a="zip">Esporta vault (.zip)</button><button type="button" class="ghost" data-a="imp">Importa vault</button><button type="button" class="ghost" data-a="restore">Importa dalla prima versione</button><button type="button" class="ghost" data-a="toggl">Importa da Toggl (CSV)</button>
   ${'showDirectoryPicker' in window&&mode!=='dropbox'?`<button type="button" class="ghost" data-a="${mode==='folder'?'pick':'move'}">${mode==='folder'?'Cambia cartella':'Sposta in una cartella'}</button>`:''}${mode==='folder'?'<button type="button" class="ghost" data-a="rescan">Rileggi i file</button>':''}${mode==='dropbox'?'<button type="button" class="ghost" data-a="dbxSync">Sincronizza ora</button><button type="button" class="ghost" data-a="dbxOff">Scollega Dropbox</button>':`<button type="button" class="ghost" data-a="dbxConnect">Collega Dropbox</button>`}</div>
+  ${dumpSection()}
   <h2>Vault di team</h2>${teamSection()}
   <h2>Riepilogo per Claude</h2>
   <p class="small mute" style="margin-top:0">Aika tiene nel vault un file <code>${SUMMARY}</code> con tutte le voci (data, orari, ore, progetto, committente, ambito, tag, titolo, appunti), aggiornato dopo ogni modifica. Con Dropbox collegato a Claude, puoi chiedere report su misura: Claude legge quel file in un colpo solo invece di migliaia di entry.</p>
@@ -1221,6 +1255,10 @@ document.addEventListener('click',ev=>{const b=ev.target.closest('[data-a]');if(
    dread:()=>{if(ev.target.closest('a,button,input,select,textarea,summary'))return;if(getSelection&&String(getSelection()).length>2)return;const box=b.closest('.dbox');readEntry(id,box?[...box.querySelectorAll('[data-a=dread]')].map(x=>x.dataset.id):dIds)},
    rdnav:()=>{if(id)readEntry(id)},
    dmode:()=>{rdMode=b.dataset.v!=='m';try{localStorage.setItem('aika-dmode',rdMode?'r':'m')}catch(e){}render()},
+   dumpopen:()=>{const k=$('#dumpsel');if(k)dumpOpen(k.value)},
+   dumpview:()=>dumpView(b.dataset.p),
+   dumpback:()=>{if(dumpCur)dumpOpen(dumpCur.key)},
+   dumprestore:()=>dumpRestore(b.dataset.p),
    plumb:()=>{plumbOn=!plumbOn;try{localStorage.setItem('aika-plumb',plumbOn?'1':'0')}catch(e){}VER++;render()},tagren:()=>renameTag(b.dataset.k),
    tpprev:()=>{shiftDay(-7);render()},tpnext:()=>{shiftDay(7);render()},tpnow:()=>{day=dkey(Date.now());render()},
    menu:()=>document.body.classList.toggle('navopen'),

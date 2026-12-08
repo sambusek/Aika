@@ -603,3 +603,5 @@ input[type=search],input[type=text],input[type=date],input[type=time],select{pad
   .rtop .edsp{display:none}.rbar>*{order:2}.rbar .tknav{flex:1 1 100%;order:0}.rbar #rper{order:1}
   .lg{display:none}.sh{display:inline}
 }
+
+.drow{display:flex;align-items:center;gap:8px;padding:8px 0;border-bottom:1px solid var(--line)}.drow b{font-weight:600}

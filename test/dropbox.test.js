@@ -21,7 +21,7 @@ class FakeDropbox {
   async downloadRev(rev) { this.check(); for (const l of this.revs.values()) for (const f of l) if (f.rev === rev) return f.data; throw Object.assign(new Error('no rev'), { status: 409 }); }
   text(path) { const f = this.files.get(('/' + path).toLowerCase()); return f && new TextDecoder().decode(f.data); }
 }
-const setup = async () => { const root = new FakeDir(), dbx = new FakeDropbox(); return { root, dbx, sync: new DropboxSync(root, dbx) }; };
+const setup = async () => { const root = new FakeDir(), dbx = new FakeDropbox(), sync = new DropboxSync(root, dbx); sync.noArchive = true; return { root, dbx, sync }; };
 
 test('content_hash come Dropbox e header ASCII per i nomi accentati', async () => {
   // valore di riferimento: SHA-256(SHA-256("ciao"))
@@ -289,4 +289,21 @@ test('pacco: un dispositivo nuovo scarica un solo archivio invece di centinaia d
   assert.equal(await get(root2, '241201-100000.md'), 'cambiata dopo il pacco');
   assert.equal(await get(root2, '241202-100001.md'), 'entry 1');
   assert.ok(!tree(root2).some(p => /pacco/.test(p)), 'il pacco non finisce tra i file del vault');
+});
+
+test('dump: una fotografia per settimana, che si può rileggere', async () => {
+  const { dbx, sync } = await setup();
+  const raw = dbx.upload.bind(dbx), bin = new Map();
+  dbx.upload = async (path, data, rev) => { if (!/\.zip$/.test(path)) return raw(path, data, rev); if (bin.has(path) && !rev) { const e = new Error('conflict'); e.status = 409; throw e; } const f = await dbx.set(path, ''); f.data = data; bin.set(path, data); f.content_hash = await contentHash(data); return { path_display: f.path_display, rev: f.rev, content_hash: f.content_hash }; };
+  const dl = dbx.download.bind(dbx); dbx.download = async p => bin.has(p) ? { data: bin.get(p) } : dl(p);
+  await dbx.set('/aika.md', 'config'); await dbx.set('/261201-090000.md', 'lunedì');
+  await sync.sync();
+  assert.ok(await sync.refreshPack(), 'fotografia fatta');
+  assert.equal(await sync.refreshPack(), false, 'una sola per settimana');
+  const ds = sync.dumps();
+  assert.equal(ds.length, 1); assert.match(ds[0].date, /^\d{4}-\d\d-\d\d$/);
+  assert.equal(new Date(ds[0].date + 'T12:00').getDay(), 1, 'datata al lunedì');
+  const files = await sync.loadDump(ds[0].key);
+  assert.equal(new TextDecoder().decode(files['261201-090000.md']), 'lunedì');
+  assert.ok(!dbx.files.has('/.aika-pacco.zip'), 'con pochi file niente pacco');
 });

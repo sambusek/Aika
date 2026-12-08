@@ -33,6 +33,8 @@ const key = p => p.replace(/^\/+/, '').toLowerCase();
 // precedenza: prima la configurazione, poi le entry dalla più recente (il nome è la data), poi il resto
 // pacco: tutte le entry in un solo archivio su Dropbox, così un dispositivo nuovo scarica un file invece di migliaia (ricavato: si rifà da solo)
 export const PACK = '.aika-pacco.zip';
+export const DUMP_DIR = '.aika-dump';
+const mondayKey = t => { const d = new Date(t); d.setHours(12, 0, 0, 0); d.setDate(d.getDate() - (d.getDay() + 6) % 7); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
 const prio = k => k === 'aika.md' ? 0 : /^\d{6}-\d{6}/.test(k) ? 1 : 2;
 const pad = n => String(n).padStart(2, '0');
 
@@ -387,7 +389,7 @@ export class DropboxSync {
           this.pending = 0;
         } while (this.again);
         if (this.failed && this.failed.length) this.set('error', { last: Date.now(), done: 0, total: 0, error: `${this.failed.length} file non sincronizzati (gli altri sì). Primo: ${this.failed[0].path} — ${this.failed[0].error}` });
-        else { this.set('ok', { last: Date.now(), error: '', done: 0, total: 0 }); this.refreshPack().catch(() => {}); }
+        else { this.set('ok', { last: Date.now(), error: '', done: 0, total: 0 }); if (!this.noArchive) this.refreshPack().catch(() => {}); }
       } catch (e) {
         const offline = e instanceof TypeError || (typeof navigator !== 'undefined' && navigator.onLine === false);
         this.set(e.auth ? 'auth' : offline ? 'offline' : 'error', { error: e.message });
@@ -398,24 +400,28 @@ export class DropboxSync {
     return this.running;
   }
   // rifà il pacco quando manca o una volta alla settimana, solo se questo dispositivo è allineato e ha tutte le entry
+  // dump (come in Plan 9): una fotografia del vault per settimana, in .aika-dump/AAAA-MM-GG.zip (lunedì della settimana)
+  dumps() { return Object.keys(this.st.remote || {}).filter(k => k.startsWith(DUMP_DIR + '/') && /\.zip$/.test(k)).map(k => ({ key: k, path: this.st.remote[k].path, date: k.slice(DUMP_DIR.length + 1, -4) })).sort((a, b) => b.date.localeCompare(a.date)); }
+  async loadDump(key) { const R = this.st.remote[key]; if (!R) throw new Error('Fotografia non trovata'); return unzipSync((await this.api.download('/' + R.path)).data); }
   async refreshPack(force) {
     if (this.packing || !this.api.upload) return false;
     const R = this.st.remote[PACK], week = 7 * 864e5;
-    if (!force && R && Date.now() - (this.st.packAt || 0) < week) return false;
     const keys = Object.keys(this.st.remote).filter(k => !k.split('/').some(x => x.startsWith('.')));
-    if (!force && keys.length < 300) return false;
+    const needPack = force || ((!R || Date.now() - (this.st.packAt || 0) >= week) && keys.length >= 300);
+    const dumpKey = DUMP_DIR + '/' + mondayKey(Date.now()) + '.zip', needDump = !!keys.length && !this.st.remote[dumpKey];
+    if (!needPack && !needDump) return false;
     if (keys.some(k => this.st.base[k] !== this.st.remote[k].hash)) return false; // non ancora allineato
     this.packing = true;
     try {
       const files = {};
       for (const k of keys) { try { files[this.st.remote[k].path] = await readLocal(this.root, this.st.remote[k].path); } catch (e) { return false; } }
       const data = zipSync(files, { level: 6 });
-      let meta;
-      try { meta = await this.api.upload('/' + PACK, data, R && R.rev); }
-      catch (e) { if (e.status !== 409) throw e; this.st.packAt = Date.now(); return false; } // un altro dispositivo l'ha appena rifatto
-      this.st.remote[PACK] = { path: meta.path_display.replace(/^\/+/, ''), rev: meta.rev, hash: meta.content_hash };
-      this.st.packAt = Date.now(); await this.saveState();
-      return true;
+      const put = async (key, rev) => { const meta = await this.api.upload('/' + key, data, rev); this.st.remote[key] = { path: meta.path_display.replace(/^\/+/, ''), rev: meta.rev, hash: meta.content_hash }; };
+      let done = false;
+      if (needDump) { try { await put(dumpKey); done = true; } catch (e) { if (e.status !== 409) throw e; this.st.remote[dumpKey] = this.st.remote[dumpKey] || { path: dumpKey }; } } // 409: un altro dispositivo l'ha già fatta
+      if (needPack) { try { await put(PACK, R && R.rev); done = true; } catch (e) { if (e.status !== 409) throw e; } this.st.packAt = Date.now(); }
+      await this.saveState();
+      return done;
     } finally { this.packing = false; }
   }
   async bulkDown(downs) {
