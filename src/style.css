@@ -4,7 +4,7 @@
    PICTURE: il cronometro in corso, grande, su una lastra gialla di segnaletica; altrove le righe stesse del registro.
    COLOUR and TYPE: bianco, nero, piani in grigio calcestruzzo, giallo sicurezza solo sul timer attivo; Hanken Grotesk.
    LAYOUT: barra a schede in alto, colonna di lavoro larga; su telefono tutto in una colonna. */
-:root{color-scheme:light dark;--bg:light-dark(#fff,#1a1a19);--ink:light-dark(#111,#ecece8);--mute:light-dark(#62625b,#a6a69f);--plane:light-dark(#ececE8,#262624);--line:light-dark(#d8d8d4,#3a3a37);--acc:#ffe600;--accInk:#111}
+:root{--ctl:40px;--rad:8px;color-scheme:light dark;--bg:light-dark(#fff,#1a1a19);--ink:light-dark(#111,#ecece8);--mute:light-dark(#62625b,#a6a69f);--plane:light-dark(#ececE8,#262624);--line:light-dark(#d8d8d4,#3a3a37);--acc:#ffe600;--accInk:#111}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
 /* aspetto: i blocchi di tempo prendono il colore del progetto, più o meno carico a seconda della pelle */
 :root{--chart:#b444b0;--side:var(--bg);--field:var(--bg);--tbmix:15%;--tbbase:var(--bg);--pjmix:82%;--pjbase:#000;--stmix:100%}
@@ -24,11 +24,11 @@ h2{font-size:22px;line-height:1.2;margin:32px 0 10px}
 .timer.on{background:var(--acc);color:var(--accInk)}
 .timer .lab{font-weight:500;display:flex;gap:8px;align-items:center;flex-wrap:wrap}
 .big{font-size:clamp(56px,11vw,112px);font-weight:700;font-variant-numeric:tabular-nums;line-height:1;margin:10px 0 18px;letter-spacing:-.02em}
-button,.btn{font:inherit;font-weight:500;min-height:44px;padding:0 16px;border:1px solid var(--ink);background:var(--ink);color:var(--bg);border-radius:3px;cursor:pointer;white-space:nowrap}
+button,.btn{font:inherit;font-weight:500;min-height:var(--ctl);padding:0 14px;border:1px solid var(--ink);background:var(--ink);color:var(--bg);border-radius:var(--rad);cursor:pointer;white-space:nowrap}
 button.ghost{background:transparent;color:var(--ink)}
 button.link{border:0;background:none;color:var(--ink);text-decoration:underline;padding:0 6px;min-height:36px}
 .timer.on button{border-color:var(--accInk);background:var(--accInk);color:var(--acc)}.timer.on button.ghost{background:transparent;color:var(--accInk)}
-input,select,textarea{font:inherit;font-size:16px;min-height:44px;padding:8px 10px;border:1px solid var(--line);background:var(--field);color:var(--ink);border-radius:3px;width:100%}
+input,select,textarea{font:inherit;font-size:16px;min-height:var(--ctl);padding:6px 10px;border:1px solid var(--line);background:var(--field);color:var(--ink);border-radius:var(--rad);width:100%}
 textarea{min-height:220px;line-height:1.5;resize:vertical}
 :focus-visible{outline:3px solid #2f6fde;outline-offset:2px}
 label{display:grid;gap:4px;font-size:14px;color:var(--mute)}
@@ -582,3 +582,24 @@ input.tpin{cursor:pointer;caret-color:transparent}
   .dbox .row button.sm{min-height:30px}
 }
 @media(min-width:601px){.dfil{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:8px}.dfil input[type=search]{grid-column:span 2}.dfil select,.dfil input[type=date]{width:100%}}
+/* lettura: barra in alto con comandi tutti alti uguali */
+.rd .edtop{--ctl:40px}
+.rd .edtop button{height:var(--ctl);min-height:0;box-sizing:border-box;border-radius:8px;display:inline-flex;align-items:center;justify-content:center;gap:6px;padding:0 12px;font-size:15px}
+.rd .edtop .edback{padding:0 10px 0 4px;border:0}
+.rd .edtop button[data-a=rdnav]{width:var(--ctl);padding:0;border:1px solid var(--line);background:transparent;color:var(--ink)}
+.rd .edtop button[data-a=rdnav]:disabled{opacity:.35}
+
+/* coerenza: un'unica altezza (--ctl) e un unico raggio (--rad) per i comandi di tutte le barre */
+button,.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;box-sizing:border-box}
+input:not([type=checkbox]):not([type=radio]):not([type=color]):not([type=range]),select{height:var(--ctl);box-sizing:border-box}
+input[type=search],input[type=text],input[type=date],input[type=time],select{padding-top:0;padding-bottom:0}
+.seg{border-radius:var(--rad)}.seg button{min-height:calc(var(--ctl) - 2px);height:calc(var(--ctl) - 2px);border-radius:0}
+.edtop{--ctl:40px}.edtop button{height:var(--ctl);min-height:0}.edtop button.link{height:auto}
+
+[hidden]{display:none!important}
+.ract{display:flex;gap:8px}.sh{display:none}
+@media(max-width:600px){
+  .rtop h1{flex:1 1 100%}.ract{flex:1 1 100%;overflow-x:auto;scrollbar-width:none;margin:0 -16px;padding:0 16px}.ract button{flex:none}
+  .rtop .edsp{display:none}.rbar>*{order:2}.rbar .tknav{flex:1 1 100%;order:0}.rbar #rper{order:1}
+  .lg{display:none}.sh{display:inline}
+}
