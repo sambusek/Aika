@@ -211,6 +211,11 @@ function membersDialog(t){const ms=(t.settings.members||[]).map(m=>({...m})),ro=
   ro?null:f=>{const out=[];for(let i=0;i<=ms.length;i++){const n=(f['n'+i]||'').trim(),e=low((f['e'+i]||'').trim()),s=low((f['s'+i]||'').trim())||initials(n);if(!n&&!e)continue;if(!e)return 'Ogni membro ha bisogno della sua email Dropbox';out.push({name:n,sigla:s,email:e,role:f['r'+i]||'membro'})}
     if(!out.some(m=>m.role==='amministratore'))return 'Serve almeno un amministratore';const sg=out.map(m=>m.sigla);if(new Set(sg).size!==sg.length)return 'Le sigle devono essere diverse';
     putTeamSettings(t,{members:out})})}
+/* ---------- REGOLE DEL PLUMBER ---------- */
+function plumbSection(){const rs=sett().plumb||[];
+  return `<h2>Collegamenti nel testo</h2><p class="small mute" style="max-width:68ch;margin-top:0">Con «Collegamenti» acceso nel Diario, Aika riconosce già progetti, @persone, date, codici come A-301, link e percorsi Dropbox. Qui aggiungi regole tue: uno <b>schema</b> (espressione regolare) e cosa fare con il testo trovato. Esempi: <code>[A-Z]{2}-\\d{3}</code> per i codici delle tavole; <code>C(\\d{2}-\\d{3})</code> con link <code>https://…/commesse/$1</code>.</p>
+  ${rs.map((r,i)=>`<div class="drow"><div><b>${esc(r.name||'Regola '+(i+1))}</b><div class="small mute"><code>${esc(r.re)}</code> → ${r.act==='link'?'apre '+esc(r.url):'cerca nel diario'}${r.bad?' · <b>schema non valido, regola spenta</b>':''}</div></div><span class="edsp"></span><button type="button" class="ghost sm" data-a="pldel" data-i="${i}">Togli</button></div>`).join('')}
+  <form data-f="plrule" class="plform"><input name="n" placeholder="Nome (es. Tavole)" aria-label="Nome della regola"><input name="re" required placeholder="Schema, es. [A-Z]-\\d{3}" aria-label="Schema"><select name="act" aria-label="Azione"><option value="cerca">Cerca nel diario</option><option value="link">Apri un link</option></select><input name="url" placeholder="Link con $0 o $1 (solo per «Apri un link»)" aria-label="Link"><button type="submit">Aggiungi regola</button></form>`}
 /* ---------- DUMP (come in Plan 9): com'era il vault in una certa settimana ---------- */
 function dumpSection(){if(!sync)return '';const ds=sync.dumps();
   return `<h2>Archivio settimanale</h2><p class="small mute" style="max-width:68ch;margin-top:0">Ogni settimana Aika mette su Dropbox una fotografia del vault (cartella nascosta <code>.aika-dump</code>). Puoi vedere com'era il vault in quella settimana, ritrovare entry cancellate o versioni precedenti e ripristinarle.</p>
@@ -299,10 +304,12 @@ function plDate(w,ref){const r=new Date(ref||Date.now());r.setHours(0,0,0,0);con
   let y=m[3]?+m[3]:r.getFullYear();if(y<100)y+=2000;const d=new Date(y,+m[2]-1,+m[1]);if(d.getMonth()!==+m[2]-1)return null;
   if(!m[3]&&d<addDays(r,-60))d.setFullYear(y+1);return d}
 let plRe=null,plKey='';
-function plRegex(){const ps=list('project').filter(p=>p.name&&p.name.length>=3).sort((a,b)=>b.name.length-a.name.length),k=VER+':'+ps.length;
+const plRules=()=>(sett().plumb||[]).filter(r=>!r.bad);
+function plRegex(){const ps=list('project').filter(p=>p.name&&p.name.length>=3).sort((a,b)=>b.name.length-a.name.length),k=VER+':'+ps.length+':'+JSON.stringify(plRules());
   if(plRe&&plKey===k)return plRe;plKey=k;
   const pn=ps.map(p=>esc(p.name).replace(/[.*+?^${}()|[\]\\]/g,'\\$&'));
-  const parts=[
+  // le regole scritte da te vengono prima di quelle già pronte (i gruppi con nome nelle tue regole diventano gruppi semplici)
+  const parts=[...plRules().map((r,i)=>`(?<r${i}>${r.re.replace(/\(\?<([A-Za-z]\w*)>/g,'(')})`),
     pn.length?`(?<p>${pn.join('|')})(?![\\p{L}\\p{N}])`:null,
     `@(?<u>[\\p{L}][\\p{L}\\p{N}_\\-]*(?:\\.[\\p{L}\\p{N}_\\-]+)*)`,
     `(?<d>\\b\\d{1,2}[\\/.]\\d{1,2}(?:[\\/.]\\d{2,4})?\\b|\\b(?:oggi|domani|dopodomani|luned[iì]|marted[iì]|mercoled[iì]|gioved[iì]|venerd[iì]|sabato|domenica)(?![\\p{L}\\p{N}]))`,
@@ -316,6 +323,12 @@ function plumb(html,e){const re=plRegex(),ps=list('project');let inA=0;
   return html.split(/(<[^>]+>)/).map(seg=>{if(seg.startsWith('<')){if(/^<a[\s>]/i.test(seg))inA++;else if(/^<\/a>/i.test(seg))inA=Math.max(0,inA-1);return seg}
     if(inA||!seg)return seg;re.lastIndex=0;
     return seg.replace(re,(m,...a)=>{const g=a[a.length-1],at=a[a.length-3];
+      const ri=Object.keys(g).find(k=>/^r\d+$/.test(k)&&g[k]!==undefined);
+      if(ri){const r=plRules()[+ri.slice(1)];if(!r)return m;
+        if(r.act==='link'){let mm=null;try{mm=new RegExp(r.re.replace(/\(\?<([A-Za-z]\w*)>/g,'('),'u').exec(m.replace(/&amp;/g,'&'))}catch(e){}
+          const url=r.url.replace(/\$(\d)/g,(_,n)=>encodeURIComponent((mm&&mm[+n])||(n==='0'?m:'')));
+          return /^https?:\/\//i.test(url)?`<a class="lk pl" href="${esc(url)}" target="_blank" rel="noopener noreferrer" title="${esc(r.name||'Apri')}">${m}</a>`:m}
+        return `<a class="lk pl" data-a="plq" data-q="${m}" title="${esc(r.name?r.name+': ':'')}tutte le note che citano ${m}">${m}</a>`}
       if(g.p){const p=ps.find(x=>low(esc(x.name))===low(m));return p?`<a class="lk pl" data-a="plp" data-id="${esc(p.id)}" title="Apri le entry di ${esc(p.name)}">${m}</a>`:m}
       if(g.u)return `<a class="lk pl" data-a="plq" data-q="@${g.u}" title="Tutte le entry con @${g.u}">${m}</a>`;
       if(g.d){const d=plDate(m.replace(/&#39;|'/g,''),e&&e.at);if(!d)return m;
@@ -811,6 +824,7 @@ function vImpostazioni(){return `<h1>Impostazioni</h1>
   <div class="row"><button type="button" class="ghost" data-a="zip">Esporta vault (.zip)</button><button type="button" class="ghost" data-a="imp">Importa vault</button><button type="button" class="ghost" data-a="restore">Importa dalla prima versione</button><button type="button" class="ghost" data-a="toggl">Importa da Toggl (CSV)</button>
   ${'showDirectoryPicker' in window&&mode!=='dropbox'?`<button type="button" class="ghost" data-a="${mode==='folder'?'pick':'move'}">${mode==='folder'?'Cambia cartella':'Sposta in una cartella'}</button>`:''}${mode==='folder'?'<button type="button" class="ghost" data-a="rescan">Rileggi i file</button>':''}${mode==='dropbox'?'<button type="button" class="ghost" data-a="dbxSync">Sincronizza ora</button><button type="button" class="ghost" data-a="dbxOff">Scollega Dropbox</button>':`<button type="button" class="ghost" data-a="dbxConnect">Collega Dropbox</button>`}</div>
   ${dumpSection()}
+  ${plumbSection()}
   <h2>Vault di team</h2>${teamSection()}
   <h2>Riepilogo per Claude</h2>
   <p class="small mute" style="margin-top:0">Aika tiene nel vault un file <code>${SUMMARY}</code> con tutte le voci (data, orari, ore, progetto, committente, ambito, tag, titolo, appunti), aggiornato dopo ogni modifica. Con Dropbox collegato a Claude, puoi chiedere report su misura: Claude legge quel file in un colpo solo invece di migliaia di entry.</p>
@@ -1255,6 +1269,7 @@ document.addEventListener('click',ev=>{const b=ev.target.closest('[data-a]');if(
    dread:()=>{if(ev.target.closest('a,button,input,select,textarea,summary'))return;if(getSelection&&String(getSelection()).length>2)return;const box=b.closest('.dbox');readEntry(id,box?[...box.querySelectorAll('[data-a=dread]')].map(x=>x.dataset.id):dIds)},
    rdnav:()=>{if(id)readEntry(id)},
    dmode:()=>{rdMode=b.dataset.v!=='m';try{localStorage.setItem('aika-dmode',rdMode?'r':'m')}catch(e){}render()},
+   pldel:()=>{const rs=[...(sett().plumb||[])];rs.splice(+b.dataset.i,1);put({...sett(),plumb:rs});render()},
    dumpopen:()=>{const k=$('#dumpsel');if(k)dumpOpen(k.value)},
    dumpview:()=>dumpView(b.dataset.p),
    dumpback:()=>{if(dumpCur)dumpOpen(dumpCur.key)},
@@ -1288,6 +1303,9 @@ document.addEventListener('keydown',ev=>{if(ev.key==='Escape'&&rpop){rpop=false;
 $('#ov').addEventListener('click',ev=>{if(ev.target.id==='ov')close()});
 document.addEventListener('submit',async ev=>{ev.preventDefault();const f=ev.target,o=Object.fromEntries(new FormData(f));
   if(f.id==='box'){if(!onSub){close();return}const err=await onSub(o);if(typeof err==='string'&&err!=='keep'){status(err);let m=f.querySelector('.err');if(!m){m=document.createElement('p');m.className='err small';f.prepend(m)}m.textContent=err;return}if(err!=='keep')close();return}
+  if(f.dataset.f==='plrule'){const re=(o.re||'').trim();try{new RegExp(re,'u')}catch(e){status('Lo schema non è un’espressione regolare valida: '+e.message);return}
+    if(o.act==='link'&&!/^https?:\/\//i.test((o.url||'').trim())){status('Per «Apri un link» serve un indirizzo che inizia con https://');return}
+    put({...sett(),plumb:[...(sett().plumb||[]),{name:(o.n||'').trim(),re,act:o.act==='link'?'link':'cerca',url:o.act==='link'?(o.url||'').trim():''}]});status('Regola aggiunta.');render();return}
   if(f.dataset.f==='teamkey'){goFull((o.k||'').trim());return}
   if(f.dataset.f==='start'){tkDraft={t:'',p:''};startTimer({project:o.p,title:(o.t||'').trim()})}
   if(f.dataset.f==='close'){const k=day,c=closeOf(k),txt=(o.c||'').trim(),now=Date.now();

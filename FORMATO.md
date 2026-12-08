@@ -214,3 +214,18 @@ File ricavato, nascosto (comincia con un punto, quindi Obsidian e Aika non lo tr
 ## Archivio settimanale (`.aika-dump/AAAA-MM-GG.zip`)
 
 Come il «dump» di Plan 9: una fotografia del vault per settimana, datata al lunedì, fatta da un dispositivo allineato con Dropbox. È uno zip con tutte le entry e `aika.md` com'erano in quel momento. La cartella è nascosta (comincia con un punto): Aika non la sincronizza sui dispositivi e Obsidian non la mostra. In Impostazioni → Archivio settimanale si confronta una fotografia con il vault di oggi (entry cancellate o cambiate) e si ripristina una entry. Le fotografie si possono cancellare a mano da Dropbox senza conseguenze.
+
+## Regole del plumber (`plumber:` in `aika.md`)
+
+Regole aggiunte da te per i «Collegamenti nel testo» del Diario. Ogni regola ha uno `schema` (espressione regolare, sintassi JavaScript) e un'`azione`: `cerca` (mostra tutte le entry che contengono il testo trovato) oppure `link` (apre l'indirizzo in `link`, dove `$0` è il testo trovato e `$1`, `$2`… i gruppi tra parentesi). Una regola con uno schema non valido resta nel file ma non si usa.
+
+```yaml
+plumber:
+  - nome: Tavole
+    schema: '[A-Z]{2}-\d{3}'
+    azione: cerca
+  - nome: Commesse
+    schema: 'C(\d{2}-\d{3})'
+    azione: link
+    link: https://gestionale.example/commesse/$1
+```

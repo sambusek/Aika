@@ -307,3 +307,14 @@ test('vault di team: sigla nei nomi, autore, membri; il vault personale ignora g
   await pv.load();
   assert.ok(docs[id] && docs.tp1, 'il caricamento del personale non toglie gli oggetti del team');
 });
+
+test('regole del plumber in aika.md (le espressioni non valide restano nel file ma non si usano)', async () => {
+  const root = new FakeDir();
+  await put(root, 'aika.md', "---\nplumber:\n  - nome: Tavole\n    schema: '[A-Z]-\\d{3}'\n    azione: cerca\n  - nome: Commesse\n    schema: 'C(\\d{2}-\\d{3})'\n    azione: link\n    link: https://gestionale.example/commesse/$1\n  - nome: Rotta\n    schema: '(['\n---\n");
+  const docs = {}, v = new Vault(root, docs); await v.load();
+  assert.deepEqual(docs.settings.plumb, [{ name: 'Tavole', re: '[A-Z]-\\d{3}', act: 'cerca', url: '' }, { name: 'Commesse', re: 'C(\\d{2}-\\d{3})', act: 'link', url: 'https://gestionale.example/commesse/$1' }, { name: 'Rotta', re: '([', act: 'cerca', url: '', bad: true }]);
+  v.save(docs.settings); await v.flush();
+  const txt = await get(root, 'aika.md');
+  const again = {}, v2 = new Vault(root, again); await v2.load();
+  assert.deepEqual(again.settings.plumb, docs.settings.plumb, txt);
+});
