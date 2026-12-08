@@ -609,3 +609,4 @@ input[type=search],input[type=text],input[type=date],input[type=time],select{pad
 @media(max-width:600px){.plform{grid-template-columns:1fr 1fr}.plform input[name=url]{grid-column:1/-1}}
 .nsbox{border:1px solid var(--line);border-radius:var(--rad);padding:8px 12px;margin:8px 0}.nsbox summary{cursor:pointer;font-weight:600}.nsbox label{margin-top:8px}
 .ck{display:flex;align-items:center;gap:6px;color:var(--ink)}.ck input{width:20px;min-height:20px;height:20px}
+.ctxlist{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px}.ctxed{width:var(--ctl);padding:0;align-self:stretch;height:auto;border-color:var(--line)}
