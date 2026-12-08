@@ -562,3 +562,23 @@ input.tpin{cursor:pointer;caret-color:transparent}
 @media(max-width:600px){.dmode span{display:none}.dmode button{padding:0 12px}}
 .rd .edtop{flex-wrap:nowrap}.rd .edtop .small{white-space:nowrap}
 @media(max-width:480px){.rd .edback span{display:none}.rd .edtop{gap:6px}}
+
+/* diario: intestazione e filtri compatti, tutti i comandi alti uguali */
+.dhead{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px 16px}
+.dhead h1{margin:0;display:flex;align-items:baseline;gap:12px;flex-wrap:wrap}.dhead h1 .mute{font-size:15px;font-weight:400}
+.dtools{--ctl:40px;display:flex;align-items:center;gap:8px}
+.dtools>button,.dtools .seg{height:var(--ctl);min-height:0;box-sizing:border-box;border-radius:8px}
+.dtools .seg button{height:calc(var(--ctl) - 2px);min-height:0;padding:0 12px;font-size:15px}
+.dtools>button{display:inline-flex;align-items:center;gap:6px;padding:0 12px;font-size:15px}
+.dtools .ic{width:18px;height:18px}
+.dtog{background:transparent;color:var(--ink);border-color:var(--line)}.dtog.on{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.dfil{--ctl:40px}.dfil input,.dfil select{height:var(--ctl);min-height:0;padding:0 10px;font-size:15px;border-radius:8px}
+@media(max-width:600px){
+  .dhead h1{font-size:28px}
+  .dtools{width:100%}.dtools .seg span,.dtog span{display:none}.dtools .dnew{margin-left:auto}
+  .dfil{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin:10px 0 4px}
+  .dfil input[type=search]{grid-column:1/-1}.dfil select,.dfil input[type=date]{width:100%}
+  .dbox{padding:8px 10px}.dbox .cal{gap:3px}.dbox .cal button{width:100%;min-height:30px;height:30px;padding:0;font-size:13px}.calhint{display:none}
+  .dbox .row button.sm{min-height:30px}
+}
+@media(min-width:601px){.dfil{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:8px}.dfil input[type=search]{grid-column:span 2}.dfil select,.dfil input[type=date]{width:100%}}
