@@ -595,7 +595,7 @@ document.addEventListener('pointercancel',()=>{if(!pdrag)return;const d=pdrag;pd
 document.addEventListener('click',ev=>{if(Date.now()-dragEnd<350&&ev.target.closest('.pbody')){ev.stopPropagation();ev.preventDefault()}},true);
 
 /* ---------- CONTESTO DEL MOMENTO ---------- */
-const mini=(e,lbl)=>`<div class="mini" data-a="edit" data-id="${esc(e.id)}"><span class="small mute">${lbl}</span><span><span style="font-weight:500">${esc(e.title||'Senza titolo')}</span> ${pchip(proj(e.project))}</span></div>`;
+const mini=(e,lbl)=>`<div class="mini" data-a="${view==='diario'&&rdMode?'dread':'edit'}" data-id="${esc(e.id)}"><span class="small mute">${lbl}</span><span><span style="font-weight:500">${esc(e.title||'Senza titolo')}</span> ${pchip(proj(e.project))}</span></div>`;
 function ctxHtml(k,e){const t0=e?e.start:fromKey(k)+864e5-1,w=monday(t0),all=notes().filter(x=>!isClose(x));
   const same=all.filter(x=>dkey(x.start)===k&&(!e||x.id!==e.id));
   const wth=new Map();all.filter(x=>x.start>=w&&x.start<addDays(w,7)).forEach(x=>thOf(x).forEach((l,kk)=>wth.set(kk,{l,n:(wth.get(kk)?.n||0)+1})));
@@ -1059,8 +1059,8 @@ function mdApply(t,k){const a=t.selectionStart,b=t.selectionEnd,v=t.value;
   else{t.value=v.slice(0,a)+m+sel+m+v.slice(b);t.selectionStart=a+n;t.selectionEnd=b+n}
   t.focus()}
 /* ---------- LETTURA del diario: la entry si apre in sola lettura, si scorre tra le entry senza rischiare di aprire l'editor ---------- */
-let rdMode=(()=>{try{return localStorage.getItem('aika-dmode')!=='m'}catch(e){return true}})(),dIds=[],rdCur=null;
-function readEntry(id){const e=docs[id];if(!e)return;rdCur=id;const i=dIds.indexOf(id),n=dIds.length,pv=i>0?dIds[i-1]:'',nx=i>=0&&i<n-1?dIds[i+1]:'';
+let rdMode=(()=>{try{return localStorage.getItem('aika-dmode')!=='m'}catch(e){return true}})(),dIds=[],rdCur=null,rdList=[];
+function readEntry(id,list){const e=docs[id];if(!e)return;rdCur=id;if(list)rdList=list;else if(!rdList.includes(id))rdList=dIds;const L=rdList,i=L.indexOf(id),n=L.length,pv=i>0?L[i-1]:'',nx=i>=0&&i<n-1?L[i+1]:'';
   const ss=e.sessions||[],run=ss.some(x=>!x[1]);
   const when=ss.length?`${esc(fday(ss[0][0],{weekday:'long',day:'numeric',month:'long',year:'numeric'}))} · ${esc(spanTxt(e))}${run?' · in corso':' · '+fdur(edur(e))}`:`${esc(fday(e.at,{weekday:'long',day:'numeric',month:'long',year:'numeric'}))} · ${hm(e.at)}`;
   const nav=(t,l,ic)=>`<button type="button" class="ghost sm" data-a="rdnav" data-id="${esc(t)}" aria-label="${l}"${t?'':' disabled'}>${svgi(ic)}</button>`;
@@ -1076,7 +1076,7 @@ function readEntry(id){const e=docs[id];if(!e)return;rdCur=id;const i=dIds.index
   r.addEventListener('touchstart',ev=>{const t=ev.touches[0];x0=t.clientX;y0=t.clientY},{passive:true});
   r.addEventListener('touchend',ev=>{if(x0==null)return;const t=ev.changedTouches[0],dx=t.clientX-x0,dy=t.clientY-y0;x0=null;
     if(Math.abs(dx)>70&&Math.abs(dx)>2*Math.abs(dy)){const to=dx<0?nx:pv;if(to)readEntry(to)}},{passive:true});
-  const f=r.querySelector('[data-a=edit]');f&&f.focus({preventScroll:true})}
+  const f=r.querySelector('.edback');f&&f.focus({preventScroll:true})}
 function editEntry(e,withTime,pre){const isNew=!e,now=Date.now();
   if(isNew){const t=pre?pre.start:view!=='tracker'||day===dkey(now)?now:at(fromKey(day),'09:00');e={id:newId(t),kind:'entry',at:t,sessions:withTime?[pre?[pre.start,pre.end]:[t-H,t]]:[],title:'',project:'',tags:[],note:'',fields:{}}}
   const ths=[...themeIndex().values()].sort((a,b)=>b.es.length-a.es.length).slice(0,24),ai=ambitoInfo(e),run=(e.sessions||[]).some(s=>!s[1]);
@@ -1218,7 +1218,7 @@ document.addEventListener('click',ev=>{const b=ev.target.closest('[data-a]');if(
    plp:()=>{ev.stopPropagation();close();df={...DF0(),projects:[id]};dview='';dlimit=60;if(location.hash!=='#diario')location.hash='diario';else{render();window.scrollTo(0,0)}},
    plq:()=>{ev.stopPropagation();close();df={...DF0(),q:b.dataset.q};dview='';dlimit=60;if(location.hash!=='#diario')location.hash='diario';else{render();window.scrollTo(0,0)}},
    pld:()=>{ev.stopPropagation();close();editPlan(b.dataset.d,{project:b.dataset.p,title:b.dataset.t})},
-   dread:()=>{if(ev.target.closest('a,button,input,select,textarea,summary'))return;if(getSelection&&String(getSelection()).length>2)return;readEntry(id)},
+   dread:()=>{if(ev.target.closest('a,button,input,select,textarea,summary'))return;if(getSelection&&String(getSelection()).length>2)return;const box=b.closest('.dbox');readEntry(id,box?[...box.querySelectorAll('[data-a=dread]')].map(x=>x.dataset.id):dIds)},
    rdnav:()=>{if(id)readEntry(id)},
    dmode:()=>{rdMode=b.dataset.v!=='m';try{localStorage.setItem('aika-dmode',rdMode?'r':'m')}catch(e){}render()},
    plumb:()=>{plumbOn=!plumbOn;try{localStorage.setItem('aika-plumb',plumbOn?'1':'0')}catch(e){}VER++;render()},tagren:()=>renameTag(b.dataset.k),
@@ -1241,7 +1241,7 @@ document.addEventListener('click',ev=>{const b=ev.target.closest('[data-a]');if(
   act[a]&&act[a]()});
 document.addEventListener('mousedown',ev=>{if(ev.target.closest('.mdbar'))ev.preventDefault()});
 document.addEventListener('pointerdown',ev=>{if(rpop&&!ev.target.closest('.tkpopw')){rpop=false;setTimeout(render,0)}});
-document.addEventListener('keydown',ev=>{if(ev.key==='Escape'&&rpop){rpop=false;render();return}if(rdCur&&$('#ov').classList.contains('reading')){if(ev.key==='Escape'){ev.preventDefault();close();return}if(ev.key==='ArrowLeft'||ev.key==='ArrowRight'){const i=dIds.indexOf(rdCur),to=dIds[i+(ev.key==='ArrowRight'?1:-1)];if(i>=0&&to){ev.preventDefault();readEntry(to)}return}if(ev.key==='e'&&!ev.ctrlKey&&!ev.metaKey){ev.preventDefault();const id=rdCur;close();if(docs[id])editEntry(docs[id]);return}}if(ev.target.id==='nt'){const t=ev.target;
+document.addEventListener('keydown',ev=>{if(ev.key==='Escape'&&rpop){rpop=false;render();return}if(rdCur&&$('#ov').classList.contains('reading')){if(ev.key==='Escape'){ev.preventDefault();close();return}if(ev.key==='ArrowLeft'||ev.key==='ArrowRight'){const i=rdList.indexOf(rdCur),to=rdList[i+(ev.key==='ArrowRight'?1:-1)];if(i>=0&&to){ev.preventDefault();readEntry(to)}return}if(ev.key==='e'&&!ev.ctrlKey&&!ev.metaKey){ev.preventDefault();const id=rdCur;close();if(docs[id])editEntry(docs[id]);return}}if(ev.target.id==='nt'){const t=ev.target;
     if((ev.ctrlKey||ev.metaKey)&&!ev.altKey&&/^[bi]$/i.test(ev.key)){ev.preventDefault();mdApply(t,ev.key.toLowerCase());return}
     if(ev.key==='Enter'&&!ev.shiftKey&&t.selectionStart===t.selectionEnd){const v=t.value,a=t.selectionStart,ls=v.lastIndexOf('\n',a-1)+1,line=v.slice(ls,a),m=line.match(/^(\s*)- (.*)$/);
       if(m){ev.preventDefault();if(!m[2].trim()){t.value=v.slice(0,ls)+v.slice(a);t.selectionStart=t.selectionEnd=ls}else{const ins='\n'+m[1]+'- ';t.value=v.slice(0,a)+ins+v.slice(a);t.selectionStart=t.selectionEnd=a+ins.length}return}}}
