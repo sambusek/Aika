@@ -607,3 +607,5 @@ input[type=search],input[type=text],input[type=date],input[type=time],select{pad
 .drow{display:flex;align-items:center;gap:8px;padding:8px 0;border-bottom:1px solid var(--line)}.drow b{font-weight:600}
 .plform{display:grid;grid-template-columns:1fr 1.2fr auto;gap:8px;margin:10px 0}.plform input[name=url]{grid-column:1/3}
 @media(max-width:600px){.plform{grid-template-columns:1fr 1fr}.plform input[name=url]{grid-column:1/-1}}
+.nsbox{border:1px solid var(--line);border-radius:var(--rad);padding:8px 12px;margin:8px 0}.nsbox summary{cursor:pointer;font-weight:600}.nsbox label{margin-top:8px}
+.ck{display:flex;align-items:center;gap:6px;color:var(--ink)}.ck input{width:20px;min-height:20px;height:20px}

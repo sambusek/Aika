@@ -88,8 +88,13 @@ function ambitoInfo(e){
   return {a:'lavoro',why:'predefinito'};
 }
 const ambitoOf=e=>ambitoInfo(e).a;
-const visible=e=>!hidden().has(low(ambitoOf(e)))&&mineOrAll(e);
-const projVisible=p=>!hidden().has(low(p.ambito||'lavoro'))&&!(sett().rules||[]).some(r=>r.project&&low(r.project)===low(p.name)&&hidden().has(low(r.ambito)));
+// namespace (come in Plan 9): un contesto «monta» solo certi vault, committenti e progetti; liste vuote = tutto
+const nsOf=()=>{const c=ctxs()[ctx]||{},L=x=>(x||[]).map(low);return {v:L(c.vaults),c:L(c.clients),p:L(c.projects)}};
+const vaultName=v=>v?((teams.find(t=>t.id===v)||{}).name||v):'personale';
+const nsProj=(p,vid)=>{const n=nsOf();if(n.v.length&&!n.v.includes(low(vaultName(vid))))return false;
+  if(n.c.length&&!(p&&p.client&&n.c.includes(low(p.client))))return false;if(n.p.length&&!(p&&p.name&&n.p.includes(low(p.name))))return false;return true};
+const visible=e=>!hidden().has(low(ambitoOf(e)))&&mineOrAll(e)&&nsProj(e.project?proj(e.project):null,e.vault);
+const projVisible=p=>nsProj(p,p.vault)&&!hidden().has(low(p.ambito||'lavoro'))&&!(sett().rules||[]).some(r=>r.project&&low(r.project)===low(p.name)&&hidden().has(low(r.ambito)));
 const knownAmbiti=()=>{const s=new Set(['lavoro','privato']);list('project').forEach(p=>p.ambito&&s.add(p.ambito));(sett().rules||[]).forEach(r=>s.add(r.ambito));Object.values(ctxs()).forEach(c=>(c.hide||[]).forEach(a=>s.add(a)));list('entry').forEach(e=>e.ambito&&s.add(e.ambito));return [...s]};
 const sphereOfAmbito=a=>low(a)==='lavoro'?'lavoro':'personale';
 
@@ -1119,12 +1124,16 @@ function editCtx(k){const st=sett(),c=k?ctxs()[k]:{hide:[]},am=knownAmbiti();
   modal(`<h2>${k?'Contesto':'Nuovo contesto'}</h2><label>Nome<input name="n" value="${esc(k||'')}" required placeholder="es. lavoro, presentazione"></label>
    <div class="small mute">Ambiti da nascondere</div><div class="row">${am.map((a,i)=>`<label style="display:flex;align-items:center;gap:6px;color:var(--ink)"><input type="checkbox" name="h${i}" value="${esc(a)}" ${(c.hide||[]).map(low).includes(low(a))?'checked':''} style="width:20px;min-height:20px">${esc(a)}</label>`).join('')}</div>
    <label>Altri ambiti (separati da virgola)<input name="x" value=""></label>
+   <details class="nsbox"${(c.vaults||[]).length||(c.clients||[]).length||(c.projects||[]).length?' open':''}><summary>Cosa «montare» in questo contesto <span class="small mute">(come i namespace di Plan 9: se lasci vuoto, vale tutto)</span></summary>
+    ${teams.length?`<div class="small mute">Vault</div><div class="row">${['personale',...teams.map(t=>t.name)].map((n,i)=>`<label class="ck"><input type="checkbox" name="nv${i}" value="${esc(n)}" ${(c.vaults||[]).map(low).includes(low(n))?'checked':''}>${esc(n)}</label>`).join('')}</div>`:''}
+    <label>Solo questi committenti (separati da virgola)<input name="nc" value="${esc((c.clients||[]).join(', '))}" list="nsclients" placeholder="es. Il Prisma"></label><datalist id="nsclients">${[...new Set(list('project').map(p=>p.client).filter(Boolean))].sort().map(x=>`<option value="${esc(x)}">`).join('')}</datalist>
+    <label>Solo questi progetti (separati da virgola)<input name="np" value="${esc((c.projects||[]).join(', '))}" placeholder="es. Salesforce, Organizzazione"></label></details>
    <div class="row" style="justify-content:space-between"><div class="row"><button>Salva</button><button type="button" class="ghost" data-a="close">Annulla</button></div>${k&&k!=='completo'?`<button type="button" class="ghost" data-a="ctxdel" data-k="${esc(k)}">Elimina</button>`:''}</div>`,
   f=>{const n=f.n.trim();if(!n)return 'Serve un nome';const hide=[...am.filter((a,i)=>f['h'+i]),...f.x.split(',').map(s=>s.trim()).filter(Boolean)];
-    const contexts={...ctxs()};if(k&&k!==n)delete contexts[k];contexts[n]={hide};if(k===ctx&&k!==n)setCtx(n);put({...st,contexts})})}
+    const sp=x=>(x||'').split(',').map(y=>y.trim()).filter(Boolean),vaults=teams.length?['personale',...teams.map(t=>t.name)].filter((x,i)=>f['nv'+i]):(c.vaults||[]);const contexts={...ctxs()};if(k&&k!==n)delete contexts[k];contexts[n]={hide,vaults,clients:sp(f.nc),projects:sp(f.np)};if(k===ctx&&k!==n)setCtx(n);put({...st,contexts})})}
 function setCtx(k){ctx=k;try{localStorage.setItem('aika-contesto',k)}catch(e){}ctxBadge();render()}
 function warnBadge(){const n=vault&&ready?vault.conflicts.length:0;document.querySelectorAll('.warnb').forEach(b=>{b.hidden=!n;b.innerHTML=n?`<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4l9 16H3z"/><path d="M12 10v4.5M12 17.3v.2"/></svg><span>${n}</span>`:'';b.title=b.ariaLabel=n?`${n} ${n===1?'copia':'copie'} in conflitto: vedi Impostazioni`:''})}
-function ctxBadge(){const on=ctx!=='completo'&&(ctxs()[ctx]?.hide||[]).length;document.querySelectorAll('.ctxb').forEach(b=>{b.hidden=!ready;b.textContent=window.innerWidth<600?ctx:(on?'Vista: '+ctx:'Contesto: '+ctx);b.title='Contesto di visualizzazione: '+ctx;b.classList.toggle('on',!!on)});document.body.classList.toggle('ctxon',!!on)}
+function ctxBadge(){const cc=ctxs()[ctx]||{},on=ctx!=='completo'&&[cc.hide,cc.vaults,cc.clients,cc.projects].some(x=>(x||[]).length);document.querySelectorAll('.ctxb').forEach(b=>{b.hidden=!ready;b.textContent=window.innerWidth<600?ctx:(on?'Vista: '+ctx:'Contesto: '+ctx);b.title='Contesto di visualizzazione: '+ctx;b.classList.toggle('on',!!on)});document.body.classList.toggle('ctxon',!!on)}
 function chooseCtx(){modal(`<h2>Contesto di visualizzazione</h2><p class="small mute" style="margin:-4px 0 4px">Vale solo su questo dispositivo.</p><div class="ctxlist" role="group" aria-label="Contesti">${Object.entries(ctxs()).map(([k,v])=>`<button type="button" class="ctxopt${k===ctx?' on':''}" data-a="ctxset" data-k="${esc(k)}" aria-pressed="${k===ctx}"><span class="ck" aria-hidden="true">${k===ctx?'✓':''}</span><span class="cn"><b>${esc(k)}</b><small>${(v.hide||[]).length?'nasconde '+v.hide.map(esc).join(', '):'tutto visibile'}</small></span></button>`).join('')}</div><div class="row" style="margin-top:4px"><button type="button" class="ghost" data-a="close">Chiudi</button></div>`,null)}
 
 /* ---------- finestre ---------- */

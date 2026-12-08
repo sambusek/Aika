@@ -98,6 +98,11 @@ contesti:
   completo: {}
   lavoro:
     nascondi: [privato, attivismo politico]
+  ufficio:              # contesto come «namespace» (Plan 9): monta solo ciò che elenchi; liste assenti = tutto
+    nascondi: [privato]
+    vault: [personale, Ufficio tecnico]   # «personale» e i nomi dei vault di team
+    committenti: [Il Prisma]
+    progetti: [Salesforce, Organizzazione]
 budget:
   tetto_lavoro: 35
   ore_sveglie_giorno: 17

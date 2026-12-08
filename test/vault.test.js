@@ -329,3 +329,12 @@ test('file di testo liberi (comandi.md): letti e scritti così come sono, senza 
   await v.load();
   assert.equal(Object.values(docs).filter(o => o.kind === 'entry').length, 0);
 });
+
+test('contesti come namespace: vault, committenti e progetti montati', async () => {
+  const root = new FakeDir();
+  await put(root, 'aika.md', '---\ncontesti:\n  ufficio:\n    nascondi: [privato]\n    vault: [personale, Ufficio tecnico]\n    committenti: [Il Prisma]\n    progetti:\n      - Salesforce\n  completo: {}\n---\n');
+  const docs = {}, v = new Vault(root, docs); await v.load();
+  assert.deepEqual(docs.settings.contexts.ufficio, { hide: ['privato'], vaults: ['personale', 'Ufficio tecnico'], clients: ['Il Prisma'], projects: ['Salesforce'] });
+  v.save(docs.settings); await v.flush();
+  assert.match(await get(root, 'aika.md'), /ufficio:\n    nascondi: \[privato\]\n    vault: \[personale, Ufficio tecnico\]\n    committenti: \[Il Prisma\]\n    progetti: \[Salesforce\]/);
+});
