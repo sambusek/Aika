@@ -229,3 +229,16 @@ plumber:
     azione: link
     link: https://gestionale.example/commesse/$1
 ```
+
+## File di comando (`comandi.md`)
+
+Come i file «ctl» di Plan 9: un file Markdown nella cartella principale del vault con cui si danno ordini ad Aika (da Obsidian, da un altro editor o da Claude via Dropbox). Ogni riga `- [ ] …` viene eseguita alla prima apertura o sincronizzazione e poi spuntata con l'esito e l'ora:
+
+```markdown
+- [ ] avvia Salesforce: revisione PCSA     → avvia il tempo (progetto per nome, codice o inizio del nome)
+- [ ] ferma                                → ferma il tempo in corso
+- [ ] nota chiamare il fabbro              → appunto senza orario
+- [ ] nota Casa Galvalade: chiamare il fabbro
+```
+
+diventa `- [x] avvia Salesforce: revisione PCSA — avviato su Salesforce (08/12, 12:23)`. Le righe già spuntate e il resto del file non si toccano. Aika non tratta `comandi.md` come una entry.

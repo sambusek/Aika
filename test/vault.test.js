@@ -318,3 +318,14 @@ test('regole del plumber in aika.md (le espressioni non valide restano nel file 
   const again = {}, v2 = new Vault(root, again); await v2.load();
   assert.deepEqual(again.settings.plumb, docs.settings.plumb, txt);
 });
+
+test('file di testo liberi (comandi.md): letti e scritti così come sono, senza diventare entry', async () => {
+  const root = new FakeDir(), docs = {}, v = new Vault(root, docs); await v.load();
+  assert.equal(await v.readText('comandi.md'), null);
+  let saved = null; v.onSaved = p => { saved = p; };
+  await v.writeText('comandi.md', '- [ ] avvia Salesforce: riunione\n');
+  assert.deepEqual(saved, ['comandi.md']);
+  assert.equal(await v.readText('comandi.md'), '- [ ] avvia Salesforce: riunione\n');
+  await v.load();
+  assert.equal(Object.values(docs).filter(o => o.kind === 'entry').length, 0);
+});

@@ -211,6 +211,42 @@ function membersDialog(t){const ms=(t.settings.members||[]).map(m=>({...m})),ro=
   ro?null:f=>{const out=[];for(let i=0;i<=ms.length;i++){const n=(f['n'+i]||'').trim(),e=low((f['e'+i]||'').trim()),s=low((f['s'+i]||'').trim())||initials(n);if(!n&&!e)continue;if(!e)return 'Ogni membro ha bisogno della sua email Dropbox';out.push({name:n,sigla:s,email:e,role:f['r'+i]||'membro'})}
     if(!out.some(m=>m.role==='amministratore'))return 'Serve almeno un amministratore';const sg=out.map(m=>m.sigla);if(new Set(sg).size!==sg.length)return 'Le sigle devono essere diverse';
     putTeamSettings(t,{members:out})})}
+/* ---------- FILE DI COMANDO (come i file «ctl» di Plan 9): righe «- [ ] avvia Progetto: titolo» in comandi.md ---------- */
+const CMDF='comandi.md';
+const CMD_HELP=`---
+tipo: comandi
+---
+
+# Comandi per Aika
+
+Scrivi una riga che comincia con \`- [ ]\` e Aika la esegue alla prossima apertura o sincronizzazione, poi la spunta (\`- [x]\`) con l'ora.
+Comandi: \`avvia Progetto: titolo\` · \`ferma\` · \`nota testo\` (appunto senza orario) · \`nota Progetto: testo\`.
+
+- [ ] nota prova dei comandi
+`;
+let cmdBusy=false;
+function findProj(n){const l=low(n.trim());if(!l)return null;const ps=list('project').filter(p=>!p.archived);
+  return ps.find(p=>low(p.name)===l)||ps.find(p=>p.code&&low(p.code)===l)||(()=>{const c=ps.filter(p=>low(p.name).startsWith(l));return c.length===1?c[0]:null})()||(()=>{const c=ps.filter(p=>low(p.name).includes(l));return c.length===1?c[0]:null})()}
+async function runCommands(){if(!vault||cmdBusy)return;cmdBusy=true;
+  try{const txt=await vault.readText(CMDF);if(txt==null||!/^\s*[-*] \[ \] \S/m.test(txt))return;
+    const stamp=()=>new Date().toLocaleString('it-IT',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'});const done=[];
+    const out=txt.split(/\r?\n/).map(line=>{const m=line.match(/^(\s*[-*]) \[ \] (.+?)\s*$/);if(!m)return line;
+      const c=m[2],r=execCommand(c);done.push(c+': '+r);return `${m[1]} [x] ${c} — ${r} (${stamp()})`});
+    await vault.writeText(CMDF,out.join('\n'));VER++;render();status('Comandi eseguiti: '+done.join(' · '));
+  }catch(e){console.warn('comandi',e)}finally{cmdBusy=false}}
+function execCommand(c){const m=c.match(/^(\S+)\s*(.*)$/),verb=low(m[1]).replace(/[^a-zà-ù]/g,''),arg=m[2].trim();
+  if(verb==='avvia'||verb==='start'){const i=arg.indexOf(':'),pn=i>=0?arg.slice(0,i):arg,title=i>=0?arg.slice(i+1).trim():'';
+    const p=pn.trim()?findProj(pn):null;if(pn.trim()&&!p)return `progetto «${pn.trim()}» non trovato`;
+    const r=running();if(r&&(r.project||'')===(p?p.id:'')&&(r.title||'')===title)return 'era già in corso';
+    startTimer({project:p?p.id:'',title},true);return 'avviato'+(p?' su '+p.name:'')}
+  if(verb==='ferma'||verb==='stop'){if(!running())return 'nessun tempo in corso';stopRunning();timerChanged();return 'fermato'}
+  if(verb==='nota'||verb==='appunto'){const i=arg.indexOf(':'),p=i>0?findProj(arg.slice(0,i)):null,text=(p?arg.slice(i+1):arg).trim();if(!text)return 'nota vuota';
+    const now=Date.now();put({id:newId(now),kind:'entry',at:now,sessions:[],title:'',project:p?p.id:'',tags:[],note:text});return 'appunto creato'+(p?' in '+p.name:'')}
+  return 'comando sconosciuto (usa avvia, ferma, nota)'}
+async function cmdCreate(){if(!vault)return;if(await vault.readText(CMDF)!=null){status('comandi.md esiste già nel vault.');return}await vault.writeText(CMDF,CMD_HELP);status('Creato comandi.md: c’è già una riga di prova, che Aika esegue subito.');runCommands()}
+function cmdSection(){return `<h2>File di comando</h2><p class="small mute" style="max-width:68ch;margin-top:0">Puoi dare ordini ad Aika scrivendo nel file <code>${CMDF}</code> del vault, da Obsidian, da un altro editor o chiedendolo a Claude (tramite Dropbox). Ogni riga <code>- [ ] avvia Salesforce: riunione</code>, <code>- [ ] ferma</code> o <code>- [ ] nota testo</code> viene eseguita alla prima apertura o sincronizzazione e poi spuntata con l'ora. Attenzione: chiunque possa scrivere nella cartella del vault può usare questi comandi.</p>
+  <div class="row"><button type="button" class="ghost" data-a="cmdcreate">Crea comandi.md</button><button type="button" class="ghost" data-a="cmdrun">Esegui adesso</button></div>`}
+
 /* ---------- REGOLE DEL PLUMBER ---------- */
 function plumbSection(){const rs=sett().plumb||[];
   return `<h2>Collegamenti nel testo</h2><p class="small mute" style="max-width:68ch;margin-top:0">Con «Collegamenti» acceso nel Diario, Aika riconosce già progetti, @persone, date, codici come A-301, link e percorsi Dropbox. Qui aggiungi regole tue: uno <b>schema</b> (espressione regolare) e cosa fare con il testo trovato. Esempi: <code>[A-Z]{2}-\\d{3}</code> per i codici delle tavole; <code>C(\\d{2}-\\d{3})</code> con link <code>https://…/commesse/$1</code>.</p>
@@ -824,6 +860,7 @@ function vImpostazioni(){return `<h1>Impostazioni</h1>
   <div class="row"><button type="button" class="ghost" data-a="zip">Esporta vault (.zip)</button><button type="button" class="ghost" data-a="imp">Importa vault</button><button type="button" class="ghost" data-a="restore">Importa dalla prima versione</button><button type="button" class="ghost" data-a="toggl">Importa da Toggl (CSV)</button>
   ${'showDirectoryPicker' in window&&mode!=='dropbox'?`<button type="button" class="ghost" data-a="${mode==='folder'?'pick':'move'}">${mode==='folder'?'Cambia cartella':'Sposta in una cartella'}</button>`:''}${mode==='folder'?'<button type="button" class="ghost" data-a="rescan">Rileggi i file</button>':''}${mode==='dropbox'?'<button type="button" class="ghost" data-a="dbxSync">Sincronizza ora</button><button type="button" class="ghost" data-a="dbxOff">Scollega Dropbox</button>':`<button type="button" class="ghost" data-a="dbxConnect">Collega Dropbox</button>`}</div>
   ${dumpSection()}
+  ${cmdSection()}
   ${plumbSection()}
   <h2>Vault di team</h2>${teamSection()}
   <h2>Riepilogo per Claude</h2>
@@ -1269,6 +1306,7 @@ document.addEventListener('click',ev=>{const b=ev.target.closest('[data-a]');if(
    dread:()=>{if(ev.target.closest('a,button,input,select,textarea,summary'))return;if(getSelection&&String(getSelection()).length>2)return;const box=b.closest('.dbox');readEntry(id,box?[...box.querySelectorAll('[data-a=dread]')].map(x=>x.dataset.id):dIds)},
    rdnav:()=>{if(id)readEntry(id)},
    dmode:()=>{rdMode=b.dataset.v!=='m';try{localStorage.setItem('aika-dmode',rdMode?'r':'m')}catch(e){}render()},
+   cmdcreate:cmdCreate,cmdrun:runCommands,
    pldel:()=>{const rs=[...(sett().plumb||[])];rs.splice(+b.dataset.i,1);put({...sett(),plumb:rs});render()},
    dumpopen:()=>{const k=$('#dumpsel');if(k)dumpOpen(k.value)},
    dumpview:()=>dumpView(b.dataset.p),
@@ -1374,7 +1412,7 @@ async function openRoot(root,m){
   status('Leggo i file…');
   try{await vault.load();VER++}catch(e){status('Non riesco a leggere la cartella: '+e.message);ready=false;render();return}
   mode=m;try{localStorage.setItem('aika-mode',m)}catch(e){}
-  ready=true;document.body.classList.add('ready');ctxBadge();warnBadge();whoBadge();if(vault.converted)status(`Ho convertito ${vault.converted} file del formato precedente in entry; gli originali sono nella cartella “Archivio formato precedente”.`);else status('');route();
+  ready=true;document.body.classList.add('ready');ctxBadge();warnBadge();whoBadge();setTimeout(runCommands,1500);if(vault.converted)status(`Ho convertito ${vault.converted} file del formato precedente in entry; gli originali sono nella cartella “Archivio formato precedente”.`);else status('');route();
 }
 async function pickFolder(move){
   let h;try{h=await window.showDirectoryPicker({id:'aika-vault',mode:'readwrite'})}catch(e){return}
@@ -1428,7 +1466,7 @@ async function runSync(manual,urgent){
   if(!sync)return;clearTimeout(syncTimer);
   if(vault)await vault.flush();
   const changed=await sync.sync(urgent);
-  if(changed&&vault)await vault.rescan();
+  if(changed&&vault){await vault.rescan();runCommands()}
   for(const t of teams){await t.v.flush();try{if(await t.sync.sync(urgent))await t.v.rescan()}catch(e){console.warn(e)}}
   if(manual)status(sync.status==='ok'?'Sincronizzato con Dropbox.':sync.error||'');
   if(view==='impostazioni'&&!$('#ov').classList.contains('on'))render();
@@ -1469,6 +1507,7 @@ async function disconnectDropbox(){if(!window.confirm('Scollegare Dropbox? I fil
   await runSync();await dbxAuth().revoke();try{localStorage.removeItem('aika-mode');const r=await navigator.storage.getDirectory();await r.removeEntry('Aika-Dropbox',{recursive:true});for(const t of teams)await r.removeEntry('Aika-team-'+t.id,{recursive:true}).catch(()=>{});localStorage.removeItem('aika-teams')}catch(e){}location.reload()}
 window.addEventListener('online',()=>{if(sync)runSync()});
 setInterval(()=>{if(sync&&!document.hidden&&navigator.onLine!==false)runSync()},30000);
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)setTimeout(runCommands,1500)});
 document.addEventListener('visibilitychange',()=>{if(!sync)return;if(document.hidden){allSyncs().forEach(s=>s.unwatch());if(sync.running)sync.saveState();pushOut()}else{runSync();watchAll()}});
 window.addEventListener('pagehide',()=>{if(!sync)return;if(sync.running)sync.saveState();pushOut()});
 // sul computer: chiudendo la scheda con modifiche non ancora caricate il browser chiede conferma (intanto si prova a caricarle)

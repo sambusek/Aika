@@ -282,6 +282,9 @@ export class Vault {
   }
 
   // ---------- schizzi e immagini (nella radice del vault, accanto alle entry) ----------
+  // file di testo liberi nella cartella principale (es. comandi.md): letti e scritti così come sono
+  async readText(name) { await this.busy; try { return await (await readFile(this.root, name)).text(); } catch (e) { return null; } }
+  async writeText(name, text) { await this.busy; await writeFile(this.root, name, new TextEncoder().encode(text)); this.onSaved && this.onSaved([name]); }
   async writeAsset(name, data) { await this.busy; await writeFile(this.root, name, data); this.assets.set(baseName(name), name); return baseName(name); }
   async readAsset(name) { const p = this.assets.get(name); if (!p) return null; try { return await readFile(this.root, p); } catch (e) { return null; } }
   assetPath(name) { return this.assets.get(name) || null; }
