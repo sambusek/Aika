@@ -264,7 +264,7 @@ async function reorganize(){if(!vault||reorgBusy)return;const n0=vault.planMoves
     if(sync){status('Allineo con Dropbox prima di spostare…');await runSync(true);if(sync.running)await sync.running;if(unsynced()){status('Ci sono ancora modifiche da caricare su Dropbox: riprova appena vedi «Tutto salvato».');return}}
     put({...sett(),folders:true});await vault.flush();
     let moves=vault.planMoves();
-    if(sync){status('Sposto i file su Dropbox…');moves=await sync.moveRemote(moves,(i,n)=>status(`Sposto su Dropbox: ${i} di ${n}`))}
+    if(sync){status('Sposto i file su Dropbox…');status(`Sposto su Dropbox: 0 di ${moves.length}. Dropbox sposta pochi file al secondo: con migliaia di file ci vuole mezz’ora o più; tieni aperta questa scheda.`);moves=await sync.moveRemote(moves,(i,n)=>status(`Sposto su Dropbox: ${i} di ${n}. Tieni aperta questa scheda.`))}
     status('Sposto i file su questo dispositivo…');await vault.applyMoves(moves,(i,n)=>status(`Sposto su questo dispositivo: ${i} di ${n}`));
     VER++;render();status(`Fatto: ${moves.length} file spostati nelle cartelle per anno e mese.`+(moves.length<n0?` ${n0-moves.length} non si sono spostati: puoi riprovare.`:''));
   }catch(e){status('Spostamento interrotto: '+(e.message||e)+'. Puoi riprovare: i file già spostati restano al loro posto.')}

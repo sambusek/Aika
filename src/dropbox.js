@@ -424,14 +424,15 @@ export class DropboxSync {
   // Va chiamata con il dispositivo allineato; i file locali si spostano subito dopo (Vault.applyMoves)
   async moveRemote(moves, onProgress) {
     await this.loadStateOnce(); const ok = []; const st = this.st;
-    for (let i = 0; i < moves.length; i += 1000) {
-      const part = moves.slice(i, i + 1000).filter(m => st.remote[key(m.from)]);
+    const B = 200; // lotti piccoli: Dropbox sposta pochi file al secondo e così l'avanzamento si vede
+    for (let i = 0; i < moves.length; i += B) {
+      const part = moves.slice(i, i + B).filter(m => st.remote[key(m.from)]);
       if (!part.length) continue;
       const res = await this.api.moveBatch(part);
       res.forEach((r, j) => { if (!r.ok) return; const m = part[j], ko = key(m.from), kn = key(m.to), meta = r.meta || {};
         st.remote[kn] = { path: (meta.path_display || m.to).replace(/^\/+/, ''), rev: meta.rev || (st.remote[ko] || {}).rev, hash: meta.content_hash || (st.remote[ko] || {}).hash };
         st.base[kn] = st.base[ko]; delete st.remote[ko]; delete st.base[ko]; delete st.local[ko]; ok.push(m); });
-      if (onProgress) onProgress(Math.min(i + 1000, moves.length), moves.length);
+      if (onProgress) onProgress(Math.min(i + B, moves.length), moves.length);
       await this.saveState();
     }
     return ok;
