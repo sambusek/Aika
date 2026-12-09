@@ -1,6 +1,6 @@
 # Il formato del vault di Aika
 
-Il vault è una **cartella piatta di file di testo** ed è la fonte di verità. Aika li legge e li scrive, ma si possono aprire e modificare anche con Obsidian, con un editor qualsiasi o con uno script.
+Il vault è una **cartella di file di testo** ed è la fonte di verità. Aika li legge e li scrive, ma si possono aprire e modificare anche con Obsidian, con un editor qualsiasi o con uno script.
 
 ```
 Aika/
@@ -11,7 +11,23 @@ Aika/
 └── aika.md                          configurazione: progetti, regole, contesti, fasce, budget
 ```
 
-Il mattone di base è la **entry**: un appunto iniziato in un certo giorno e ora. Tutte le viste (tempo, diario, agenda, appunti di un progetto, percorsi per tema) sono modi diversi di leggere le stesse entry. Non ci sono sottocartelle: un'eventuale divisione per anno o progetto si farà in esportazione.
+Con **cartelle per anno e mese** (`cartelle: anno-mese` in `aika.md`, da Impostazioni → «Organizza in cartelle per anno e mese») entry e allegati stanno in `AAAA/AAAA-MM`; nella cartella principale restano `aika.md`, `comandi.md` e il riepilogo:
+
+```
+Aika/
+├── 2026/
+│   ├── 2026-11/
+│   │   └── 261130-090000.md
+│   └── 2026-12/
+│       ├── 261202-083541.md
+│       ├── 261202-083541 schizzo 1.svg
+│       └── 261202-083541 foto 1.jpg
+└── aika.md
+```
+
+Il nome del file resta l'identità della entry, qualunque sia la cartella: Aika legge le entry sia nella cartella principale sia in `AAAA/AAAA-MM` (un vault può essere anche misto, per esempio durante lo spostamento), e Obsidian trova `![[nome]]` e `[[nome]]` in qualsiasi cartella. Lo spostamento si fa sul server di Dropbox, senza ricaricare i file; gli altri dispositivi spostano i propri file senza riscaricarli.
+
+Il mattone di base è la **entry**: un appunto iniziato in un certo giorno e ora. Tutte le viste (tempo, diario, agenda, appunti di un progetto, percorsi per tema) sono modi diversi di leggere le stesse entry. Le sottocartelle previste sono solo quelle per anno e mese (vedi sopra); un'eventuale divisione per progetto si farà in esportazione.
 
 Le note libere nella cartella (file con altri nomi) e le cartelle che iniziano con un punto (`.obsidian`, `.git`) vengono ignorate. Le "copie in conflitto" create da Dropbox o da altri servizi di sincronizzazione non vengono lette come dati: Aika le elenca in Progetti → Vault.
 

@@ -35,7 +35,8 @@ const key = p => p.replace(/^\/+/, '').toLowerCase();
 export const PACK = '.aika-pacco.zip';
 export const DUMP_DIR = '.aika-dump';
 const mondayKey = t => { const d = new Date(t); d.setHours(12, 0, 0, 0); d.setDate(d.getDate() - (d.getDay() + 6) % 7); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
-const prio = k => k === 'aika.md' ? 0 : /^\d{6}-\d{6}/.test(k) ? 1 : 2;
+const bn = k => k.slice(k.lastIndexOf('/') + 1);
+const prio = k => k === 'aika.md' ? 0 : /^\d{6}-\d{6}/.test(bn(k)) ? 1 : 2;
 const pad = n => String(n).padStart(2, '0');
 
 // ---------- accesso (OAuth 2 con PKCE: nessun server, nessun segreto) ----------
@@ -161,6 +162,15 @@ export function dropboxApi(auth, base = '') {
       const r = await fetch(NOTIFY + '/files/list_folder/longpoll', { method: 'POST', headers: { 'Content-Type': 'text/plain; charset=dropbox-cors-hack' }, body: JSON.stringify({ cursor, timeout }), signal });
       if (!r.ok) throw await err(r);
       return r.json();
+    },
+    // spostamenti sul server, a lotti (senza ricaricare i file): [{from, to}] → [{ok, meta} | {ok:false, error}]
+    async moveBatch(items) {
+      const entries = items.map(m => ({ from_path: abs(m.from), to_path: abs(m.to) }));
+      let j = await rpc('/files/move_batch_v2', { entries, autorename: false });
+      const job = j.async_job_id;
+      while (j['.tag'] === 'async_job_id' || j['.tag'] === 'in_progress') { await new Promise(r => setTimeout(r, 1500)); j = await rpc('/files/move_batch/check_v2', { async_job_id: job }); }
+      if (j['.tag'] !== 'complete') throw new Error('Dropbox: spostamento non riuscito ' + JSON.stringify(j).slice(0, 160));
+      return j.entries.map(e => e['.tag'] === 'success' ? { ok: true, meta: relMeta(e.success) } : { ok: false, error: JSON.stringify(e.failure || e).slice(0, 160) });
     },
     async remove(path) {
       const r = await auth.call(API + '/files/delete_v2', { json: { path: abs(path) } });
@@ -313,7 +323,16 @@ export class DropboxSync {
         else acts.push({ t: 'down', k, path: R.path }); // nuovo altrove (o cambiato altrove e cancellato qui)
       } else if (B) acts.push({ t: 'forget', k });
     }
-    return acts;
+    // un file spostato su Dropbox (es. vault riorganizzato in cartelle) appare come «cancellato» + «nuovo» con lo stesso contenuto:
+    // qui si sposta il file locale invece di riscaricarlo
+    const gone = new Map();
+    for (const a of acts) if (a.t === 'dellocal') gone.set(bn(a.k) + '|' + this.st.base[a.k], a);
+    if (gone.size) for (let i = 0; i < acts.length; i++) {
+      const a = acts[i]; if (a.t !== 'down' || local[a.k]) continue;
+      const R = this.st.remote[a.k], g = R && gone.get(bn(a.k) + '|' + R.hash); if (!g) continue;
+      gone.delete(bn(a.k) + '|' + R.hash); acts[i] = { t: 'mv', k: a.k, path: R.path, from: g.path, fromk: g.k, hash: R.hash }; g.t = 'skip';
+    }
+    return acts.filter(a => a.t !== 'skip');
   }
   // urgent: c'è una modifica fatta su questo dispositivo da caricare subito
   sync(urgent) {
@@ -329,13 +348,13 @@ export class DropboxSync {
           const local = await this.scanLocal();
           this.pending = this.plan(local).filter(a => a.t === 'up' || a.t === 'delremote' || a.t === 'conflict').length;
           await this.pull();
-          const acts = this.plan(local).sort((a, b) => prio(a.k) - prio(b.k) || (prio(a.k) === 1 ? (b.k < a.k ? -1 : 1) : (a.k < b.k ? -1 : 1)));
+          const acts = this.plan(local).sort((a, b) => prio(a.k) - prio(b.k) || (prio(a.k) === 1 ? (bn(b.k) < bn(a.k) ? -1 : 1) : (a.k < b.k ? -1 : 1)));
           // i file già uguali da entrambe le parti si registrano subito
           for (const a of acts) if (a.t === 'same' || a.t === 'forget') await this.apply(a);
           if (acts.some(a => a.t === 'same')) await this.saveState();
           const work = acts.filter(a => a.t !== 'same' && a.t !== 'forget').length;
           this.counts = { down: 0, up: 0, conflict: 0, del: 0 };
-          acts.forEach(a => { const c = a.t === 'down' ? 'down' : a.t === 'up' ? 'up' : a.t === 'conflict' ? 'conflict' : a.t.startsWith('del') ? 'del' : null; if (c) this.counts[c]++; });
+          acts.forEach(a => { const c = a.t === 'down' || a.t === 'mv' ? 'down' : a.t === 'up' ? 'up' : a.t === 'conflict' ? 'conflict' : a.t.startsWith('del') ? 'del' : null; if (c) this.counts[c]++; });
           // qualche nome per capire cosa sta succedendo (mostrato in Impostazioni)
           this.sample = {}; acts.forEach(a => { if (a.t === 'same' || a.t === 'forget') return; const l = this.sample[a.t] = this.sample[a.t] || []; if (l.length < 4) l.push(a.path || a.k); });
           let done = 0;
@@ -348,7 +367,7 @@ export class DropboxSync {
               failed.push({ path: a.path || a.k, error: e.message });
             }
             if (a.t === 'same' || a.t === 'forget') return;
-            done++; const c = a.t === 'down' ? 'down' : a.t === 'up' ? 'up' : a.t === 'conflict' ? 'conflict' : 'del'; if (this.counts[c]) this.counts[c]--;
+            done++; const c = a.t === 'down' || a.t === 'mv' ? 'down' : a.t === 'up' ? 'up' : a.t === 'conflict' ? 'conflict' : 'del'; if (this.counts[c]) this.counts[c]--;
             // con molti file: mostra l'avanzamento e salva lo stato ogni tanto, così un'interruzione non fa ripartire da capo
             if (work > 20 && (done % 10 === 0 || done === work)) this.set('sync', { done, total: work });
             if (Date.now() - (this.lastSave || 0) > 6000) await this.saveState();
@@ -360,6 +379,7 @@ export class DropboxSync {
           // la configurazione prima di tutto; poi le modifiche fatte qui (conflitti, cancellazioni, pochi caricamenti), così non aspettano in coda dietro a centinaia di scaricamenti
           for (const a of rest.filter(a => a.k === 'aika.md')) await step(a);
           for (const a of rest.filter(a => a.k !== 'aika.md' && (a.t === 'conflict' || a.t === 'delremote'))) await step(a);
+          for (const a of rest.filter(a => a.t === 'mv')) await step(a);
           if (ups.length < 4 || (ups.length <= 50 && !this.api.uploadBatch)) { for (const a of ups) await step(a); ups.length = 0; }
           else if (ups.length <= 100) { await this.uploadPart(ups.slice(), failed); done += ups.length; ups.length = 0; await this.saveState(); }
           // molti file da scaricare (dispositivo nuovo o rimasto indietro): prima si prova tutto in un unico archivio
@@ -382,7 +402,7 @@ export class DropboxSync {
               await this.saveState();
             }
           } else for (const a of ups) await step(a);
-          for (const a of rest.filter(a => a.k !== 'aika.md' && a.t !== 'conflict' && a.t !== 'delremote')) await step(a);
+          for (const a of rest.filter(a => a.k !== 'aika.md' && a.t !== 'conflict' && a.t !== 'delremote' && a.t !== 'mv')) await step(a);
           this.failed = failed;
           this.settle(roundStart);
           await this.saveState();
@@ -400,6 +420,22 @@ export class DropboxSync {
     return this.running;
   }
   // rifà il pacco quando manca o una volta alla settimana, solo se questo dispositivo è allineato e ha tutte le entry
+  // sposta i file su Dropbox (sul server, senza ricaricarli) e aggiorna lo stato; restituisce gli spostamenti riusciti.
+  // Va chiamata con il dispositivo allineato; i file locali si spostano subito dopo (Vault.applyMoves)
+  async moveRemote(moves, onProgress) {
+    await this.loadStateOnce(); const ok = []; const st = this.st;
+    for (let i = 0; i < moves.length; i += 1000) {
+      const part = moves.slice(i, i + 1000).filter(m => st.remote[key(m.from)]);
+      if (!part.length) continue;
+      const res = await this.api.moveBatch(part);
+      res.forEach((r, j) => { if (!r.ok) return; const m = part[j], ko = key(m.from), kn = key(m.to), meta = r.meta || {};
+        st.remote[kn] = { path: (meta.path_display || m.to).replace(/^\/+/, ''), rev: meta.rev || (st.remote[ko] || {}).rev, hash: meta.content_hash || (st.remote[ko] || {}).hash };
+        st.base[kn] = st.base[ko]; delete st.remote[ko]; delete st.base[ko]; delete st.local[ko]; ok.push(m); });
+      if (onProgress) onProgress(Math.min(i + 1000, moves.length), moves.length);
+      await this.saveState();
+    }
+    return ok;
+  }
   // dump: una fotografia del vault per settimana, in .aika-dump/AAAA-MM-GG.zip (lunedì della settimana)
   dumps() { return Object.keys(this.st.remote || {}).filter(k => k.startsWith(DUMP_DIR + '/') && /\.zip$/.test(k)).map(k => ({ key: k, path: this.st.remote[k].path, date: k.slice(DUMP_DIR.length + 1, -4) })).sort((a, b) => b.date.localeCompare(a.date)); }
   async loadDump(key) { const R = this.st.remote[key]; if (!R) throw new Error('Fotografia non trovata'); return unzipSync((await this.api.download('/' + R.path)).data); }
@@ -483,6 +519,11 @@ export class DropboxSync {
     }
     if (a.t === 'delremote') { await api.remove('/' + a.path); delete st.remote[a.k]; delete st.base[a.k]; return false; }
     if (a.t === 'dellocal') { await removeLocal(root, a.path); delete st.base[a.k]; delete st.local[a.k]; return true; }
+    if (a.t === 'mv') {
+      const data = await readLocal(root, a.from), mod = await writeLocal(root, a.path, data); await removeLocal(root, a.from);
+      delete st.base[a.fromk]; delete st.local[a.fromk]; st.base[a.k] = a.hash; st.local[a.k] = { mod, size: data.length, hash: a.hash };
+      return true;
+    }
     if (a.t === 'conflict') {
       // la versione locale si salva come copia in conflitto (verrà caricata al prossimo giro), l'originale prende quella di Dropbox
       const mine = await readLocal(root, a.path);

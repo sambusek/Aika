@@ -17,6 +17,7 @@ class FakeDropbox {
     const f = await this.set(path, new TextDecoder().decode(data)); return { path_display: f.path_display, rev: f.rev, content_hash: f.content_hash };
   }
   async remove(path) { this.check(); this.del(path); }
+  async moveBatch(items) { this.check(); const out = []; for (const m of items) { const f = this.files.get(m.from.toLowerCase().replace(/^\/?/, '/')); if (!f) { out.push({ ok: false, error: 'not_found' }); continue; } this.del('/' + m.from.replace(/^\//, '')); const g = await this.set('/' + m.to.replace(/^\//, ''), new TextDecoder().decode(f.data)); out.push({ ok: true, meta: { path_display: g.path_display, rev: g.rev, content_hash: g.content_hash } }); } return out; }
   async revisions(path) { this.check(); return (this.revs.get(path.toLowerCase()) || []).map(f => ({ rev: f.rev, hash: f.content_hash })); }
   async downloadRev(rev) { this.check(); for (const l of this.revs.values()) for (const f of l) if (f.rev === rev) return f.data; throw Object.assign(new Error('no rev'), { status: 409 }); }
   text(path) { const f = this.files.get(('/' + path).toLowerCase()); return f && new TextDecoder().decode(f.data); }
@@ -306,4 +307,28 @@ test('dump: una fotografia per settimana, che si può rileggere', async () => {
   const files = await sync.loadDump(ds[0].key);
   assert.equal(new TextDecoder().decode(files['261201-090000.md']), 'lunedì');
   assert.ok(!dbx.files.has('/.aika-pacco.zip'), 'con pochi file niente pacco');
+});
+
+test('vault riorganizzato in cartelle: spostamento sul server, gli altri dispositivi spostano senza riscaricare', async () => {
+  const { root, dbx, sync } = await setup();
+  const root2 = new FakeDir(), sync2 = new DropboxSync(root2, dbx); sync2.noArchive = true;
+  await dbx.set('/aika.md', 'config'); await dbx.set('/261202-083541.md', 'entry'); await dbx.set('/261202-083541 foto 1.jpg', 'foto');
+  await sync.sync(); await sync2.sync();
+  // dispositivo A: sposta su Dropbox e poi in locale
+  const moves = [{ from: '261202-083541.md', to: '2026/2026-12/261202-083541.md' }, { from: '261202-083541 foto 1.jpg', to: '2026/2026-12/261202-083541 foto 1.jpg' }];
+  const ok = await sync.moveRemote(moves);
+  assert.equal(ok.length, 2);
+  for (const m of moves) { await put(root, m.to, await get(root, m.from)); await root.removeEntry(m.from); }
+  let up = 0, down = 0; const u = dbx.upload.bind(dbx), d = dbx.download.bind(dbx);
+  dbx.upload = async (...a) => { up++; return u(...a); }; dbx.download = async p => { down++; return d(p); };
+  await sync.sync();
+  assert.equal(up + down, 0, 'A: niente da caricare o scaricare');
+  assert.ok(dbx.files.has('/2026/2026-12/261202-083541.md') && !dbx.files.has('/261202-083541.md'));
+  // dispositivo B: riceve lo spostamento e sposta i suoi file, senza scaricarli
+  await sync2.sync();
+  assert.equal(down, 0, 'B: nessuno scaricamento');
+  assert.equal(await get(root2, '2026/2026-12/261202-083541.md'), 'entry');
+  assert.equal(await get(root2, '2026/2026-12/261202-083541 foto 1.jpg'), 'foto');
+  assert.ok(!tree(root2).includes('261202-083541.md'));
+  await sync2.sync(); assert.equal(up + down, 0, 'B: tutto allineato');
 });

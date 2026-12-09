@@ -2,7 +2,7 @@
 
 Time tracker, planner e diario di bordo in un'unica app. Il mattone di base è la **entry**: un appunto nato in un certo giorno e ora, che può avere sessioni di tempo (con pause e riprese), ore pianificate, progetto, tag, ambito e schizzi a pennino. Tempo, diario, agenda, appunti di progetto e percorsi per tema sono modi diversi di leggere le stesse entry.
 
-**I dati sono file di testo.** Aika lavora su una cartella piatta (il vault): un file `AAMMGG-HHMMSS.md` per ogni entry più `aika.md` con progetti, regole e contesti. Si può aprire con Obsidian, sincronizzarla con OneDrive o Dropbox, versionarla con Git, o smettere di usare Aika senza perdere niente. Il formato è descritto in [FORMATO.md](FORMATO.md).
+**I dati sono file di testo.** Aika lavora su una cartella (il vault): un file `AAMMGG-HHMMSS.md` per ogni entry, nella cartella principale o in cartelle per anno e mese (`2026/2026-12`), più `aika.md` con progetti, regole e contesti. Si può aprire con Obsidian, sincronizzarla con OneDrive o Dropbox, versionarla con Git, o smettere di usare Aika senza perdere niente. Il formato è descritto in [FORMATO.md](FORMATO.md).
 
 ## Cosa fa
 

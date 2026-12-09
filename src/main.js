@@ -252,6 +252,24 @@ async function cmdCreate(){if(!vault)return;if(await vault.readText(CMDF)!=null)
 function cmdSection(){return `<h2>File di comando</h2><p class="small mute" style="max-width:68ch;margin-top:0">Puoi dare ordini ad Aika scrivendo nel file <code>${CMDF}</code> del vault, da Obsidian, da un altro editor o chiedendolo a Claude (tramite Dropbox). Ogni riga <code>- [ ] avvia Salesforce: riunione</code>, <code>- [ ] ferma</code> o <code>- [ ] nota testo</code> viene eseguita alla prima apertura o sincronizzazione e poi spuntata con l'ora. Attenzione: chiunque possa scrivere nella cartella del vault può usare questi comandi.</p>
   <div class="row"><button type="button" class="ghost" data-a="cmdcreate">Crea comandi.md</button><button type="button" class="ghost" data-a="cmdrun">Esegui adesso</button></div>`}
 
+/* ---------- VAULT PER ANNO E MESE: entry e allegati in AAAA/AAAA-MM invece che tutti nella cartella principale ---------- */
+let reorgBusy=false;
+function folderSection(){if(!vault)return '';const n=vault.planMoves().length,on=vault.folders;
+  return `<h2>Cartelle per anno e mese</h2><p class="small mute" style="max-width:68ch;margin-top:0">${on?`Il vault è organizzato in cartelle per anno e mese (per esempio <code>2026/2026-12</code>): le entry nuove e i loro allegati vanno lì. ${n?`Restano ${n} file nella cartella principale da spostare.`:''}`:`Ora entry, foto e schizzi stanno tutti nella cartella principale (${list('entry').length} entry). Con le cartelle per anno e mese (per esempio <code>2026/2026-12</code>) Dropbox e Obsidian restano ordinati e veloci da sfogliare. Gli spostamenti si fanno direttamente su Dropbox, senza ricaricare i file; gli altri dispositivi si adeguano da soli.`}</p>
+  ${!on||n?`<div class="row"><button type="button" class="ghost" data-a="reorg">${on?'Sposta i file rimasti':'Organizza in cartelle per anno e mese'}</button></div>`:''}`}
+async function reorganize(){if(!vault||reorgBusy)return;const n0=vault.planMoves().length;
+  if(!confirm(`Sposto ${n0} file nelle cartelle per anno e mese (per esempio 2026/2026-12)? Le entry nuove andranno lì. Su altri dispositivi aggiorna prima Aika; Obsidian trova comunque foto e schizzi.`))return;
+  reorgBusy=true;
+  try{
+    if(sync){status('Allineo con Dropbox prima di spostare…');await runSync(true);if(sync.running)await sync.running;if(unsynced()){status('Ci sono ancora modifiche da caricare su Dropbox: riprova appena vedi «Tutto salvato».');return}}
+    put({...sett(),folders:true});await vault.flush();
+    let moves=vault.planMoves();
+    if(sync){status('Sposto i file su Dropbox…');moves=await sync.moveRemote(moves,(i,n)=>status(`Sposto su Dropbox: ${i} di ${n}`))}
+    status('Sposto i file su questo dispositivo…');await vault.applyMoves(moves,(i,n)=>status(`Sposto su questo dispositivo: ${i} di ${n}`));
+    VER++;render();status(`Fatto: ${moves.length} file spostati nelle cartelle per anno e mese.`+(moves.length<n0?` ${n0-moves.length} non si sono spostati: puoi riprovare.`:''));
+  }catch(e){status('Spostamento interrotto: '+(e.message||e)+'. Puoi riprovare: i file già spostati restano al loro posto.')}
+  finally{reorgBusy=false;if(sync)runSync(false,true)}}
+
 /* ---------- REGOLE DEL PLUMBER ---------- */
 function plumbSection(){const rs=sett().plumb||[];
   return `<h2>Collegamenti nel testo</h2><p class="small mute" style="max-width:68ch;margin-top:0">Con «Collegamenti» acceso nel Diario, Aika riconosce già progetti, @persone, date, codici come A-301, link e percorsi Dropbox. Qui aggiungi regole tue: uno <b>schema</b> (espressione regolare) e cosa fare con il testo trovato. Esempi: <code>[A-Z]{2}-\\d{3}</code> per i codici delle tavole; <code>C(\\d{2}-\\d{3})</code> con link <code>https://…/commesse/$1</code>.</p>
@@ -870,6 +888,7 @@ function vImpostazioni(){return `<h1>Impostazioni</h1>
   <h2>Vault</h2><p class="small" style="max-width:68ch">${mode==='dropbox'?`Il vault è in <b>${DROPBOX_FOLDER}</b>; questo dispositivo ne tiene una copia per lavorare anche senza rete. ${dbxLine()}`:mode==='folder'?`I dati sono file di testo nella cartella <b>${esc(vault&&vault.root.name||'')}</b>: puoi aprirla anche con Obsidian o con qualsiasi editor.`:'I dati sono file di testo nell’archivio interno di questo browser. Per sincronizzarli tra dispositivi o aprirli con Obsidian, spostali in una cartella.'} Ogni entry è un file <code>AAMMGG-HHMMSS.md</code>; progetti, regole, contesti e viste salvate sono in <code>aika.md</code>.</p>
   <div class="row"><button type="button" class="ghost" data-a="zip">Esporta vault (.zip)</button><button type="button" class="ghost" data-a="imp">Importa vault</button><button type="button" class="ghost" data-a="restore">Importa dalla prima versione</button><button type="button" class="ghost" data-a="toggl">Importa da Toggl (CSV)</button>
   ${'showDirectoryPicker' in window&&mode!=='dropbox'?`<button type="button" class="ghost" data-a="${mode==='folder'?'pick':'move'}">${mode==='folder'?'Cambia cartella':'Sposta in una cartella'}</button>`:''}${mode==='folder'?'<button type="button" class="ghost" data-a="rescan">Rileggi i file</button>':''}${mode==='dropbox'?'<button type="button" class="ghost" data-a="dbxSync">Sincronizza ora</button><button type="button" class="ghost" data-a="dbxOff">Scollega Dropbox</button>':`<button type="button" class="ghost" data-a="dbxConnect">Collega Dropbox</button>`}</div>
+  ${folderSection()}
   ${dumpSection()}
   ${cmdSection()}
   ${plumbSection()}
@@ -1402,6 +1421,7 @@ document.addEventListener('click',ev=>{const b=ev.target.closest('[data-a]');if(
      ls[i]=ls[i].replace(/^(\s*[-*+] \[)([ xX])(\])/,(_,a,c,z)=>a+(c===' '?'x':' ')+z);put({...e,note:ls.join('\n')});if(rdCur===id)readEntry(id)},
    attach:()=>{const f=$('#attfile');if(f){f.dataset.id=b.dataset.id;f.click()}},
    elinkins:()=>elinkPanel(b),
+   reorg:reorganize,
    cmdcreate:cmdCreate,cmdrun:runCommands,
    pldel:()=>{const rs=[...(sett().plumb||[])];rs.splice(+b.dataset.i,1);put({...sett(),plumb:rs});render()},
    dumpopen:()=>{const k=$('#dumpsel');if(k)dumpOpen(k.value)},
@@ -1559,7 +1579,7 @@ async function openDropbox(){
 }
 async function openSavedTeams(){if(!dbxFull())return;for(const c of savedTeams()){try{await openTeam(c)}catch(e){console.warn('team',e)}}whoBadge()}
 async function runSync(manual,urgent){
-  if(!sync)return;clearTimeout(syncTimer);
+  if(!sync||(reorgBusy&&!manual))return;clearTimeout(syncTimer);
   if(vault)await vault.flush();
   const changed=await sync.sync(urgent);
   if(changed&&vault){await vault.rescan();runCommands()}

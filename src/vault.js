@@ -4,7 +4,7 @@
 //   aika.md           configurazione: progetti, regole, contesti, fasce protette, budget
 // In memoria l'app lavora su `docs` (id -> oggetto); questo modulo legge i file in
 // `docs` e riscrive i file quando `docs` cambia.
-import { parseMd, parseEntry, renderEntry, parseConfig, renderConfig, stampOf, ENTRY_RE, CONFIG, DEFAULT_CONTEXTS } from './format.js';
+import { parseMd, parseEntry, renderEntry, parseConfig, renderConfig, stampOf, ENTRY_RE, CONFIG, DEFAULT_CONTEXTS, entryDir, MONTH_DIR } from './format.js';
 import { isLegacyPath, readLegacy, convertLegacy } from './legacy.js';
 export { parseMd } from './format.js';
 
@@ -40,6 +40,11 @@ async function writeFile(root, path, data) {
 async function removeFile(root, path) { try { const d = await dirOf(root, path, false); await d.removeEntry(baseName(path)); } catch (e) { /* già assente */ } }
 async function readFile(root, path) { const d = await dirOf(root, path, false); return (await d.getFileHandle(baseName(path))).getFile(); }
 
+// una entry si trova nella radice (vault piatto) o in AAAA/AAAA-MM (vault per anno e mese)
+const dirName = p => p.includes('/') ? p.slice(0, p.lastIndexOf('/')) : '';
+const isEntryPath = p => ENTRY_RE.test(baseName(p)) && (!p.includes('/') || MONTH_DIR.test(dirName(p)));
+const idOf = p => baseName(p).replace(/\.md$/i, '');
+
 export class Vault {
   constructor(root, docs) {
     this.root = root;
@@ -48,6 +53,7 @@ export class Vault {
     this.extra = new Map();    // id entry (o 'c') -> proprietà frontmatter non gestite (si conservano)
     this.configBody = null;    // testo libero di aika.md
     this.assets = new Map();   // nome file -> path (schizzi, immagini)
+    this.where = new Map();    // id entry -> path (radice o AAAA/AAAA-MM)
     this.projName = new Map(); // id progetto -> nome scritto su disco
     this.dirty = new Set();
     this.timer = null;
@@ -106,7 +112,7 @@ export class Vault {
     const list = await walk(this.root);
     for (const [k, o] of Object.entries(this.docs)) if (!o || (o.vault || null) === this.vid) delete this.docs[k];
     this.pidx = null;
-    this.files.clear(); this.extra.clear(); this.projName.clear(); this.assets.clear(); this.dirty.clear();
+    this.files.clear(); this.extra.clear(); this.projName.clear(); this.assets.clear(); this.where.clear(); this.dirty.clear();
     this.configBody = null; this.converted = 0;
     this.conflicts = list.filter(f => CONFLICT.test(baseName(f.path))).map(f => f.path);
     const legacy = [], entries = [];
@@ -115,7 +121,7 @@ export class Vault {
     let cache = {}; try { cache = JSON.parse(await (await readFile(this.root, CACHE)).text()).files || {}; } catch (e) { cache = {}; }
     const fresh = {};
     // metadati dei file letti in parallelo (molto più veloce con migliaia di entry)
-    const want = list.filter(f => { const n = baseName(f.path), rt = !f.path.includes('/'); return /\.md$/i.test(n) && !CONFLICT.test(n) && !f.path.startsWith(ARCHIVE + '/') && ((rt && (n === CONFIG || ENTRY_RE.test(n))) || isLegacyPath(f.path)); });
+    const want = list.filter(f => { const n = baseName(f.path), rt = !f.path.includes('/'); return /\.md$/i.test(n) && !CONFLICT.test(n) && !f.path.startsWith(ARCHIVE + '/') && ((rt && n === CONFIG) || isEntryPath(f.path) || isLegacyPath(f.path)); });
     const meta = new Map();
     for (let i = 0; i < want.length; i += 200) { const part = want.slice(i, i + 200); (await Promise.all(part.map(f => f.handle.getFile()))).forEach((file, j) => meta.set(part[j].path, file)); }
     for (const f of list) {
@@ -123,18 +129,18 @@ export class Vault {
       if (CONFLICT.test(name) || f.path.startsWith(ARCHIVE + '/')) continue;
       if (ASSET.test(name)) { this.assets.set(name, f.path); continue; }
       if (!/\.md$/i.test(name)) continue;
-      if (!(root && (name === CONFIG || ENTRY_RE.test(name))) && !isLegacyPath(f.path)) continue; // note libere: si lasciano stare
+      if (!(root && name === CONFIG) && !isEntryPath(f.path) && !isLegacyPath(f.path)) continue; // note libere: si lasciano stare
       const file = meta.get(f.path) || await f.handle.getFile(), c = cache[f.path];
       const parsed = c && c.mod === file.lastModified && c.size === file.size ? { fm: c.fm, body: c.body } : parseMd(await file.text());
       const item = { path: f.path, mod: file.lastModified, ...parsed };
       fresh[f.path] = { mod: file.lastModified, size: file.size, fm: parsed.fm, body: parsed.body };
       if (root && name === CONFIG) config = item;
-      else if (root && ENTRY_RE.test(name)) entries.push(item);
+      else if (isEntryPath(f.path)) entries.push(item);
       else legacy.push(item);
     }
     if (config) { this.ingestConfig(config.fm, config.body); this.files.set(config.path, { mod: config.mod }); }
     else this.docs.settings = { id: 'settings', kind: 'settings', cap: 35, awake: 17, goals: {}, rules: [], contexts: { ...DEFAULT_CONTEXTS }, views: [], defs: { project: [], entry: [] } };
-    for (const f of entries) { this.ingestEntry(baseName(f.path).replace(/\.md$/, ''), f.fm, f.body); this.files.set(f.path, { mod: f.mod }); }
+    for (const f of entries) { const id = idOf(f.path); this.ingestEntry(id, f.fm, f.body); this.files.set(f.path, { mod: f.mod }); this.where.set(id, f.path); }
     if (legacy.length) await this.migrate(legacy);
     try { await writeFile(this.root, CACHE, JSON.stringify({ v: 1, files: fresh })); } catch (e) { /* la cache è facoltativa */ }
   }
@@ -215,9 +221,9 @@ export class Vault {
         for (const o of this.own()) if (o.kind === 'project') this.projName.set(o.id, o.name);
         continue;
       }
-      const id = unit.slice(2), path = id + '.md', e = this.docs[id]; paths.push(path);
-      if (!e) { await removeFile(this.root, path); this.files.delete(path); this.extra.delete(id); continue; }
-      this.files.set(path, { mod: await writeFile(this.root, path, renderEntry(e, this.name(e.project), this.extra.get(id))) });
+      const id = unit.slice(2), path = this.pathOf(id), e = this.docs[id]; paths.push(path);
+      if (!e) { await removeFile(this.root, path); this.files.delete(path); this.extra.delete(id); this.where.delete(id); continue; }
+      this.files.set(path, { mod: await writeFile(this.root, path, renderEntry(e, this.name(e.project), this.extra.get(id))) }); this.where.set(id, path);
     }
     if (many && this.onProgress) this.onProgress(units.length, units.length);
     // paths: file scritti o tolti (la sincronizzazione li segna come «da caricare»)
@@ -242,17 +248,18 @@ export class Vault {
       if (ASSET.test(name)) { if (!this.assets.has(name)) this.assets.set(name, f.path); continue; }
       if (!/\.md$/i.test(name)) continue;
       if (isLegacyPath(f.path)) { legacy.push(f); continue; }
-      if (!root || !(name === CONFIG || ENTRY_RE.test(name))) continue;
+      if (!((root && name === CONFIG) || isEntryPath(f.path))) continue;
       seen.add(f.path);
       const file = await f.handle.getFile(), known = this.files.get(f.path);
       if (known && known.mod === file.lastModified) continue;
-      const item = { name, mod: file.lastModified, ...parseMd(await file.text()) };
+      const item = { name, path: f.path, mod: file.lastModified, ...parseMd(await file.text()) };
       if (name === CONFIG) config = item; else entries.push(item);
     }
     if (config) { this.ingestConfig(config.fm, config.body); this.files.set(CONFIG, { mod: config.mod }); changed = true; }
-    for (const it of entries) { this.ingestEntry(it.name.replace(/\.md$/, ''), it.fm, it.body); this.files.set(it.name, { mod: it.mod }); changed = true; }
+    for (const it of entries) { const id = idOf(it.path); this.ingestEntry(id, it.fm, it.body); this.files.set(it.path, { mod: it.mod }); this.where.set(id, it.path); changed = true; }
     for (const path of [...this.files.keys()]) if (!seen.has(path)) {
-      if (path !== CONFIG) delete this.docs[path.replace(/\.md$/, '')];
+      // file sparito: la entry si toglie, a meno che non sia stata solo spostata (riorganizzazione in cartelle)
+      if (path !== CONFIG) { const id = idOf(path); if (this.where.get(id) === path) { delete this.docs[id]; this.where.delete(id); } }
       this.files.delete(path); changed = true;
     }
     if (legacy.length) { // file del formato precedente arrivati da un altro dispositivo
@@ -285,7 +292,28 @@ export class Vault {
   // file di testo liberi nella cartella principale (es. comandi.md): letti e scritti così come sono
   async readText(name) { await this.busy; try { return await (await readFile(this.root, name)).text(); } catch (e) { return null; } }
   async writeText(name, text) { await this.busy; await writeFile(this.root, name, new TextEncoder().encode(text)); this.onSaved && this.onSaved([name]); }
-  async writeAsset(name, data) { await this.busy; await writeFile(this.root, name, data); this.assets.set(baseName(name), name); return baseName(name); }
+  // vault per anno e mese (cartelle: anno-mese in aika.md): le entry nuove e i loro allegati vanno in AAAA/AAAA-MM
+  get folders() { const st = this.docs.settings; return !!(st && st.folders); }
+  pathOf(id) { return this.where.get(id) || (this.folders && entryDir(id) ? entryDir(id) + '/' + id + '.md' : id + '.md'); }
+  async writeAsset(name, data) { await this.busy; const n = baseName(name), d = !name.includes('/') && this.folders ? entryDir(n) : '', path = d ? d + '/' + n : name; await writeFile(this.root, path, data); this.assets.set(n, path); return n; }
+  // spostamenti per portare il vault in cartelle anno/mese: entry e allegati che iniziano con il nome di una entry
+  planMoves() {
+    const out = [];
+    for (const [id, path] of this.where) { const d = entryDir(id); if (d && !path.includes('/')) out.push({ from: path, to: d + '/' + baseName(path) }); }
+    for (const [n, path] of this.assets) { const d = entryDir(n); if (d && !path.includes('/')) out.push({ from: path, to: d + '/' + n }); }
+    return out;
+  }
+  // applica gli spostamenti sui file di questo dispositivo (senza segnarli da caricare: su Dropbox sono già stati spostati)
+  async applyMoves(moves, onProgress) {
+    await this.flush(); let n = 0;
+    for (const m of moves) {
+      try { const f = await readFile(this.root, m.from); await writeFile(this.root, m.to, new Uint8Array(await f.arrayBuffer())); await removeFile(this.root, m.from); } catch (e) { continue; }
+      const n2 = baseName(m.to);
+      if (this.assets.get(n2) === m.from) this.assets.set(n2, m.to);
+      const id = idOf(m.to); if (this.where.get(id) === m.from) { this.where.set(id, m.to); const f = this.files.get(m.from); this.files.delete(m.from); this.files.set(m.to, f || { mod: 0 }); }
+      if (onProgress && ++n % 50 === 0) onProgress(n, moves.length);
+    }
+  }
   async readAsset(name) { const p = this.assets.get(name); if (!p) return null; try { return await readFile(this.root, p); } catch (e) { return null; } }
   assetPath(name) { return this.assets.get(name) || null; }
 

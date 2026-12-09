@@ -338,3 +338,39 @@ test('contesti come namespace: vault, committenti e progetti montati', async () 
   v.save(docs.settings); await v.flush();
   assert.match(await get(root, 'aika.md'), /ufficio:\n    nascondi: \[privato\]\n    vault: \[personale, Ufficio tecnico\]\n    committenti: \[Il Prisma\]\n    progetti: \[Salesforce\]/);
 });
+
+test('vault per anno e mese: entry e allegati in AAAA/AAAA-MM, riorganizzazione, spostamenti fatti altrove', async () => {
+  const root = new FakeDir();
+  await put(root, 'aika.md', '---\ntipo: configurazione\n---\n');
+  await put(root, '261202-083541.md', '---\ninizio: 2026-12-02T08:35:41\ntitolo: Vecchia\n---\n');
+  await put(root, '261202-083541 foto 1.jpg', 'JPG');
+  await put(root, '2025/2025-11/251103-090000.md', '---\ninizio: 2025-11-03T09:00:00\ntitolo: Già in cartella\n---\n');
+  await put(root, 'Appunti liberi/251103-090000.md', '---\ntitolo: non è una entry\n---\n');
+  const docs = {}, v = new Vault(root, docs); await v.load();
+  assert.equal(docs['261202-083541'].title, 'Vecchia');
+  assert.equal(docs['251103-090000'].title, 'Già in cartella');
+  // si passa alle cartelle: aika.md lo dice a tutti i dispositivi
+  docs.settings.folders = true; v.save(docs.settings); await v.flush();
+  assert.match(await get(root, 'aika.md'), /cartelle: anno-mese/);
+  const moves = v.planMoves();
+  assert.deepEqual(moves.map(m => m.to).sort(), ['2026/2026-12/261202-083541 foto 1.jpg', '2026/2026-12/261202-083541.md']);
+  await v.applyMoves(moves);
+  assert.ok(!tree(root).includes('261202-083541.md'));
+  assert.equal(v.assetPath('261202-083541 foto 1.jpg'), '2026/2026-12/261202-083541 foto 1.jpg');
+  // una entry modificata si riscrive dove si trova; una nuova va nella sua cartella
+  docs['261202-083541'] = { ...docs['261202-083541'], title: 'Aggiornata' }; v.save(docs['261202-083541']);
+  const id = v.newEntryId(T(9, 12, 39)); docs[id] = { id, kind: 'entry', at: T(9, 12, 39), sessions: [], title: 'Nuova', project: '', tags: [], note: '' }; v.save(docs[id]);
+  await v.flush();
+  assert.match(await get(root, '2026/2026-12/261202-083541.md'), /titolo: Aggiornata/);
+  assert.match(await get(root, '2026/2026-12/261209-123900.md'), /titolo: Nuova/);
+  assert.equal(await v.writeAsset('261209-123900 foto 1.jpg', new TextEncoder().encode('X')), '261209-123900 foto 1.jpg');
+  assert.equal(v.assetPath('261209-123900 foto 1.jpg'), '2026/2026-12/261209-123900 foto 1.jpg');
+  // su un altro dispositivo i file arrivano già spostati: la rilettura non perde le entry
+  const root2 = new FakeDir();
+  await put(root2, 'aika.md', await get(root, 'aika.md'));
+  await put(root2, '251103-090000.md', '---\ninizio: 2025-11-03T09:00:00\ntitolo: Da spostare\n---\n');
+  const d2 = {}, v2 = new Vault(root2, d2); await v2.load();
+  await root2.removeEntry('251103-090000.md'); await put(root2, '2025/2025-11/251103-090000.md', '---\ninizio: 2025-11-03T09:00:00\ntitolo: Da spostare\n---\n');
+  await v2.rescan();
+  assert.equal(d2['251103-090000'] && d2['251103-090000'].title, 'Da spostare');
+});

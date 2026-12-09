@@ -4,6 +4,9 @@ import YAML from 'yaml';
 export const GIORNI = ['lun', 'mar', 'mer', 'gio', 'ven', 'sab', 'dom'];
 export const CONFIG = 'aika.md';
 // AAMMGG-HHMMSS.md, con eventuale -2/-3 (stesso secondo) e, nei vault di team, la sigla dell'autore (-ms)
+// cartella di una entry nel vault organizzato per anno e mese: 261209-123900 → 2026/2026-12
+export const entryDir = name => { const m = /^(\d\d)(\d\d)\d\d-\d{6}/.exec(String(name)); return m ? `20${m[1]}/20${m[1]}-${m[2]}` : ''; };
+export const MONTH_DIR = /^\d{4}\/\d{4}-\d{2}$/;
 export const ENTRY_RE = /^(\d{6}-\d{6})(-[a-z0-9]{1,8}){0,2}\.md$/i;
 const pad = n => String(n).padStart(2, '0');
 export const dkey = t => { const d = new Date(t); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`; };
@@ -169,8 +172,8 @@ export function parseConfig(fm, body, newId) {
   const ROLES = ['amministratore', 'membro', 'lettore'];
   const team = fm.team != null && String(fm.team).trim() ? String(fm.team).trim() : '';
   const members = Array.isArray(fm.membri) ? fm.membri.filter(m => m && typeof m === 'object' && (m.email || m.sigla)).map(m => ({ name: String(m.nome || '').trim(), sigla: String(m.sigla || '').trim().toLowerCase(), email: String(m.email || '').trim().toLowerCase(), role: ROLES.includes(String(m.ruolo || '').toLowerCase()) ? String(m.ruolo).toLowerCase() : 'membro' })) : [];
-  const extra = { ...fm }; ['tipo', 'progetti', 'campi', 'budget', 'obiettivi', 'fasce_protette', 'regole', 'contesti', 'viste', 'colori', 'riepilogo_claude', 'team', 'membri', 'plumber'].forEach(k => delete extra[k]);
-  const settings = { id: 'settings', kind: 'settings', cap: b.tetto_lavoro != null ? +b.tetto_lavoro || 0 : 35, awake: +b.ore_sveglie_giorno || 17, goals, rules, contexts: contexts || { ...DEFAULT_CONTEXTS }, views, defs, colors, summary, team, members, plumb };
+  const extra = { ...fm }; ['tipo', 'progetti', 'campi', 'budget', 'obiettivi', 'fasce_protette', 'regole', 'contesti', 'viste', 'colori', 'riepilogo_claude', 'team', 'membri', 'plumber', 'cartelle'].forEach(k => delete extra[k]);
+  const settings = { id: 'settings', kind: 'settings', cap: b.tetto_lavoro != null ? +b.tetto_lavoro || 0 : 35, awake: +b.ore_sveglie_giorno || 17, goals, rules, contexts: contexts || { ...DEFAULT_CONTEXTS }, views, defs, colors, summary, team, members, plumb, folders: fm.cartelle === 'anno-mese' };
   return { projects, slots, settings, body, extra };
 }
 export function renderConfig(docs, body, extra = {}) {
@@ -191,6 +194,7 @@ export function renderConfig(docs, body, extra = {}) {
     plumber: st.plumb && st.plumb.length ? st.plumb.map(r => clean({ nome: r.name || undefined, schema: r.re, azione: r.act === 'link' ? 'link' : 'cerca', link: r.act === 'link' && r.url ? r.url : undefined })) : undefined,
     team: st.team || undefined,
     membri: st.members && st.members.length ? st.members.map(m => clean({ nome: m.name || undefined, sigla: m.sigla || undefined, email: m.email || undefined, ruolo: m.role || 'membro' })) : undefined,
+    cartelle: st.folders ? 'anno-mese' : undefined,
     riepilogo_claude: st.summary && (st.summary.on || (st.summary.hide || []).length) ? { attivo: !!st.summary.on, escludi: st.summary.hide || [] } : undefined,
     fasce_protette: all.filter(o => o.kind === 'slot').map(s => (s.from === s.to ? { nome: s.name, giorni: s.days.map(i => GIORNI[i]), tutto_il_giorno: true } : { nome: s.name, giorni: s.days.map(i => GIORNI[i]), dalle: s.from, alle: s.to })),
     ...extra,
