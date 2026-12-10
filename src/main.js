@@ -489,7 +489,8 @@ function editGroupColor(by,k){const cs=sett().colors||{client:{},ambito:{},tag:{
    <div class="row"><button>Salva</button><button type="button" class="ghost" data-a="close">Annulla</button>${(cs[key]||{})[k]?'<button type="button" class="link" data-a="gcol" data-v="">Torna al colore automatico</button>':''}</div>`,
   f=>{const st=sett(),c={client:{},ambito:{},tag:{},...(st.colors||{})};c[key]={...c[key]};if(f.c)c[key][k]=f.c;else delete c[key][k];put({...st,colors:c})});
   $('#box').dataset.gk=JSON.stringify([by,k])}
-function tkTop(){const r=running();if(!r)rpop=false;
+function tkTop(){if(aligning)return `<section class="tktop tkalign" aria-busy="true"><span class="spin"></span><span><b>Controllo il tempo in corso…</b><span class="small mute"> sugli altri dispositivi potrebbe essere cambiato</span></span></section>`;
+  const r=running();if(!r)rpop=false;
   const side=`<div class="tkside"><button type="button" class="iconb" data-a="new" title="Aggiungi tempo a posteriori" aria-label="Aggiungi tempo a posteriori">${svgi(I_PLUS)}</button><button type="button" class="iconb" data-a="newnote" title="Appunto senza orario" aria-label="Appunto senza orario">${svgi(I_NOTE)}</button></div>`;
   if(r){const p=proj(r.project),sl=sph(r)==='lavoro'&&inSlot(Date.now());
     return `<section class="tktop on"><button type="button" class="tkwhat" data-a="edit" data-id="${esc(r.id)}"><b>${esc(r.title||'Senza titolo')}</b><span class="pj" style="--c:${esc(p.color)}">${esc(p.name)}${p.client?`<i> • ${esc(p.client)}</i>`:''}</span></button>
@@ -1354,7 +1355,7 @@ function render(){if(!ready){$('#view').innerHTML=vWelcome();return}ctxBadge();r
   const ns=$('#tkscroll');fitTk();if(ns){const k=tkKey();if(keep&&keep.k===k){ns.scrollTop=keep.t;ns.scrollLeft=keep.l}else tkScrollTo(ns);lastTk=k}
   const np=$('#pscroll');if(np){const k='p:'+pz.zoom+':'+dkey(pRange()[0]);if(keep&&keep.k===k){np.scrollTop=keep.t;np.scrollLeft=keep.l}else pScrollTo(np);lastTk=k}}
 let lastTk='';
-function tick(){const r=running();if(!r)return;const s=Math.floor(dur(r)/1000),el=$('#elapsed');
+function tick(){const r=running();if(!r||aligning)return;const s=Math.floor(dur(r)/1000),el=$('#elapsed');
   if(el)el.textContent=Math.floor(s/3600)+':'+pad(Math.floor(s/60)%60)+':'+pad(s%60);
   document.querySelectorAll('[data-run],[data-clock]').forEach(x=>x.textContent=clock(dur(r)));
   document.querySelectorAll('[data-base]').forEach(x=>{const v=+x.dataset.base+dur(r);x.textContent=x.dataset.fmt==='tot'?ftot(v):clock(v)})}
@@ -1565,7 +1566,7 @@ async function openDropbox(){
   const r=await navigator.storage.getDirectory(),root=await r.getDirectoryHandle('Aika-Dropbox',{create:true});
   try{navigator.storage.persist&&navigator.storage.persist()}catch(e){}
   let base='';if(dbxFull()){try{const a0=dropboxApi(dbxAuth());base=await findPersonalBase(a0);me=await a0.me();try{localStorage.setItem('aika-me',JSON.stringify(me))}catch(e){}}catch(e){try{me=JSON.parse(localStorage.getItem('aika-me')||'null')}catch(x){}base=dbxBase()||base;if(e.auth)status(e.message)}}
-  sync=new DropboxSync(root,dropboxApi(dbxAuth(),base));sync.tag=appKey()+'|'+low(base);sync.onStatus=badge;sync.derived=k=>k===SUMMARY;sync.equiv=(p,a,b)=>{if(!/\.md$/i.test(p))return false;const d=new TextDecoder();return normMd(d.decode(a))===normMd(d.decode(b))};sync.merge=(p,base,mine,theirs)=>/\.md$/i.test(p)?mergeMd(base,mine,theirs):null;sync.onChunk=()=>{if(vault)return vault.rescan()};
+  sync=new DropboxSync(root,dropboxApi(dbxAuth(),base));sync.tag=appKey()+'|'+low(base);sync.onStatus=badge;sync.onHot=async()=>{if(aligning){if(vault)await vault.rescan();endAlign()}};sync.derived=k=>k===SUMMARY;sync.equiv=(p,a,b)=>{if(!/\.md$/i.test(p))return false;const d=new TextDecoder();return normMd(d.decode(a))===normMd(d.decode(b))};sync.merge=(p,base,mine,theirs)=>/\.md$/i.test(p)?mergeMd(base,mine,theirs):null;sync.onChunk=()=>{if(vault)return vault.rescan()};
   let empty=true;for await(const [n] of root.entries())if(!n.startsWith('.')){empty=false;break}
   if(empty){
     // dispositivo nuovo: si apre appena arrivano la configurazione e le entry più recenti; il resto continua sotto
@@ -1573,11 +1574,20 @@ async function openDropbox(){
     const first=new Promise(ok=>{sync.onChunk=()=>ok()});const all=sync.sync();
     await Promise.race([first,all]);sync.onChunk=()=>{if(vault)return vault.rescan()};
     await openRoot(root,'dropbox');all.then(ch=>{if(ch&&vault)vault.rescan()});openSavedTeams();watchAll();return}
+  beginAlign();
   await openRoot(root,'dropbox');
   await openSavedTeams();
-  runSync();watchAll();
+  runSync().finally(()=>endAlign(sync&&sync.status!=='ok'&&sync.status!=='sync'?'errore':''));watchAll();
 }
 async function openSavedTeams(){if(!dbxFull())return;for(const c of savedTeams()){try{await openTeam(c)}catch(e){console.warn('team',e)}}whoBadge()}
+/* ---------- ALLINEAMENTO ALL'APERTURA: finché Dropbox non ha detto cosa è cambiato sugli altri dispositivi, Aika non mostra dati forse vecchi come se fossero attuali ---------- */
+let aligning=0,alignTO=0,hiddenAt=0;
+function beginAlign(){if(!sync||navigator.onLine===false)return;aligning=Date.now();document.body.classList.add('aligning');alignBar();clearTimeout(alignTO);alignTO=setTimeout(()=>endAlign('tempo'),15000);if(ready)render()}
+function endAlign(why){if(!aligning)return;aligning=0;clearTimeout(alignTO);document.body.classList.remove('aligning');alignBar();
+  if(why==='tempo')status('Dropbox risponde lentamente: quello che vedi potrebbe non essere ancora aggiornato.');else if(why==='errore')status('Non riesco a raggiungere Dropbox: quello che vedi è l’ultima versione su questo dispositivo.');
+  if(ready)render()}
+function alignBar(){let b=document.getElementById('alignbar');if(!aligning){if(b)b.remove();return}
+  if(!b){b=document.createElement('div');b.id='alignbar';b.setAttribute('role','status');b.innerHTML='<span class="spin"></span><span><b>Allineo con gli altri dispositivi…</b> un attimo: controllo su Dropbox cosa è cambiato.</span>';document.body.appendChild(b)}}
 async function runSync(manual,urgent){
   if(!sync||(reorgBusy&&!manual))return;clearTimeout(syncTimer);
   if(vault)await vault.flush();
@@ -1624,7 +1634,7 @@ async function disconnectDropbox(){if(!window.confirm('Scollegare Dropbox? I fil
 window.addEventListener('online',()=>{if(sync)runSync()});
 setInterval(()=>{if(sync&&!document.hidden&&navigator.onLine!==false)runSync()},30000);
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)setTimeout(runCommands,1500)});
-document.addEventListener('visibilitychange',()=>{if(!sync)return;if(document.hidden){allSyncs().forEach(s=>s.unwatch());if(sync.running)sync.saveState();pushOut()}else{runSync();watchAll()}});
+document.addEventListener('visibilitychange',()=>{if(!sync)return;if(document.hidden){hiddenAt=Date.now();allSyncs().forEach(s=>s.unwatch());if(sync.running)sync.saveState();pushOut()}else{if(hiddenAt&&Date.now()-hiddenAt>20000)beginAlign();hiddenAt=0;runSync().finally(()=>endAlign(sync&&sync.status!=='ok'&&sync.status!=='sync'?'errore':''));watchAll()}});
 window.addEventListener('pagehide',()=>{if(!sync)return;if(sync.running)sync.saveState();pushOut()});
 // sul computer: chiudendo la scheda con modifiche non ancora caricate il browser chiede conferma (intanto si prova a caricarle)
 window.addEventListener('beforeunload',ev=>{if(!sync||!unsynced())return;pushOut();ev.preventDefault();ev.returnValue=''});

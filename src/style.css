@@ -638,3 +638,11 @@ li.task.done>span{text-decoration:line-through;color:var(--mute)}
 a.elink{font-weight:500}.lk.miss{opacity:.6;text-decoration:line-through}
 .elpan{position:relative;z-index:5;margin:6px 0;max-height:340px}.elpan .ppl{overflow-y:auto;max-height:280px;padding:4px}
 .cited{margin-top:24px}.cited h3{font-size:15px;margin:0 0 6px}
+
+/* allineamento all'apertura */
+body.aligning main{opacity:.45;pointer-events:none;transition:opacity .2s}
+body.aligning main .tktop{opacity:1}
+#alignbar{position:fixed;left:12px;right:12px;margin:0 auto;width:fit-content;max-width:560px;bottom:calc(16px + env(safe-area-inset-bottom));z-index:71;display:flex;gap:10px;align-items:center;padding:10px 16px;border-radius:14px;background:var(--plane);color:var(--ink);border:1px solid var(--line);box-shadow:0 6px 24px rgb(0 0 0/.15);font-size:14px}
+#alignbar .spin,.tkalign .spin{flex:none;width:16px;height:16px;border-radius:50%;border:2px solid currentColor;border-right-color:transparent;animation:snspin .8s linear infinite}
+.tkalign{display:flex;align-items:center;gap:12px;min-height:72px}
+body.aligning #syncnote{display:none!important}

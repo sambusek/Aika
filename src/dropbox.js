@@ -390,6 +390,8 @@ export class DropboxSync {
             await this.saveState();
             if (changedLocal && this.onChunk) try { await this.onChunk(); } catch (e) { /* */ }
           }
+          // il mese corrente è allineato: l'app può smettere di mostrare «Allineo…»
+          if (this.onHot) try { await this.onHot(); } catch (e) { /* */ }
           const cold = acts.filter(a => !isHot(a) && a.k !== 'aika.md');
           // gli scaricamenti vanno in parallelo (prima apertura su un dispositivo nuovo); caricamenti e cancellazioni uno alla volta
           const downs = cold.filter(a => a.t === 'down'), ups = cold.filter(a => a.t === 'up'), rest = cold.filter(a => a.t !== 'down' && a.t !== 'up');
