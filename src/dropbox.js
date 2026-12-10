@@ -374,10 +374,26 @@ export class DropboxSync {
             // durante uno scaricamento lungo l'app mostra subito le prime entry, poi si aggiorna ogni tanto
             if ((done === 40 || done % 300 === 0) && changedLocal && this.onChunk) { this.chunks = (this.chunks || 0) + 1; try { await this.onChunk(); } catch (e) { /* */ } }
           };
+          // la configurazione prima di tutto
+          for (const a of acts.filter(a => a.k === 'aika.md' && a.t !== 'same' && a.t !== 'forget')) await step(a);
+          // poi tutto ciò che riguarda il mese corrente e quello prima (scaricare, caricare, spostare, conflitti), dal più recente:
+          // così i dati di questi giorni arrivano subito anche quando ci sono migliaia di file vecchi in coda
+          const hotFrom = (() => { const d = new Date(); d.setDate(1); d.setMonth(d.getMonth() - 1); return String(d.getFullYear() % 100).padStart(2, '0') + String(d.getMonth() + 1).padStart(2, '0'); })();
+          const isHot = a => a.k !== 'aika.md' && a.t !== 'same' && a.t !== 'forget' && /^\d{6}-\d{6}/.test(bn(a.k)) && bn(a.k).slice(0, 4) >= hotFrom;
+          const hot = acts.filter(isHot);
+          if (hot.length) {
+            const hu = hot.filter(a => a.t === 'up');
+            for (const a of hot.filter(a => a.t !== 'down' && (a.t !== 'up' || hu.length < 4 || !this.api.uploadBatch))) await step(a);
+            if (hu.length >= 4 && this.api.uploadBatch) for (let i = 0; i < hu.length; i += 100) { const part = hu.slice(i, i + 100); await this.uploadPart(part, failed); done += part.length; }
+            let h = 0; const hd = hot.filter(a => a.t === 'down');
+            await Promise.all([...Array(Math.min(6, hd.length))].map(async () => { while (h < hd.length) await step(hd[h++]); }));
+            await this.saveState();
+            if (changedLocal && this.onChunk) try { await this.onChunk(); } catch (e) { /* */ }
+          }
+          const cold = acts.filter(a => !isHot(a) && a.k !== 'aika.md');
           // gli scaricamenti vanno in parallelo (prima apertura su un dispositivo nuovo); caricamenti e cancellazioni uno alla volta
-          const downs = acts.filter(a => a.t === 'down'), ups = acts.filter(a => a.t === 'up'), rest = acts.filter(a => a.t !== 'down' && a.t !== 'up');
-          // la configurazione prima di tutto; poi le modifiche fatte qui (conflitti, cancellazioni, pochi caricamenti), così non aspettano in coda dietro a centinaia di scaricamenti
-          for (const a of rest.filter(a => a.k === 'aika.md')) await step(a);
+          const downs = cold.filter(a => a.t === 'down'), ups = cold.filter(a => a.t === 'up'), rest = cold.filter(a => a.t !== 'down' && a.t !== 'up');
+          // poi le modifiche fatte qui (conflitti, cancellazioni, pochi caricamenti), così non aspettano in coda dietro a centinaia di scaricamenti
           for (const a of rest.filter(a => a.k !== 'aika.md' && (a.t === 'conflict' || a.t === 'delremote'))) await step(a);
           for (const a of rest.filter(a => a.t === 'mv')) await step(a);
           if (ups.length < 4 || (ups.length <= 50 && !this.api.uploadBatch)) { for (const a of ups) await step(a); ups.length = 0; }
@@ -474,9 +490,9 @@ export class DropboxSync {
       const files = unzipSync(zip);
       const names = Object.keys(files).filter(n => !n.endsWith('/'));
       const pre = names.length && names.every(n => n.includes('/') && n.split('/')[0] === names[0].split('/')[0]) ? names[0].split('/')[0] + '/' : '';
-      const byKey = new Map(names.map(n => [key(n.slice(pre.length)), n]));
+      const byKey = new Map(names.map(n => [key(n.slice(pre.length)), n])), byName = new Map(names.map(n => [bn(n).toLowerCase(), n]));
       for (const a of downs) {
-        const n = byKey.get(a.k), R = this.st.remote[a.k]; if (!n || !R) continue;
+        const n = byKey.get(a.k) || byName.get(bn(a.k)), R = this.st.remote[a.k]; if (!n || !R) continue;
         const data = files[n], hash = await contentHash(data);
         if (hash !== R.hash) continue; // nel frattempo è cambiato: lo scarica da solo
         const mod = await writeLocal(this.root, a.path, data);

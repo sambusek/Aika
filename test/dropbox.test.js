@@ -137,9 +137,9 @@ test('precedenza: prima aika.md, poi le entry più recenti; caricamenti a lotti'
 test('telefono rimasto indietro: archivio unico, stato salvato, conflitti equivalenti senza copia', async () => {
   const { root, dbx, sync } = await setup();
   const { zipSync } = await import('fflate');
-  for (let i = 0; i < 320; i++) await dbx.set(`/2611${String(i % 30 + 1).padStart(2, '0')}-${String(100000 + i)}.md`, 'entry ' + i);
-  await dbx.set('/261204-090000.md', '---\ntitolo: A\ninizio: 2026-12-04T09:00:00\n---\nTesto\n');
-  await put(root, '261204-090000.md', '---\ninizio: 2026-12-04T09:00:00\ntitolo: A\n---\nTesto\n');
+  for (let i = 0; i < 320; i++) await dbx.set(`/2511${String(i % 30 + 1).padStart(2, '0')}-${String(100000 + i)}.md`, 'entry ' + i);
+  await dbx.set('/251204-090000.md', '---\ntitolo: A\ninizio: 2025-12-04T09:00:00\n---\nTesto\n');
+  await put(root, '251204-090000.md', '---\ninizio: 2025-12-04T09:00:00\ntitolo: A\n---\nTesto\n');
   let zips = 0, single = 0;
   const api = { list: dbx.list.bind(dbx), upload: dbx.upload.bind(dbx), remove: dbx.remove.bind(dbx),
     download: async p => { single++; return dbx.download(p); },
@@ -331,4 +331,20 @@ test('vault riorganizzato in cartelle: spostamento sul server, gli altri disposi
   assert.equal(await get(root2, '2026/2026-12/261202-083541 foto 1.jpg'), 'foto');
   assert.ok(!tree(root2).includes('261202-083541.md'));
   await sync2.sync(); assert.equal(up + down, 0, 'B: tutto allineato');
+});
+
+test('il mese corrente e quello prima arrivano per primi, prima dell\'archivio con i file vecchi', async () => {
+  const { dbx, sync } = await setup();
+  const { zipSync } = await import('fflate');
+  const ym = d => String(d.getFullYear() % 100).padStart(2, '0') + String(d.getMonth() + 1).padStart(2, '0');
+  const now = new Date(), cur = ym(now);
+  for (let i = 0; i < 320; i++) await dbx.set(`/2401${String(i % 28 + 1).padStart(2, '0')}-${String(100000 + i)}.md`, 'vecchia ' + i);
+  await dbx.set(`/${cur}01-080000.md`, 'di questo mese');
+  const order = [];
+  sync.api = { list: dbx.list.bind(dbx), upload: dbx.upload.bind(dbx), remove: dbx.remove.bind(dbx),
+    download: async p => { order.push(p); return dbx.download(p); },
+    downloadZip: async () => { order.push('ZIP'); const files = {}; for (const f of dbx.files.values()) files[f.path_display.slice(1)] = f.data; return zipSync(files); } };
+  await sync.sync();
+  assert.equal(order[0], `/${cur}01-080000.md`);
+  assert.ok(order.includes('ZIP'));
 });
