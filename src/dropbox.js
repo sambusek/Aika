@@ -246,6 +246,7 @@ export class DropboxSync {
           if (!c) { await nap(5000); continue; }
           const r = await this.api.longpoll(c, 120, ctl.signal);
           if (ctl.signal.aborted) break;
+          this.lastHeard = Date.now(); // Dropbox ha risposto: fino a qui nessuna novità persa
           if (r.changes) { try { await onChange(); } catch (e) { /* */ } await nap(2000); }
           if (r.backoff) await nap(r.backoff * 1000);
         } catch (e) { if (ctl.signal.aborted) break; await nap(30000); }

@@ -1581,7 +1581,7 @@ async function openDropbox(){
 }
 async function openSavedTeams(){if(!dbxFull())return;for(const c of savedTeams()){try{await openTeam(c)}catch(e){console.warn('team',e)}}whoBadge()}
 /* ---------- ALLINEAMENTO ALL'APERTURA: finché Dropbox non ha detto cosa è cambiato sugli altri dispositivi, Aika non mostra dati forse vecchi come se fossero attuali ---------- */
-let aligning=0,alignTO=0,hiddenAt=0;
+let aligning=0,alignTO=0,hiddenAt=0,lastSyncOk=0;
 function beginAlign(){if(!sync||navigator.onLine===false)return;aligning=Date.now();document.body.classList.add('aligning');alignBar();clearTimeout(alignTO);alignTO=setTimeout(()=>endAlign('tempo'),15000);if(ready)render()}
 function endAlign(why){if(!aligning)return;aligning=0;clearTimeout(alignTO);document.body.classList.remove('aligning');alignBar();
   if(why==='tempo')status('Dropbox risponde lentamente: quello che vedi potrebbe non essere ancora aggiornato.');else if(why==='errore')status('Non riesco a raggiungere Dropbox: quello che vedi è l’ultima versione su questo dispositivo.');
@@ -1594,6 +1594,7 @@ async function runSync(manual,urgent){
   const changed=await sync.sync(urgent);
   if(changed&&vault){await vault.rescan();runCommands()}
   for(const t of teams){await t.v.flush();try{if(await t.sync.sync(urgent))await t.v.rescan()}catch(e){console.warn(e)}}
+  if(sync.status==='ok')lastSyncOk=Date.now();
   if(manual)status(sync.status==='ok'?'Sincronizzato con Dropbox.':sync.error||'');
   // l'avviso «Dropbox risponde lentamente…» non serve più quando il giro è finito bene
   if(sync.status==='ok'&&/^Dropbox risponde lentamente|^Non riesco a raggiungere Dropbox/.test($('#status').textContent))status('');
@@ -1606,7 +1607,7 @@ function timerChanged(){if(!sync)return;syncNow=Date.now()+3000;if(vault)vault.f
 const allSyncs=()=>[sync,...teams.map(t=>t.sync)].filter(Boolean);
 // modifiche fatte qui e non ancora su Dropbox (anche quelle non ancora scritte su disco)
 const unsynced=()=>allSyncs().reduce((n,s)=>n+s.unsynced,0)+(vault&&vault.unsaved?1:0)+teams.filter(t=>t.v.unsaved).length;
-function watchAll(){if(document.hidden)return;for(const s of allSyncs())s.watch(()=>runSync(false,true))}
+function watchAll(){if(document.hidden&&coarse)return;for(const s of allSyncs())s.watch(()=>runSync(false,true))}
 // l'app si chiude o va in background: si scrive su disco e si carica subito ciò che manca (richieste che sopravvivono alla chiusura)
 async function pushOut(){if(!sync)return;try{if(vault)await vault.flush();for(const t of teams)await t.v.flush();await Promise.all(allSyncs().map(s=>s.quickPush()));badge()}catch(e){console.warn('invio rapido',e)}}
 function dbxLine(){if(!sync)return '';const s=sync,smp=s.status==='sync'&&s.sample?`<br><span class="small mute" style="overflow-wrap:anywhere">${Object.entries(s.sample).map(([t,l])=>`${{down:'da scaricare',up:'da caricare',conflict:'da confrontare',delremote:'da cancellare su Dropbox',dellocal:'da cancellare qui'}[t]||t}: ${l.map(esc).join(', ')}`).join(' · ')}</span>`:'';return (s.status==='ok'?`Ultima sincronizzazione: ${hm(s.last)}.`:s.status==='offline'?`Senza rete: ${s.pending||'le'} modifiche in attesa, partiranno appena torna la connessione.`:s.status==='auth'?'Accesso scaduto: ricollega Dropbox.':s.status==='error'?'Errore: '+esc(s.error):s.total?`Sincronizzazione in corso: ${s.done} file su ${s.total}${s.counts?` (restano ${[s.counts.down&&s.counts.down+' da scaricare',s.counts.up&&s.counts.up+' da caricare',s.counts.conflict&&s.counts.conflict+' da confrontare',s.counts.del&&s.counts.del+' da cancellare'].filter(Boolean).join(', ')||'pochi'})`:''}. Puoi continuare a usare Aika; se chiudi l’app riprende da dove era rimasta, ma va avanti solo mentre è aperta.`:'Sincronizzazione in corso…')+smp}
@@ -1636,7 +1637,9 @@ async function disconnectDropbox(){if(!window.confirm('Scollegare Dropbox? I fil
 window.addEventListener('online',()=>{if(sync)runSync()});
 setInterval(()=>{if(sync&&!document.hidden&&navigator.onLine!==false)runSync()},30000);
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)setTimeout(runCommands,1500)});
-document.addEventListener('visibilitychange',()=>{if(!sync)return;if(document.hidden){hiddenAt=Date.now();allSyncs().forEach(s=>s.unwatch());if(sync.running)sync.saveState();pushOut()}else{if(hiddenAt&&Date.now()-hiddenAt>20000)beginAlign();hiddenAt=0;runSync().finally(()=>endAlign(sync&&sync.status!=='ok'&&sync.status!=='sync'?'errore':''));watchAll()}});
+// sul computer la pagina resta viva anche ridotta a icona: l'ascolto di Dropbox continua e al ritorno non serve riallinearsi.
+// Sul telefono il browser congela la pagina: al ritorno ci si riallinea se nel frattempo non si è sentito Dropbox
+document.addEventListener('visibilitychange',()=>{if(!sync)return;if(document.hidden){hiddenAt=Date.now();if(coarse)allSyncs().forEach(s=>s.unwatch());if(sync.running)sync.saveState();pushOut()}else{if(hiddenAt&&Date.now()-hiddenAt>20000&&Date.now()-Math.max(lastSyncOk,sync.lastHeard||0)>150000)beginAlign();hiddenAt=0;runSync().finally(()=>endAlign(sync&&sync.status!=='ok'&&sync.status!=='sync'?'errore':''));watchAll()}});
 window.addEventListener('pagehide',()=>{if(!sync)return;if(sync.running)sync.saveState();pushOut()});
 // sul computer: chiudendo la scheda con modifiche non ancora caricate il browser chiede conferma (intanto si prova a caricarle)
 window.addEventListener('beforeunload',ev=>{if(!sync||!unsynced())return;pushOut();ev.preventDefault();ev.returnValue=''});
