@@ -357,6 +357,7 @@ function mdInline(x,keep){
     return `<a class="lk" data-a="theme" data-k="${v.trim().toLowerCase()}">${v}</a>`})}
 /* ---------- PLUMBER: nel testo degli appunti progetti, @persone, date, codici e percorsi diventano collegamenti.
    Il file non cambia: i collegamenti nascono solo nella vista. Si accende e spegne per dispositivo (aika-plumb). ---------- */
+let dFull=(()=>{try{return localStorage.getItem('aika-dfull')==='1'}catch(e){return false}})();
 let plumbOn=(()=>{try{return localStorage.getItem('aika-plumb')==='1'}catch(e){return false}})();
 const PLWD=["domenica","lunedi","martedi","mercoledi","giovedi","venerdi","sabato"];
 const noacc=x=>x.normalize('NFD').replace(/[̀-ͯ]/g,'');
@@ -744,7 +745,7 @@ function dFiltered(){const [a,b]=dRange(),s=low(df.q);
     if(df.projects.length&&!df.projects.includes(e.project))return false;
     if(df.ambito&&low(ambitoOf(e))!==low(df.ambito))return false;
     if(df.themes.length){const t=thOf(e);if(!df.themes.every(k=>t.has(k)))return false}
-    if(df.solo==='appunti'&&!(e.note||'').trim())return false;
+    if((dFull||df.solo==='appunti')&&!(e.note||'').trim())return false;
     if(df.solo==='todo'&&!/^\s*[-*+] \[ \] /m.test(e.note||''))return false;
     if(df.solo==='tempo'&&!(e.sessions||[]).length)return false;
     if(df.solo==='senza'&&((e.sessions||[]).length||e.planned||isClose(e)))return false;
@@ -758,7 +759,7 @@ function vDiario(){const sv=views().find(v=>slug(v.name)===dview);
   const chip=(lbl,a,v)=>`<button type="button" class="tag on" data-a="${a}" data-v="${esc(v)}" title="Togli il filtro">${lbl} ×</button>`;
   const chips=[...df.projects.map(id=>chip(esc(proj(id).name),'dfrmp',id)),...df.themes.map(k=>chip('#'+esc((themeIndex().get(k)||{l:k}).l),'dfrmt',k)),
     df.ambito?chip('ambito: '+esc(df.ambito),'dfrma',''):'',df.per!=='tutto'?chip(esc(df.per==='custom'?(df.from||'…')+' → '+(df.to||'…'):PER[df.per]),'dfrmd',''):'',df.solo?chip(esc(SOLO[df.solo]),'dfrms',''):'',...(df.fields||[]).map((x,i)=>chip(esc((fieldKeys().find(y=>y.k===x.k)||{l:x.k}).l)+': '+esc(x.v),'dfrmf',i))].join('');
-  return `<div class="dhead"><h1>${sv?esc(sv.name):'Diario'}<span class="mute" id="dcount"></span></h1><div class="dtools"><div class="seg ctl dmode" role="group" aria-label="Modalità del diario"><button type="button" class="${rdMode?'on':''}" data-a="dmode" data-v="r" aria-pressed="${rdMode}" title="Lettura: toccando una entry si apre in sola lettura">${svgi('<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>')}<span>Lettura</span></button><button type="button" class="${rdMode?'':'on'}" data-a="dmode" data-v="m" aria-pressed="${!rdMode}" title="Modifica: toccando il titolo si apre l’editor">${svgi('<path d="M4 20h4L19 9l-4-4L4 16v4z"/>')}<span>Modifica</span></button></div><button type="button" class="dtog${plumbOn?' on':''}" data-a="plumb" aria-pressed="${plumbOn}" title="Collegamenti nel testo: progetti, @persone, date, codici, link">${svgi('<path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/>')}<span>Collegamenti</span></button><button type="button" class="dnew" data-a="newnote">${svgi('<path d="M12 5v14M5 12h14"/>')}<span>Appunto</span></button></div></div>
+  return `<div class="dhead"><h1>${sv?esc(sv.name):'Diario'}<span class="mute" id="dcount"></span></h1><div class="dtools"><div class="seg ctl dmode" role="group" aria-label="Modalità del diario"><button type="button" class="${rdMode?'on':''}" data-a="dmode" data-v="r" aria-pressed="${rdMode}" title="Lettura: toccando una entry si apre in sola lettura">${svgi('<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>')}<span>Lettura</span></button><button type="button" class="${rdMode?'':'on'}" data-a="dmode" data-v="m" aria-pressed="${!rdMode}" title="Modifica: toccando il titolo si apre l’editor">${svgi('<path d="M4 20h4L19 9l-4-4L4 16v4z"/>')}<span>Modifica</span></button></div><button type="button" class="dtog${dFull?' on':''}" data-a="dfull" aria-pressed="${dFull}" title="Mostra solo le entry che hanno testo, foto o schizzi">${svgi('<path d="M6 3h9l4 4v14H6z"/><path d="M9 11h7M9 15h7M9 7h3"/>')}<span>Solo con testo</span></button><button type="button" class="dtog${plumbOn?' on':''}" data-a="plumb" aria-pressed="${plumbOn}" title="Collegamenti nel testo: progetti, @persone, date, codici, link">${svgi('<path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/>')}<span>Collegamenti</span></button><button type="button" class="dnew" data-a="newnote">${svgi('<path d="M12 5v14M5 12h14"/>')}<span>Appunto</span></button></div></div>
    <div class="dfil">
     <input id="dq" type="search" placeholder="Cerca nel testo, nei titoli, nei tag" value="${esc(df.q)}" aria-label="Cerca">
     <select id="dfp" aria-label="Filtra per progetto"><option value="">+ Progetto</option>${projects().filter(p=>!df.projects.includes(p.id)).map(p=>`<option value="${esc(p.id)}">${esc(p.name)}</option>`).join('')}</select>
@@ -782,7 +783,7 @@ function dFill(){const es=dFiltered(),shown=es.slice(0,dlimit),by=new Map();
       <div><div class="ti"${rdMode?'':` data-a="edit" data-id="${esc(e.id)}"`}>${isClose(e)?'<span class="amb">chiusura</span> ':'' }${esc(e.title||(isClose(e)?'':'Senza titolo'))}</div>
       <div>${authorChip(e)}${e.project?pchip(proj(e.project)):''}${ambChip(e)}${tagChips(e)}</div>${e.note?`<div class="note">${rnote(e.note,e)}</div>`:''}</div></article>`).join('')}</section>`).join('')
     +(es.length>dlimit?`<div class="row" style="margin:16px 0"><button type="button" class="ghost" data-a="dmore">Mostra altre ${Math.min(60,es.length-dlimit)}</button></div>`:'')
-    ||'<div class="empty">Nessuna entry con questi filtri.</div>';
+    ||`<div class="empty">${dFull?'Nessuna entry con testo in questa selezione. <button type="button" class="ghost sm" data-a="dfull">Mostra tutte</button>':'Nessuna entry con questi filtri.'}</div>`;
   // a lato: percorso del tema scelto, calendario del mese, ricordi
   let side='';
   if(df.themes.length===1){const k=df.themes[0],rel=new Map(),ps=new Set();es.forEach(e=>{ps.add(e.project);thOf(e).forEach((l,kk)=>{if(kk!==k)rel.set(kk,{l,n:(rel.get(kk)?.n||0)+1})})});
@@ -1429,6 +1430,7 @@ document.addEventListener('click',ev=>{const b=ev.target.closest('[data-a]');if(
    dumpview:()=>dumpView(b.dataset.p),
    dumpback:()=>{if(dumpCur)dumpOpen(dumpCur.key)},
    dumprestore:()=>dumpRestore(b.dataset.p),
+   dfull:()=>{dFull=!dFull;try{localStorage.setItem('aika-dfull',dFull?'1':'0')}catch(e){}dlimit=60;render()},
    plumb:()=>{plumbOn=!plumbOn;try{localStorage.setItem('aika-plumb',plumbOn?'1':'0')}catch(e){}VER++;render()},tagren:()=>renameTag(b.dataset.k),
    tpprev:()=>{shiftDay(-7);render()},tpnext:()=>{shiftDay(7);render()},tpnow:()=>{day=dkey(Date.now());render()},
    menu:()=>document.body.classList.toggle('navopen'),
