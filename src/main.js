@@ -1595,6 +1595,8 @@ async function runSync(manual,urgent){
   if(changed&&vault){await vault.rescan();runCommands()}
   for(const t of teams){await t.v.flush();try{if(await t.sync.sync(urgent))await t.v.rescan()}catch(e){console.warn(e)}}
   if(manual)status(sync.status==='ok'?'Sincronizzato con Dropbox.':sync.error||'');
+  // l'avviso «Dropbox risponde lentamente…» non serve più quando il giro è finito bene
+  if(sync.status==='ok'&&/^Dropbox risponde lentamente|^Non riesco a raggiungere Dropbox/.test($('#status').textContent))status('');
   if(view==='impostazioni'&&!$('#ov').classList.contains('on'))render();
 }
 // start, stop e pause partono subito (syncNow); le altre modifiche aspettano un attimo per caricarne più insieme

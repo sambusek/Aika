@@ -646,3 +646,4 @@ body.aligning main .tktop{opacity:1}
 #alignbar .spin,.tkalign .spin{flex:none;width:16px;height:16px;border-radius:50%;border:2px solid currentColor;border-right-color:transparent;animation:snspin .8s linear infinite}
 .tkalign{display:flex;align-items:center;gap:12px;min-height:72px}
 body.aligning #syncnote{display:none!important}
+@media(min-width:901px){.status:not(:empty)+#view .tkstick{margin-top:0;padding-top:4px}}
