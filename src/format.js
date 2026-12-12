@@ -166,14 +166,19 @@ export function parseConfig(fm, body, newId) {
   // regole del plumber: schema (espressione regolare) → cerca nel diario oppure apri un link ($0 = testo trovato, $1… = gruppi)
   const plumb = (Array.isArray(fm.plumber) ? fm.plumber : []).map(r => r && typeof r === 'object' ? { name: String(r.nome || ''), re: String(r.schema || ''), act: r.azione === 'link' ? 'link' : 'cerca', url: String(r.link || '') } : null)
     .filter(r => r && r.re).map(r => { try { new RegExp(r.re, 'u'); } catch (e) { r.bad = true; } return r; }); // una regola rotta resta nel file ma non si usa
+  // report Prisma (WebTS): righe commessa/attività con i progetti Aika che vi confluiscono, riga di completamento
+  const rp = fm.report_prisma && typeof fm.report_prisma === 'object' ? fm.report_prisma : null, rpf = rp && rp.completamento && typeof rp.completamento === 'object' ? rp.completamento : null;
+  const prisma = { person: rp && rp.persona ? String(rp.persona) : '', round: rp && ['ora', 'mezz', 'no'].includes(rp.arrotonda) ? rp.arrotonda : 'ora',
+    rows: rp && Array.isArray(rp.righe) ? rp.righe.filter(r => r && (r.commessa || r.attivita)).map(r => ({ commessa: String(r.commessa || ''), attivita: String(r.attivita || ''), projects: list(r.progetti).map(unlink) })) : [],
+    fill: rpf ? { commessa: String(rpf.commessa || ''), attivita: String(rpf.attivita || ''), ore: +rpf.ore_giorno || 0 } : null };
   const rc = fm.riepilogo_claude && typeof fm.riepilogo_claude === 'object' ? fm.riepilogo_claude : null;
   const summary = { on: !!(rc && rc.attivo), hide: rc && Array.isArray(rc.escludi) ? rc.escludi.map(String) : [] };
   // vault di team: nome del team e membri con il loro ruolo (amministratore, membro, lettore)
   const ROLES = ['amministratore', 'membro', 'lettore'];
   const team = fm.team != null && String(fm.team).trim() ? String(fm.team).trim() : '';
   const members = Array.isArray(fm.membri) ? fm.membri.filter(m => m && typeof m === 'object' && (m.email || m.sigla)).map(m => ({ name: String(m.nome || '').trim(), sigla: String(m.sigla || '').trim().toLowerCase(), email: String(m.email || '').trim().toLowerCase(), role: ROLES.includes(String(m.ruolo || '').toLowerCase()) ? String(m.ruolo).toLowerCase() : 'membro' })) : [];
-  const extra = { ...fm }; ['tipo', 'progetti', 'campi', 'budget', 'obiettivi', 'fasce_protette', 'regole', 'contesti', 'viste', 'colori', 'riepilogo_claude', 'team', 'membri', 'plumber', 'cartelle'].forEach(k => delete extra[k]);
-  const settings = { id: 'settings', kind: 'settings', cap: b.tetto_lavoro != null ? +b.tetto_lavoro || 0 : 35, awake: +b.ore_sveglie_giorno || 17, goals, rules, contexts: contexts || { ...DEFAULT_CONTEXTS }, views, defs, colors, summary, team, members, plumb, folders: fm.cartelle === 'anno-mese' };
+  const extra = { ...fm }; ['tipo', 'progetti', 'campi', 'budget', 'obiettivi', 'fasce_protette', 'regole', 'contesti', 'viste', 'colori', 'riepilogo_claude', 'team', 'membri', 'plumber', 'cartelle', 'report_prisma'].forEach(k => delete extra[k]);
+  const settings = { id: 'settings', kind: 'settings', cap: b.tetto_lavoro != null ? +b.tetto_lavoro || 0 : 35, awake: +b.ore_sveglie_giorno || 17, goals, rules, contexts: contexts || { ...DEFAULT_CONTEXTS }, views, defs, colors, summary, team, members, plumb, prisma, folders: fm.cartelle === 'anno-mese' };
   return { projects, slots, settings, body, extra };
 }
 export function renderConfig(docs, body, extra = {}) {
@@ -195,6 +200,7 @@ export function renderConfig(docs, body, extra = {}) {
     team: st.team || undefined,
     membri: st.members && st.members.length ? st.members.map(m => clean({ nome: m.name || undefined, sigla: m.sigla || undefined, email: m.email || undefined, ruolo: m.role || 'membro' })) : undefined,
     cartelle: st.folders ? 'anno-mese' : undefined,
+    report_prisma: st.prisma && (st.prisma.rows.length || st.prisma.fill || st.prisma.person) ? clean({ persona: st.prisma.person || undefined, arrotonda: st.prisma.round && st.prisma.round !== 'ora' ? st.prisma.round : undefined, righe: st.prisma.rows.map(r => clean({ commessa: r.commessa || undefined, attivita: r.attivita || undefined, progetti: r.projects && r.projects.length ? r.projects : undefined })), completamento: st.prisma.fill ? clean({ commessa: st.prisma.fill.commessa || undefined, attivita: st.prisma.fill.attivita || undefined, ore_giorno: +st.prisma.fill.ore || undefined }) : undefined }) : undefined,
     riepilogo_claude: st.summary && (st.summary.on || (st.summary.hide || []).length) ? { attivo: !!st.summary.on, escludi: st.summary.hide || [] } : undefined,
     fasce_protette: all.filter(o => o.kind === 'slot').map(s => (s.from === s.to ? { nome: s.name, giorni: s.days.map(i => GIORNI[i]), tutto_il_giorno: true } : { nome: s.name, giorni: s.days.map(i => GIORNI[i]), dalle: s.from, alle: s.to })),
     ...extra,

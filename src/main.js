@@ -1,11 +1,13 @@
 // Aika — tempo, lavori e appunti come file di testo.
 import './style.css';
-import { Vault, normMd } from './vault.js';
+import { Vault, normMd, parseMd } from './vault.js';
 import { openSketch, assetUrl, forgetAsset } from './sketch.js';
 import { zipSync, unzipSync } from 'fflate';
 import { get as idbGet, set as idbSet } from 'idb-keyval';
 import { DropboxAuth, DropboxSync, dropboxApi } from './dropbox.js';
 import { mergeMd } from './merge.js';
+import { writeMd, fhours } from './format.js';
+import { prismaXlsx, roundH } from './prisma.js';
 import { readToggl, summarize } from './toggl.js';
 import { DROPBOX_APP_KEY, DROPBOX_FOLDER, DROPBOX_TEAM_KEY } from './config.js';
 
@@ -46,11 +48,11 @@ function scheduleSummary(now){clearTimeout(sumT);if(!vault||!((sett().summary||{
   if(old!==txt){await vault.writeAsset(SUMMARY,new Blob([txt],{type:'text/csv'}));if(sync)scheduleSync()}sumLast=txt}catch(e){console.warn('riepilogo',e)}},now?200:15000)}
 
 /* ---------- aspetto: chiaro, scuro, pastello (per dispositivo) ---------- */
-const SKINS=[['auto','Automatico'],['light','Chiaro'],['pastello','Pastello'],['dark','Scuro']];
+const SKINS=[['auto','Automatico'],['light','Chiaro'],['pastello','Pastello'],['dark','Scuro'],['notte','Scuro a colori']];
 let skin=(()=>{try{return localStorage.getItem('aika-skin')||'auto'}catch(e){return 'auto'}})();
 const TINTE=[['#c3a6ee','lilla'],['#a8d8c8','menta'],['#f6c3a4','pesca'],['#a9c8f0','cielo'],['#bfd4a6','salvia'],['#f1b3c8','rosa'],['#f3dd96','sabbia'],['#b8b8c8','grigio perla']];
 let tinta=(()=>{try{return localStorage.getItem('aika-tinta')||'#c3a6ee'}catch(e){return '#c3a6ee'}})();
-function setTinta(c,save){tinta=c;document.documentElement.style.setProperty('--tint',c);if(save){try{localStorage.setItem('aika-tinta',c)}catch(e){}}setSkin('pastello')}
+function setTinta(c,save){tinta=c;document.documentElement.style.setProperty('--tint',c);if(save){try{localStorage.setItem('aika-tinta',c)}catch(e){}}setSkin(skin==='notte'?'notte':'pastello')}
 function setSkin(v){skin=v;try{localStorage.setItem('aika-skin',v)}catch(e){}const r=document.documentElement;if(v==='auto')delete r.dataset.theme;else r.dataset.theme=v;
   const m=document.querySelector('meta[name=theme-color]');if(m)m.content=getComputedStyle(document.body).backgroundColor}
 
@@ -886,7 +888,7 @@ function renameTag(k){const cur=[...notes()].flatMap(e=>e.tags||[]).find(t=>low(
 
 /* ---------- IMPOSTAZIONI ---------- */
 function vImpostazioni(){return `<h1>Impostazioni</h1>
-  ${vault&&vault.conflicts.length?`<div class="echo" style="grid-template-columns:1fr"><div><b>${vault.conflicts.length} ${vault.conflicts.length===1?'copia':'copie'} in conflitto nel vault</b><p class="small" style="margin:4px 0">Il servizio di sincronizzazione ha trovato modifiche contemporanee da due dispositivi. Aika ignora queste copie: confrontale con l’originale (per esempio in Obsidian), tieni la versione giusta e cancella la copia.</p>${vault.conflicts.map(p=>`<div class="small mute" style="overflow-wrap:anywhere">${esc(p)}</div>`).join('')}<div class="row" style="margin-top:8px"><button type="button" class="ghost sm" data-a="cclean">Elimina le copie vuote o uguali all’originale</button></div></div></div>`:''}
+  ${vault&&vault.conflicts.length?`<div class="echo" style="grid-template-columns:1fr"><div><b>${vault.conflicts.length} ${vault.conflicts.length===1?'copia':'copie'} in conflitto nel vault</b><p class="small" style="margin:4px 0">Il servizio di sincronizzazione ha trovato modifiche contemporanee da due dispositivi. Aika ignora queste copie finché non scegli: tocca «Confronta» per vedere le differenze con l’originale e tenere la versione giusta, o un po’ dell’una e un po’ dell’altra.</p>${vault.conflicts.map(p=>`<div class="cfrow"><span class="small mute">${esc(p)}</span><button type="button" class="sm" data-a="cfopen" data-p="${esc(p)}">Confronta</button></div>`).join('')}<div class="row" style="margin-top:8px"><button type="button" class="ghost sm" data-a="cclean">Elimina le copie vuote o uguali all’originale</button></div></div></div>`:''}
   <h2>Vault</h2><p class="small" style="max-width:68ch">${mode==='dropbox'?`Il vault è in <b>${DROPBOX_FOLDER}</b>; questo dispositivo ne tiene una copia per lavorare anche senza rete. ${dbxLine()}`:mode==='folder'?`I dati sono file di testo nella cartella <b>${esc(vault&&vault.root.name||'')}</b>: puoi aprirla anche con Obsidian o con qualsiasi editor.`:'I dati sono file di testo nell’archivio interno di questo browser. Per sincronizzarli tra dispositivi o aprirli con Obsidian, spostali in una cartella.'} Ogni entry è un file <code>AAMMGG-HHMMSS.md</code>; progetti, regole, contesti e viste salvate sono in <code>aika.md</code>.</p>
   <div class="row"><button type="button" class="ghost" data-a="zip">Esporta vault (.zip)</button><button type="button" class="ghost" data-a="imp">Importa vault</button><button type="button" class="ghost" data-a="restore">Importa dalla prima versione</button><button type="button" class="ghost" data-a="toggl">Importa da Toggl (CSV)</button>
   ${'showDirectoryPicker' in window&&mode!=='dropbox'?`<button type="button" class="ghost" data-a="${mode==='folder'?'pick':'move'}">${mode==='folder'?'Cambia cartella':'Sposta in una cartella'}</button>`:''}${mode==='folder'?'<button type="button" class="ghost" data-a="rescan">Rileggi i file</button>':''}${mode==='dropbox'?'<button type="button" class="ghost" data-a="dbxSync">Sincronizza ora</button><button type="button" class="ghost" data-a="dbxOff">Scollega Dropbox</button>':`<button type="button" class="ghost" data-a="dbxConnect">Collega Dropbox</button>`}</div>
@@ -901,7 +903,7 @@ function vImpostazioni(){return `<h1>Impostazioni</h1>
   <div class="row" style="margin-top:8px;gap:6px 14px"><span class="small mute">Non includere gli ambiti:</span>${knownAmbiti().map(a=>`<label class="swt" style="padding:4px 10px"><input type="checkbox" data-sumhide="${esc(a)}" ${((sett().summary||{}).hide||[]).map(low).includes(low(a))?'checked':''}> <span>${esc(a)}</span></label>`).join('')}</div>
   ${(sett().summary||{}).on?`<p class="small mute">Esempi di richieste a Claude: «Leggi ${SUMMARY} nella cartella aikatime di Dropbox e dimmi quante ore ho dato a Salesforce a novembre, per tipo di attività»; «riassumi gli appunti su #VMC degli ultimi tre mesi».</p>`:''}
   <h2>Aspetto su questo dispositivo</h2><div class="seg skins" role="group" aria-label="Aspetto">${SKINS.map(([v,l])=>`<button type="button" class="${skin===v?'on':''}" data-a="skin" data-v="${v}"><i class="sk-${v}"></i>${l}</button>`).join('')}</div>
-  <div class="tints" role="group" aria-label="Tinta del pastello"><span class="small mute">Tinta del pastello</span>${TINTE.map(([c,n])=>`<button type="button" class="${low(tinta)===c?'on':''}" style="--sw:${c}" data-a="tinta" data-v="${c}" title="${n}" aria-label="${n}"></button>`).join('')}<label>Altra<input type="color" id="tinta" value="${esc(tinta)}"></label></div>
+  <div class="tints" role="group" aria-label="Tinta dei temi a colori"><span class="small mute">Tinta per Pastello e Scuro a colori</span>${TINTE.map(([c,n])=>`<button type="button" class="${low(tinta)===c?'on':''}" style="--sw:${c}" data-a="tinta" data-v="${c}" title="${n}" aria-label="${n}"></button>`).join('')}<label>Altra<input type="color" id="tinta" value="${esc(tinta)}"></label></div>
   <h2>Contesto su questo dispositivo</h2><p class="small">Attivo: <b>${esc(ctx)}</b>. <button type="button" class="link" data-a="ctx">Cambia</button></p>`}
 
 /* ---------- menu laterale ---------- */
@@ -1120,7 +1122,7 @@ function vReport(){const d=reportData();
 
   const wo=Math.round((monday(fromKey(day))-monday(Date.now()))/(7*864e5)),lbl=rp.per==='week'?(wo===0?'Questa settimana':wo===-1?'Settimana scorsa':fday(d.a,{day:'numeric',month:'short'})+' – '+fday(d.b-1,{day:'numeric',month:'short',year:'numeric'}))+' · S'+isoWeek(d.a):rp.per==='month'?new Date(d.a).toLocaleDateString('it-IT',{month:'long',year:'numeric'}):rp.per==='year'?String(new Date(d.a).getFullYear()):fday(d.a,{day:'numeric',month:'short'})+' – '+fday(d.b-1,{day:'numeric',month:'short',year:'numeric'});
   const ah=d.T/d.elapsed;
-  return `<div class="rtop"><h1>Report</h1><span class="edsp"></span><div class="ract"><button type="button" data-a="rpdf">Esporta PDF</button><button type="button" class="ghost" data-a="cmd">Copia testo</button><button type="button" class="ghost" data-a="ccsv">Copia CSV</button><button type="button" class="ghost" data-a="dcsv">Scarica CSV</button></div></div>
+  return `<div class="rtop"><h1>Report</h1><span class="edsp"></span><div class="ract"><button type="button" data-a="rpdf">Esporta PDF</button><button type="button" class="ghost" data-a="prisma">Report Prisma</button><button type="button" class="ghost" data-a="cmd">Copia testo</button><button type="button" class="ghost" data-a="ccsv">Copia CSV</button><button type="button" class="ghost" data-a="dcsv">Scarica CSV</button></div></div>
    <div class="tkbar rbar"><div class="tknav">${rp.per==='custom'?`<input type="date" id="rfrom" value="${rp.from}" aria-label="Dal"><span>–</span><input type="date" id="rto" value="${rp.to}" aria-label="Al">`:`<button type="button" class="ghost sm" data-a="rprev" aria-label="Precedente">‹</button><span class="tkdate">${svgi(I_CAL)}<span>${esc(lbl)}</span></span><button type="button" class="ghost sm" data-a="rnext" aria-label="Successivo">›</button>`}</div>
     <select id="rper" aria-label="Periodo" style="width:auto"><option value="week"${rp.per==='week'?' selected':''}>Settimana</option><option value="month"${rp.per==='month'?' selected':''}>Mese</option><option value="year"${rp.per==='year'?' selected':''}>Anno</option><option value="custom"${rp.per==='custom'?' selected':''}>Intervallo</option></select>
     ${rChips()}</div>
@@ -1202,6 +1204,97 @@ function chooseCtx(){modal(`<h2>Contesto di visualizzazione</h2><p class="small 
 
 /* ---------- finestre ---------- */
 let onSub=null;
+/* ---------- report Prisma: foglio Excel del mese nello stile del WebTS ---------- */
+let prs=null; // stato del pannello: mese, configurazione in modifica, righe escluse
+const prCfg=()=>{const p=sett().prisma||{};return {person:p.person||'',round:p.round||'ora',rows:(p.rows||[]).map(r=>({...r,projects:[...(r.projects||[])]})),fill:p.fill?{...p.fill}:null}};
+function prHours(y,m){const a=new Date(y,m,1).getTime(),b=new Date(y,m+1,1).getTime(),nd=new Date(y,m+1,0).getDate(),by=new Map();
+  for(const e of list('entry'))for(const [s0,f0] of e.sessions||[]){if(s0<a||s0>=b)continue;const k=low(proj(e.project).name);if(!by.has(k))by.set(k,Array(nd).fill(0));by.get(k)[new Date(s0).getDate()-1]+=((f0||Date.now())-s0)/H}
+  return by}
+const prRowH=(r,by,nd)=>{const out=Array(nd).fill(0);(r.projects||[]).forEach(n=>{const a=by.get(low(n));if(a)a.forEach((h,i)=>out[i]+=h)});return out};
+function prRead(){const f=$('#box');if(!f||!prs)return;const fd=new FormData(f),g=k=>String(fd.get(k)??'').trim();
+  prs.ym=g('ym')||prs.ym;const c=prs.cfg;c.person=g('person');c.round=g('round')||'ora';
+  c.rows=c.rows.map((r,i)=>({commessa:g('c_'+i),attivita:g('a_'+i),projects:g('p_'+i).split(/\s*,\s*/).filter(Boolean)}));
+  prs.off=new Set(c.rows.map((_,i)=>i).filter(i=>!fd.get('inc_'+i)));
+  c.fill=fd.get('fon')?{commessa:g('fc'),attivita:g('fa'),ore:+g('fo').replace(',','.')||0}:(c.fill&&c.fill.off?c.fill:c.fill?{...c.fill,off:true}:null)}
+function prismaOpen(){if(!prs){const d=new Date(fromKey(day));prs={ym:d.getFullYear()+'-'+pad(d.getMonth()+1),cfg:prCfg(),off:null}}
+  const [y,m]=prs.ym.split('-').map(Number),mi=m-1,nd=new Date(y,m,0).getDate(),by=prHours(y,mi),c=prs.cfg;
+  const rh=c.rows.map(r=>prRowH(r,by,nd).reduce((p,q)=>p+q,0));
+  if(!prs.off)prs.off=new Set(c.rows.map((_,i)=>i).filter(i=>!rh[i]));
+  const used=new Set(c.rows.flatMap(r=>r.projects.map(low)));
+  const loose=[...by].filter(([k,a])=>!used.has(k)&&a.some(Boolean)).map(([k,a])=>({k,n:(list('project').find(p=>low(p.name)===k)||{name:k}).name,h:a.reduce((p,q)=>p+q,0),p:list('project').find(p=>low(p.name)===k)})).sort((p,q)=>(q.p&&low(q.p.client)==='il prisma')-(p.p&&low(p.p.client)==='il prisma')||q.h-p.h);
+  const opts=list('project').filter(p=>p.name&&!p.archived).map(p=>({v:p.name,c:p.color,g:p.client||''}));
+  const fl=c.fill&&!c.fill.off?c.fill:null,fv=c.fill||{commessa:'A$$_0002 - Assenze',attivita:'Z99 A completamento TS',ore:12};
+  modal(`<h2>Report Prisma</h2>
+   <p class="small mute" style="margin:0">Il foglio Excel del mese come nel WebTS: una riga per commessa, sotto le attività, una colonna per giorno. Per ogni attività scegli i progetti di Aika che vi confluiscono e spunta quelle da mettere nel report. Le righe restano salvate in aika.md.</p>
+   <div class="prtop"><label>Mese<input type="month" name="ym" id="prym" value="${esc(prs.ym)}" required></label><label>Persona<input name="person" value="${esc(c.person)}" placeholder="COGNOME NOME"></label><label>Ore<select name="round"><option value="ora"${c.round==='ora'?' selected':''}>Arrotondate all’ora</option><option value="mezz"${c.round==='mezz'?' selected':''}>Alla mezz’ora</option><option value="no"${c.round==='no'?' selected':''}>Esatte</option></select></label></div>
+   <div class="prrows">${c.rows.map((r,i)=>`<fieldset class="prrow${prs.off.has(i)?' off':''}"><div class="prh"><label class="princ"><input type="checkbox" name="inc_${i}"${prs.off.has(i)?'':' checked'}>Nel report</label><b class="small">${rh[i]?fhours(roundH(rh[i],'no')):'nessuna ora'}</b><button type="button" class="ghost sm" data-a="prdel" data-i="${i}" aria-label="Togli la riga">×</button></div>
+     <label>Commessa<input name="c_${i}" value="${esc(r.commessa)}" placeholder="C26-0060 - SALESFORCE.COM ITALY…"></label><label>Attività<input name="a_${i}" value="${esc(r.attivita)}" placeholder="C1T150 CONSTRUCTION MANAGEMENT"></label>
+     ${chipField('p_'+i,'Progetti di Aika',r.projects,opts,'Cerca un progetto')}</fieldset>`).join('')||'<p class="small mute">Ancora nessuna riga: aggiungine una o parti dai progetti qui sotto.</p>'}</div>
+   <div class="row"><button type="button" class="ghost" data-a="prrow">+ Riga</button></div>
+   ${loose.length?`<div class="prloose"><div class="small"><b>Ore del mese non assegnate a nessuna riga</b></div>${loose.slice(0,12).map(o=>`<div class="cfrow"><span class="small">${esc(o.n)}${o.p&&o.p.client?` <span class="mute">· ${esc(o.p.client)}</span>`:''} · ${fhours(roundH(o.h,'no'))}</span><button type="button" class="sm" data-a="pradd" data-n="${esc(o.n)}">+ Riga</button></div>`).join('')}</div>`:''}
+   <fieldset class="prrow${fl?'':' off'}"><label class="princ"><input type="checkbox" name="fon"${fl?' checked':''}>Riga di completamento (porta ogni giorno feriale, e ogni giorno con ore, a un totale fisso)</label>
+     <label>Commessa<input name="fc" value="${esc(fv.commessa)}"></label><label>Attività<input name="fa" value="${esc(fv.attivita)}"></label><label>Ore al giorno<input name="fo" inputmode="decimal" value="${esc(String(fv.ore||12))}"></label></fieldset>
+   <div class="row"><button>Scarica Excel</button><button type="button" class="ghost" data-a="close">Chiudi</button></div>`,
+  async()=>{prRead();const c=prs.cfg,[yy,mm]=prs.ym.split('-').map(Number),n2=new Date(yy,mm,0).getDate(),b2=prHours(yy,mm-1);
+    const save={person:c.person,round:c.round,rows:c.rows.filter(r=>r.commessa||r.attivita||r.projects.length).map(r=>({commessa:r.commessa,attivita:r.attivita,projects:r.projects})),fill:c.fill&&!c.fill.off?c.fill:null};
+    if(JSON.stringify(save)!==JSON.stringify(sett().prisma||{}))put({...sett(),prisma:save});
+    const rows=c.rows.filter((r,i)=>!prs.off.has(i)&&(r.commessa||r.attivita)).map(r=>({commessa:r.commessa,attivita:r.attivita,hours:prRowH(r,b2,n2)}));
+    if(!rows.length&&!save.fill)return 'Spunta almeno una riga da mettere nel report.';
+    const blob=new Blob([prismaXlsx({year:yy,month:mm-1,person:c.person,rows,fill:save.fill,round:c.round})],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}),l=document.createElement('a');
+    l.href=URL.createObjectURL(blob);l.download=`Report Prisma ${prs.ym}.xlsx`;document.body.appendChild(l);l.click();setTimeout(()=>{URL.revokeObjectURL(l.href);l.remove()},2000);
+    status('Report Prisma scaricato.');return 'keep'})}
+/* ---------- confronto di una copia in conflitto con l'originale ---------- */
+const CF_LBL={inizio:'Inizio',sessioni:'Sessioni',fine:'Fine',titolo:'Titolo',progetto:'Progetto',tag:'Tag',tags:'Tag',ambito:'Ambito',pianificata:'Pianificata',fino:'Fino al',tipo:'Tipo',autore:'Autore',body:'Testo'};
+const cfWhen=v=>{const t=parseTimeLocal(v);return t==null?String(v??''):fday(t,{day:'numeric',month:'short'})+' '+hm(t)};
+function parseTimeLocal(v){const m=String(v??'').match(/^(\d{4})-(\d\d)-(\d\d)[T ](\d\d):(\d\d)(?::(\d\d))?/);return m?new Date(+m[1],m[2]-1,+m[3],+m[4],+m[5],+(m[6]||0)).getTime():null}
+const cfSess=v=>(Array.isArray(v)?v:[]).map(x=>Array.isArray(x)?x:[x&&x.inizio,x&&x.fine]);
+function cfShow(k,v){if(v===undefined||v===null||v==='')return '<span class="mute">—</span>';
+  if(k==='sessioni')return cfSess(v).map(([a,b])=>`${esc(cfWhen(a))} → ${b?esc(hm(parseTimeLocal(b))):'<b>in corso</b>'}`).join('<br>')||'<span class="mute">—</span>';
+  if(k==='inizio'||k==='fine')return esc(cfWhen(v));
+  if(Array.isArray(v))return v.map(x=>esc(typeof x==='object'?JSON.stringify(x):String(x))).join(', ');
+  if(typeof v==='object')return esc(JSON.stringify(v));return esc(String(v))}
+// differenze riga per riga del testo (LCS): le righe solo da una parte sono evidenziate
+function cfDiff(a,b){const A=String(a||'').replace(/\s+$/,'').split('\n'),B=String(b||'').replace(/\s+$/,'').split('\n');
+  if(A.length*B.length>400000)return [A.map(l=>[0,l]),B.map(l=>[0,l])];
+  const n=A.length,m=B.length,L=[...Array(n+1)].map(()=>new Uint16Array(m+1));
+  for(let i=n-1;i>=0;i--)for(let j=m-1;j>=0;j--)L[i][j]=A[i]===B[j]?L[i+1][j+1]+1:Math.max(L[i+1][j],L[i][j+1]);
+  const ra=[],rb=[];let i=0,j=0;while(i<n||j<m){if(i<n&&j<m&&A[i]===B[j]){ra.push([0,A[i++]]);rb.push([0,B[j++]])}else if(j>=m||(i<n&&L[i+1][j]>=L[i][j+1]))ra.push([1,A[i++]]);else rb.push([1,B[j++]])}
+  return [ra,rb]}
+// unione dei due testi: le righe comuni una volta sola, quelle diverse di tutte e due le versioni al loro posto
+function cfMerge(a,b){const [ra,rb]=cfDiff(a,b),out=[];let i=0,j=0;
+  while(i<ra.length||j<rb.length){if(i<ra.length&&ra[i][0]){out.push(ra[i++][1]);continue}if(j<rb.length&&rb[j][0]){out.push(rb[j++][1]);continue}if(i<ra.length){out.push(ra[i][1]);i++;j++}else j++}
+  return out.join('\n')+'\n'}
+const cfTxt=r=>r.length&&!(r.length===1&&r[0][1]==='')?r.map(([d,l])=>`<div class="${d?'cfd':''}">${esc(l)||'&nbsp;'}</div>`).join(''):'<span class="mute">—</span>';
+function cfDur(ss){let t=0;for(const [a,b] of cfSess(ss)){const x=parseTimeLocal(a),y=parseTimeLocal(b);if(x!=null&&y!=null&&y>x)t+=y-x}return t}
+async function cfOpen(path){const pr=await vault.conflictPair(path);if(!pr){status('Non trovo l’originale di questa copia.');return}
+  const name=path.split('/').pop();
+  if(pr.original==null){modal(`<h2>Copia in conflitto</h2><p class="small">L’originale non c’è più: la copia è l’unica versione rimasta.</p><div class="row"><button type="button" data-a="cfkeep" data-v="b">Usala come originale</button><button type="button" class="ghost" data-a="close">Chiudi</button></div>`,null);$('#box').dataset.cf=path;$('#box').dataset.cfb=pr.copy||'';return}
+  if(!(pr.copy||'').trim()){modal(`<h2>Copia in conflitto</h2><p class="small">La copia <b>${esc(name)}</b> è vuota (uno scaricamento interrotto): non c’è niente da perdere.</p><div class="row"><button type="button" data-a="cfkeep" data-v="a">Elimina la copia</button><button type="button" class="ghost" data-a="close">Chiudi</button></div>`,null);$('#box').dataset.cf=path;return}
+  const A=parseMd(pr.original),B=parseMd(pr.copy),fa=A.fm||{},fb=B.fm||{};
+  const keys=[...new Set([...Object.keys(fa),...Object.keys(fb)])].filter(k=>k!=='durata');
+  const same=(x,y)=>JSON.stringify(x??null)===JSON.stringify(y??null);
+  const diffK=keys.filter(k=>!same(fa[k],fb[k])),bodyDiff=String(A.body||'').trim()!==String(B.body||'').trim();
+  const pick=(k,both)=>`<div class="cfpick" role="radiogroup" aria-label="${esc(CF_LBL[k]||k)}"><label><input type="radio" name="${esc(k)}" value="a" checked>Originale</label><label><input type="radio" name="${esc(k)}" value="b">Copia</label>${both?`<label><input type="radio" name="${esc(k)}" value="ab">Tutte e due</label>`:''}</div>`;
+  const row=k=>`<div class="cfk">${esc(CF_LBL[k]||k)}</div><div class="cfv">${cfShow(k,fa[k])}</div><div class="cfv">${cfShow(k,fb[k])}</div>${pick(k,k==='sessioni'||k==='tag'||k==='tags')}`;
+  const [da,db]=cfDiff(A.body,B.body);
+  const t=fa.titolo||fb.titolo||'Senza titolo';
+  modal(`<h2>Confronta: ${esc(t)}</h2>
+    <p class="small mute" style="margin:0">Due dispositivi hanno cambiato questa entry nello stesso momento. Per ogni differenza scegli quale versione tenere; quello che è uguale resta com’è.</p>
+    ${!diffK.length&&!bodyDiff?`<p class="small"><b>Le due versioni dicono la stessa cosa</b>: puoi eliminare la copia senza perdere niente.</p>`:`<div class="cfgrid"><div></div><div class="cfh">Originale</div><div class="cfh">Copia</div>
+      ${diffK.map(row).join('')}
+      ${bodyDiff?`<div class="cfk">Testo</div><div class="cfv cft">${cfTxt(da)}</div><div class="cfv cft">${cfTxt(db)}</div>${pick('body',true)}`:''}</div>`}
+    <p class="small mute" style="margin:0">${keys.length-diffK.length} ${keys.length-diffK.length===1?'proprietà uguale':'proprietà uguali'}${bodyDiff?'':' e testo uguale'}. «Tutte e due» unisce sessioni, tag o righe del testo (per la stessa sessione vale la fine più tarda).</p>
+    <div class="row">${diffK.length||bodyDiff?'<button>Salva le scelte</button><button type="button" class="ghost" data-a="cfkeep" data-v="a">Tieni l’originale</button><button type="button" class="ghost" data-a="cfkeep" data-v="b">Tieni la copia</button>':'<button type="button" data-a="cfkeep" data-v="a">Elimina la copia</button>'}<button type="button" class="ghost" data-a="close">Annulla</button></div>`,
+  async f=>{const fm={};
+    for(const k of keys){const c=diffK.includes(k)?f[k]:'a';
+      if(c==='ab'){if(k==='sessioni'){const m=new Map();[...cfSess(fa[k]),...cfSess(fb[k])].forEach(([x,y])=>{const o=m.get(x);if(!o||(!o[1]&&y)||(o[1]&&y&&(parseTimeLocal(y)||0)>(parseTimeLocal(o[1])||0)))m.set(x,[x,y||null])});fm[k]=[...m.values()].sort((p,q)=>(parseTimeLocal(p[0])||0)-(parseTimeLocal(q[0])||0)).map(([x,y])=>y?[x,y]:[x])}
+        else fm[k]=[...new Set([...(Array.isArray(fa[k])?fa[k]:fa[k]?[fa[k]]:[]),...(Array.isArray(fb[k])?fb[k]:fb[k]?[fb[k]]:[])])]}
+      else{const v=(c==='b'?fb:fa)[k];if(v!==undefined)fm[k]=v}
+      if(k==='sessioni'&&('durata' in fa||'durata' in fb)){const d=cfDur(fm.sessioni);if(d)fm.durata=fdur(d)}}
+    const bc=bodyDiff?f.body:'a',body=bc==='b'?B.body:bc==='ab'?cfMerge(A.body,B.body):A.body;
+    await cfDone(path,writeMd(fm,body))});
+  $('#box').dataset.cf=path;$('#box').dataset.cfb=pr.copy}
+async function cfDone(path,text){await vault.resolveConflict(path,text);VER++;warnBadge();render();status(text==null?'Copia eliminata: resta l’originale.':'Versione salvata; la copia in conflitto è stata eliminata.')}
 function modal(html,fn){$('#box').innerHTML=html;onSub=fn;$('#ov').classList.add('on');setTimeout(()=>{const f=$('#box').querySelector('[autofocus],input:not([type=hidden]),textarea');f&&f.focus()},30)}
 function close(){$('#ov').classList.remove('on','full','reading');onSub=null;rdCur=null}
 const sesRow=(i,s,e)=>`<div class="row ses" data-i="${i}"><input type="date" name="sd${i}" value="${dkey(s)}" style="width:auto" aria-label="Data"><input type="time" name="ss${i}" value="${hm(s)}" style="width:auto" required aria-label="Inizio"><span>–</span><input type="time" name="se${i}" value="${e?hm(e):''}" style="width:auto" aria-label="Fine"${e?'':' placeholder="in corso"'}><button type="button" class="ghost" data-a="sesdel" aria-label="Togli sessione">×</button></div>`;
@@ -1388,7 +1481,7 @@ document.addEventListener('click',ev=>{const b=ev.target.closest('[data-a]');if(
    tkprev:()=>{day=dkey(addDays(fromKey(day),tk.mode==='week'?-7:-1));render()},tknext:()=>{day=dkey(addDays(fromKey(day),tk.mode==='week'?7:1));render()},
    tkpick:()=>{const i=$('#dpick');try{i.showPicker()}catch(e){i.focus();i.click()}},
    tktab:()=>{tk.tab=b.dataset.v;saveTk();render()},tkday:()=>{day=b.dataset.d;if(tk.mode==='week'){tk.mode='day';tk.tab='cal';saveTk()}render()},
-   closeday:()=>closeDay(b.dataset.d),teamnew:createTeamDialog,teamopen:joinTeamDialog,teamjoin:()=>joinTeam(b.dataset.p),teammembers:()=>membersDialog(teamOf(b.dataset.id)),teamforget:()=>forgetTeam(teamOf(b.dataset.id)),who:()=>{who=who==='team'?'io':'team';try{localStorage.setItem('aika-chi',who)}catch(e){}VER++;whoBadge();render()},gowarn:()=>{location.hash='impostazioni';setTimeout(()=>{const e=document.querySelector('#view .echo');e&&e.scrollIntoView({block:'start'})},60)},tkmodeset:()=>{tk.mode=b.dataset.v;saveTk();render()},gcol:()=>{const f=$('#box');f.querySelector('[name=c]').value=b.dataset.v||'#000000';if(!b.dataset.v){const [by,k]=JSON.parse(f.dataset.gk);const st=sett(),c={client:{},ambito:{},tag:{},...(st.colors||{})},key={committente:'client',ambito:'ambito',tag:'tag'}[by];c[key]={...c[key]};delete c[key][k];put({...st,colors:c});close();return}f.requestSubmit()},tkcol:()=>editGroupColor(b.dataset.by,b.dataset.k),cclean:async()=>{const r=await vault.cleanConflicts();render();status(r.removed?`Eliminate ${r.removed} copie uguali all’originale${r.left?`; ne restano ${r.left} con differenze da controllare`:''}.`:'Nessuna copia è uguale all’originale: vanno controllate a mano.')},ppopen:()=>{const w=b.closest('.pp');if(ppCur&&ppCur.wrap===w)ppClose();else ppOpen(w)},rpop:()=>{rpop=!rpop;render();if(rpop)setTimeout(()=>{const i=$('#rstart');i&&i.focus()},0)},rback:()=>{const r=running();if(r)setRunStart(r.start-(+b.dataset.v)*60000);render()},md:()=>{const t=b.closest('form,label,div').querySelector('textarea')||$('#nt');if(t)mdApply(t,b.dataset.v)},skin:()=>{setSkin(b.dataset.v);render()},tinta:()=>{setTinta(b.dataset.v,true);render()},
+   closeday:()=>closeDay(b.dataset.d),teamnew:createTeamDialog,teamopen:joinTeamDialog,teamjoin:()=>joinTeam(b.dataset.p),teammembers:()=>membersDialog(teamOf(b.dataset.id)),teamforget:()=>forgetTeam(teamOf(b.dataset.id)),who:()=>{who=who==='team'?'io':'team';try{localStorage.setItem('aika-chi',who)}catch(e){}VER++;whoBadge();render()},gowarn:()=>{location.hash='impostazioni';setTimeout(()=>{const e=document.querySelector('#view .echo');e&&e.scrollIntoView({block:'start'})},60)},tkmodeset:()=>{tk.mode=b.dataset.v;saveTk();render()},gcol:()=>{const f=$('#box');f.querySelector('[name=c]').value=b.dataset.v||'#000000';if(!b.dataset.v){const [by,k]=JSON.parse(f.dataset.gk);const st=sett(),c={client:{},ambito:{},tag:{},...(st.colors||{})},key={committente:'client',ambito:'ambito',tag:'tag'}[by];c[key]={...c[key]};delete c[key][k];put({...st,colors:c});close();return}f.requestSubmit()},tkcol:()=>editGroupColor(b.dataset.by,b.dataset.k),prisma:()=>{prs=null;prismaOpen()},prrow:()=>{prRead();prs.cfg.rows.push({commessa:'',attivita:'',projects:[]});prismaOpen()},prdel:()=>{prRead();const i=+b.dataset.i;prs.cfg.rows.splice(i,1);prs.off=new Set([...prs.off].filter(k=>k!==i).map(k=>k>i?k-1:k));prismaOpen()},pradd:()=>{prRead();const p=list('project').find(x=>x.name===b.dataset.n);prs.cfg.rows.push({commessa:p&&p.code||'',attivita:'',projects:[b.dataset.n]});prismaOpen()},cfopen:()=>cfOpen(b.dataset.p),cfkeep:async()=>{const f=$('#box'),p=f.dataset.cf;close();await cfDone(p,b.dataset.v==='b'?f.dataset.cfb||null:null)},cclean:async()=>{const r=await vault.cleanConflicts();render();status(r.removed?`Eliminate ${r.removed} copie uguali all’originale${r.left?`; ne restano ${r.left} con differenze da controllare`:''}.`:'Nessuna copia è uguale all’originale: vanno controllate a mano.')},ppopen:()=>{const w=b.closest('.pp');if(ppCur&&ppCur.wrap===w)ppClose();else ppOpen(w)},rpop:()=>{rpop=!rpop;render();if(rpop)setTimeout(()=>{const i=$('#rstart');i&&i.focus()},0)},rback:()=>{const r=running();if(r)setRunStart(r.start-(+b.dataset.v)*60000);render()},md:()=>{const t=b.closest('form,label,div').querySelector('textarea')||$('#nt');if(t)mdApply(t,b.dataset.v)},skin:()=>{setSkin(b.dataset.v);render()},tinta:()=>{setTinta(b.dataset.v,true);render()},
    wprev:()=>{wk=addDays(wk,-7);render()},wnext:()=>{wk=addDays(wk,7);render()},wnow:()=>{wk=monday(Date.now());render()},
    padd:()=>editPlan(b.dataset.d),
    pstart:async()=>{if(await startTimer({id,go:1}))location.hash='tracker'},
@@ -1470,7 +1563,9 @@ document.addEventListener('submit',async ev=>{ev.preventDefault();const f=ev.tar
   if(f.dataset.f==='padd'){const n=o.n.trim();if(list('project').some(p=>low(p.name)===low(n)&&(p.vault||'')===(o.v||''))){status('Esiste già un progetto con questo nome.');return}put({id:uid('p'),kind:'project',name:n,code:(o.c||'').trim(),ambito:(o.s||'').trim()||'lavoro',color:PAL[list('project').length%PAL.length],...(o.v?{vault:o.v}:{})})}});
 let rqT=0;document.addEventListener('input',ev=>{if(ev.target.id==='rq'){clearTimeout(rqT);const v=ev.target.value;rqT=setTimeout(()=>{rfil.q=v.trim();ropen.clear();const el=$('#rq'),pos=el&&el.selectionStart;$('#view').innerHTML=V[view]();const n=$('#rq');if(n){n.focus();try{n.setSelectionRange(pos,pos)}catch(e){}}},250);return}
   if(ev.target.id==='rfq'){const q=low(ev.target.value);document.querySelectorAll('.rfi').forEach(l=>l.hidden=!!q&&!l.dataset.l.includes(q));return}
-  if(ev.target.id==='tinta'){setTinta(ev.target.value,false);document.querySelectorAll('.skins button').forEach(x=>x.classList.toggle('on',x.dataset.v==='pastello'))}
+  if(ev.target.id==='prym'){prRead();prs.off=null;prismaOpen();return}
+  if(/^(inc_\d+|fon)$/.test(ev.target.name||'')&&ev.target.closest('.prrow'))ev.target.closest('.prrow').classList.toggle('off',!ev.target.checked);
+  if(ev.target.id==='tinta'){setTinta(ev.target.value,false);document.querySelectorAll('.skins button').forEach(x=>x.classList.toggle('on',x.dataset.v===skin))}
   if(ev.target.classList.contains('tkin')){tkDraft.t=ev.target.value;const p=recent().get(ev.target.value);if(p!==undefined&&(!p||docs[p])){tkDraft.p=p;ppSet(ev.target.form.querySelector('.pp'),p)}}
   if(ev.target.id==='dq'){df.q=ev.target.value;dlimit=60;dFill()}});
 document.addEventListener('change',ev=>{const t=ev.target;

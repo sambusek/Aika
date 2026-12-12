@@ -205,6 +205,23 @@ riepilogo_claude:
   escludi: [privato]
 ```
 
+## Report Prisma (`report_prisma:` in aika.md)
+
+Il pulsante «Report Prisma» nel Report scarica un foglio Excel del mese nello stile del WebTS: una riga per commessa, sotto le sue attività, una colonna per giorno, il totale per riga e per giorno. Ogni riga dice in quale commessa e attività confluiscono le ore di uno o più progetti di Aika (per nome). Le righe con lo stesso testo di `commessa` stanno nello stesso gruppo. Il `completamento` (facoltativo) aggiunge una riga che porta ogni giorno feriale, e ogni giorno con ore, a `ore_giorno`. `arrotonda`: `ora` (predefinito), `mezz` o `no`.
+
+```yaml
+report_prisma:
+  persona: SULLAM MAURO
+  righe:
+    - commessa: C26-0060 - SALESFORCE.COM ITALY S.R.L.
+      attivita: C1T150 CONSTRUCTION MANAGEMENT
+      progetti: [Salesforce]
+  completamento:
+    commessa: A$$_0002 - Assenze
+    attivita: Z99 A completamento TS
+    ore_giorno: 12
+```
+
 ## Vault di team
 
 Un vault di team è una normale cartella di vault (stesso formato) condivisa su Dropbox con i colleghi. Aika può tenerne aperti più d'uno insieme al vault personale.
@@ -225,6 +242,8 @@ membri:
 - Ruoli: l'amministratore modifica tutto (entry dei colleghi, progetti, membri); il membro registra e modifica solo le proprie entry; il lettore vede soltanto. I ruoli valgono in Aika: per impedire davvero le modifiche a un lettore, gli si condivide la cartella su Dropbox in sola lettura.
 
 ## Note sulla sincronizzazione tra dispositivi
+
+Copie in conflitto: in Impostazioni «Confronta» mette fianco a fianco l'originale e la copia (solo le proprietà diverse e le righe del testo cambiate). Per ogni differenza si sceglie l'originale, la copia o, per sessioni, tag e testo, tutte e due; Aika riscrive l'originale (con `durata` ricalcolata) ed elimina la copia.
 
 Aprire il vault non riscrive `aika.md`: se una entry cita un progetto che in `aika.md` non c'è (per esempio perché la configurazione non è ancora arrivata da Dropbox), Aika lo usa in memoria e lo scrive in `aika.md` solo quando modifichi la configurazione. Così due dispositivi non si contendono lo stesso file.
 

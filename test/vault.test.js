@@ -263,6 +263,23 @@ test('copie in conflitto: si tolgono solo quelle uguali all’originale', async 
   assert.ok(tree(root).includes('261204-100000 (copia in conflitto di Aika 2026-12-04 1002).md'));
 });
 
+test('copia in conflitto risolta a mano: si tiene una versione e la copia sparisce', async () => {
+  const root = new FakeDir();
+  const C = '261204-100000 (copia in conflitto di Aika 2026-12-04 1002).md';
+  await put(root, '261204-100000.md', '---\ninizio: 2026-12-04T10:00:00\ntitolo: B\n---\n');
+  await put(root, C, '---\ninizio: 2026-12-04T10:00:00\ntitolo: B diverso\n---\n');
+  const docs = {}, v = new Vault(root, docs); await v.load();
+  const saved = []; v.onSaved = p => saved.push(...p);
+  const pair = await v.conflictPair(C);
+  assert.equal(pair.orig, '261204-100000.md');
+  assert.match(pair.copy, /B diverso/); assert.match(pair.original, /titolo: B\n/);
+  await v.resolveConflict(C, pair.copy);
+  assert.equal(v.conflicts.length, 0);
+  assert.ok(!tree(root).includes(C));
+  assert.equal(docs['261204-100000'].title, 'B diverso');
+  assert.deepEqual(saved, ['261204-100000.md']);
+});
+
 test('colori per committente, ambito e tag in aika.md', async () => {
   const root = new FakeDir();
   await put(root, 'aika.md', '---\nprogetti:\n  - nome: Salesforce\n    committente: Il Prisma\ncolori:\n  committenti:\n    Il Prisma: "#7048e8"\n  ambiti:\n    privato: "#f08c00"\n    attivismo politico: "rosso"\n---\n');
@@ -373,4 +390,14 @@ test('vault per anno e mese: entry e allegati in AAAA/AAAA-MM, riorganizzazione,
   await root2.removeEntry('251103-090000.md'); await put(root2, '2025/2025-11/251103-090000.md', '---\ninizio: 2025-11-03T09:00:00\ntitolo: Da spostare\n---\n');
   await v2.rescan();
   assert.equal(d2['251103-090000'] && d2['251103-090000'].title, 'Da spostare');
+});
+
+test('report Prisma in aika.md: righe, completamento, arrotondamento', async () => {
+  const root = new FakeDir();
+  await put(root, 'aika.md', '---\nprogetti:\n  - nome: Salesforce\n    committente: Il Prisma\nreport_prisma:\n  persona: SULLAM MAURO\n  righe:\n    - commessa: C26-0060 - SALESFORCE\n      attivita: C1T150 CONSTRUCTION MANAGEMENT\n      progetti: [Salesforce]\n  completamento:\n    commessa: A$$_0002 - Assenze\n    attivita: Z99 A completamento TS\n    ore_giorno: 12\n---\n');
+  const docs = {}, v = new Vault(root, docs); await v.load();
+  assert.deepEqual(docs.settings.prisma, { person: 'SULLAM MAURO', round: 'ora', rows: [{ commessa: 'C26-0060 - SALESFORCE', attivita: 'C1T150 CONSTRUCTION MANAGEMENT', projects: ['Salesforce'] }], fill: { commessa: 'A$$_0002 - Assenze', attivita: 'Z99 A completamento TS', ore: 12 } });
+  docs.settings = { ...docs.settings, prisma: { ...docs.settings.prisma, round: 'mezz' } }; v.save(docs.settings); await v.flush();
+  const txt = await get(root, 'aika.md');
+  assert.match(txt, /report_prisma:\n  persona: SULLAM MAURO\n  arrotonda: mezz\n  righe:\n    - commessa: C26-0060 - SALESFORCE\n      attivita: C1T150 CONSTRUCTION MANAGEMENT\n      progetti: \[Salesforce\]\n  completamento:\n/);
 });

@@ -288,6 +288,24 @@ export class Vault {
     return { removed, left: this.conflicts.length };
   }
 
+  // risoluzione a mano di una copia in conflitto: testo dell'originale e della copia
+  conflictOrig(path) { const o = path.replace(/\s*\((?:[^)]*conflicted copy[^)]*|[^)]*copia in conflitto[^)]*)\)/i, ''); return o === path ? null : o; }
+  async conflictPair(path) {
+    await this.flush();
+    const orig = this.conflictOrig(path); if (!orig) return null;
+    const rd = async p => { try { return await (await readFile(this.root, p)).text(); } catch (e) { return null; } };
+    return { path, orig, copy: await rd(path), original: await rd(orig) };
+  }
+  // text = testo da scrivere nell'originale (null: si tiene l'originale com'è); la copia si toglie sempre
+  async resolveConflict(path, text) {
+    await this.flush();
+    const orig = this.conflictOrig(path); if (!orig) return false;
+    if (text != null) { await writeFile(this.root, orig, new TextEncoder().encode(text)); this.onSaved && this.onSaved([orig]); }
+    await removeFile(this.root, path);
+    await this.rescan();
+    return true;
+  }
+
   // ---------- schizzi e immagini (nella radice del vault, accanto alle entry) ----------
   // file di testo liberi nella cartella principale (es. comandi.md): letti e scritti così come sono
   async readText(name) { await this.busy; try { return await (await readFile(this.root, name)).text(); } catch (e) { return null; } }
