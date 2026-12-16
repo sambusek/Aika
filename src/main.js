@@ -433,15 +433,19 @@ const I_PLUS='<path d="M12 5v14M5 12h14"/>',I_NOTE='<circle cx="12" cy="12" r="7
 // titoli recenti per riprendere un'attività scrivendone l'inizio
 const recent=memo(()=>{const m=new Map();for(const e of list('entry').filter(e=>e.title&&(e.sessions||[]).length&&visible(e)).sort((a,b)=>b.at-a.at)){if(!m.has(e.title))m.set(e.title,e.project);if(m.size>=200)break}return m});
 
-let rpop=false;
+let rpop=false,rDraft=null;
 // orario di inizio del tempo in corso, modificabile mentre scorre (come in Toggl)
-function rPop(r){return `<div class="tkpop" role="dialog" aria-label="Inizio del tempo in corso"><div class="grid2"><label>Inizio<input type="time" id="rstart" value="${hm(r.start)}"></label><label>Giorno<input type="date" id="rday" value="${dkey(r.start)}" max="${dkey(Date.now())}"></label></div>
+function rPop(r){const v=rDraft||{h:hm(r.start),d:dkey(r.start)};return `<div class="tkpop" role="dialog" aria-label="Inizio del tempo in corso"><div class="grid2"><label>Inizio<input type="time" id="rstart" value="${esc(v.h)}"></label><label>Giorno<input type="date" id="rday" value="${esc(v.d)}" max="${dkey(Date.now())}"></label></div>
   <div class="row"><span class="small mute">Indietro di</span>${[5,15,30,60].map(m=>`<button type="button" class="ghost sm" data-a="rback" data-v="${m}">${m<60?m+' min':'1 h'}</button>`).join('')}</div>
-  <p class="small mute" style="margin:0">Fine: in corso.</p></div>`}
+  <div class="row" style="justify-content:space-between"><span class="small mute">Fine: in corso.</span><button type="button" class="sm" data-a="rok">Applica</button></div></div>`}
+// l'orario scritto resta una bozza finché non si conferma (Applica, Invio, clic fuori, uscita dal campo):
+// niente salvataggi a metà mentre si digita e niente valori persi se la vista si ridisegna
+function rDraftTime(){if(!rDraft||!rDraft.h||!rDraft.d)return null;const t=new Date(rDraft.d+'T'+rDraft.h).getTime();return isNaN(t)?null:t}
+function rCommit(){const ns=rDraftTime(),r=running();rDraft=null;if(ns==null||!r)return;if(Math.floor(ns/60000)===Math.floor(r.start/60000))return;setRunStart(ns)}
 function setRunStart(ns){const r=running();if(!r)return;const e=docs[r.id];if(!e)return;const ss=e.sessions||[],i=ss.findIndex(s=>!s[1]);if(i<0)return;
   if(!(ns<Date.now()))return status('L’inizio deve essere prima di adesso.');
   const prev=ss[i-1];if(prev&&ns<prev[1])return status(`L’inizio non può andare prima della fine della sessione precedente (${hm(prev[1])}).`);
-  const old=ss[i][0];put({...e,sessions:ss.map((x,j)=>j===i?[ns,null]:x),...(e.at===old?{at:ns}:{})});status('Inizio spostato alle '+hm(ns)+(dkey(ns)!==dkey(Date.now())?' di '+fday(ns):'')+'.')}
+  const old=ss[i][0];put({...e,sessions:ss.map((x,j)=>j===i?[ns,null]:x),...(i===0||Math.floor(e.at/60000)===Math.floor(old/60000)?{at:ns}:{})});status('Inizio spostato alle '+hm(ns)+(dkey(ns)!==dkey(Date.now())?' di '+fday(ns):'')+'.')}
 /* scelta del progetto con ricerca (come in Toggl): più parole, nel nome, nel committente o nella commessa */
 let tkDraft={t:'',p:''},ppCur=null;
 const I_DOWN='<path d="M7 10l5 5 5-5"/>';
@@ -611,7 +615,7 @@ document.addEventListener('pointerup',()=>{const d=drag;if(!d)return;drag=null;c
   const na=d.kind==='move'?d.na:d.s0,nb=d.kind==='move'?d.nb:d.nb;
   if(na==null||(na===d.s0&&nb===d.s1)){render();return}
   const ss=e.sessions.map((s,j)=>j===d.i?[na,s[1]?nb:null]:s);
-  put({...e,sessions:ss,...(e.at===d.s0?{at:na}:{})});status(`Spostato: ${hm(na)}–${nb?hm(nb):'in corso'}${dkey(na)!==dkey(d.s0)?' di '+fday(na):''}.`)});
+  put({...e,sessions:ss,...(d.i===0||Math.floor(e.at/60000)===Math.floor(d.s0/60000)?{at:Math.min(...ss.map(x=>x[0]))}:{})});status(`Spostato: ${hm(na)}–${nb?hm(nb):'in corso'}${dkey(na)!==dkey(d.s0)?' di '+fday(na):''}.`)});
 document.addEventListener('pointercancel',()=>{if(!drag)return;const d=drag;drag=null;clearTimeout(d.timer);if(d.live){d.g&&d.g.remove();render()}});
 // dopo un trascinamento il clic non apre la entry
 document.addEventListener('click',ev=>{if(Date.now()-dragEnd<350&&ev.target.closest('.tkcol')){ev.stopPropagation();ev.preventDefault()}},true);
@@ -1298,6 +1302,11 @@ async function cfDone(path,text){await vault.resolveConflict(path,text);VER++;wa
 function modal(html,fn){$('#box').innerHTML=html;onSub=fn;$('#ov').classList.add('on');setTimeout(()=>{const f=$('#box').querySelector('[autofocus],input:not([type=hidden]),textarea');f&&f.focus()},30)}
 function close(){$('#ov').classList.remove('on','full','reading');onSub=null;rdCur=null}
 const sesRow=(i,s,e)=>`<div class="row ses" data-i="${i}"><input type="date" name="sd${i}" value="${dkey(s)}" style="width:auto" aria-label="Data"><input type="time" name="ss${i}" value="${hm(s)}" style="width:auto" required aria-label="Inizio"><span>–</span><input type="time" name="se${i}" value="${e?hm(e):''}" style="width:auto" aria-label="Fine"${e?'':' placeholder="in corso"'}><button type="button" class="ghost" data-a="sesdel" aria-label="Togli sessione">×</button></div>`;
+// l'inizio della prima sessione (la più presto) si riporta subito su Data e Ora generali dell'entry
+function sesSyncAt(){const box=$('#box'),on=$('#tson');if(!box||!on||!on.checked)return;let best=null;
+  for(const r of box.querySelectorAll('#seslist .ses')){const i=r.dataset.i,d=box.querySelector(`[name=sd${i}]`).value,h=box.querySelector(`[name=ss${i}]`).value;if(!d||!h)continue;const t=new Date(d+'T'+h).getTime();if(!isNaN(t)&&(best==null||t<best.t))best={t,d,h}}
+  if(!best)return;const fd=box.querySelector('[name=d]'),fh=box.querySelector('[name=h]');if(fd&&fd.value!==best.d)fd.value=best.d;if(fh&&fh.value!==best.h)fh.value=best.h}
+for(const k of ['input','change'])document.addEventListener(k,ev=>{const t=ev.target;if(t.name&&/^s[sd]\d+$/.test(t.name)&&t.closest('#seslist'))sesSyncAt()});
 // e: entry esistente, oppure null per una nuova (withTime: con una sessione già pronta)
 const mdBar=()=>`<span class="mdbar" role="toolbar" aria-label="Formattazione"><button type="button" data-a="md" data-v="b" title="Grassetto (Ctrl+B)" aria-label="Grassetto"><b>G</b></button><button type="button" data-a="md" data-v="i" title="Corsivo (Ctrl+I)" aria-label="Corsivo"><i>C</i></button><button type="button" data-a="md" data-v="s" title="Barrato" aria-label="Barrato"><s>S</s></button><button type="button" data-a="md" data-v="ul" title="Elenco a trattini" aria-label="Elenco a trattini">${svgi('<path d="M9 7h11M9 12h11M9 17h11M4.5 7h1M4.5 12h1M4.5 17h1"/>')}</button><button type="button" data-a="md" data-v="task" title="Cosa da fare (casella)" aria-label="Cosa da fare">${svgi('<rect x="4" y="4" width="16" height="16" rx="2"/><path d="M8 12l3 3 5-6"/>')}</button></span>`;
 // formattazione nel testo: avvolge la selezione con i segni Markdown, o li toglie se ci sono già
@@ -1396,12 +1405,14 @@ function editEntry(e,withTime,pre){const isNew=!e,now=Date.now();
     ${(()=>{const other=Object.entries(e.fields||{}).filter(([k])=>!defs().entry.some(d=>d.name===k));return other.length?`<p class="small mute edhint">Altre proprietà: ${other.map(([k,v])=>esc(k)+': '+esc(fstr(v))).join(' · ')}</p>`:''})()}
     ${isNew?'':ctxHtml(dkey(e.at),{...e,start:e.at})}
    </details></div>`,
-  f=>{const t0=f.d===dkey(e.at)&&f.h===hm(e.at)?e.at:new Date(f.d+'T'+f.h).getTime();if(isNaN(t0))return 'Data o ora non valida';
+  f=>{let t0=f.d===dkey(e.at)&&f.h===hm(e.at)?e.at:new Date(f.d+'T'+f.h).getTime();if(isNaN(t0))return 'Data o ora non valida';
     const rows=[...document.querySelectorAll('#seslist .ses')].map(r=>r.dataset.i),ss=[];
     for(const i of rows){const d=f['sd'+i],o=(e.sessions||[])[+i];let a=new Date(d+'T'+f['ss'+i]).getTime();if(isNaN(a))return 'Sessione non valida';let b=f['se'+i]?new Date(d+'T'+f['se'+i]).getTime():null;if(b!==null&&b<=a)b=addDays(b,1);
       // orari non toccati: si tengono quelli originali (con i secondi), così aprire e chiudere l'editor non cambia il file e non crea conflitti
       if(o&&Math.floor(a/60000)===Math.floor(o[0]/60000))a=o[0];if(o&&o[1]&&b!==null&&Math.floor(b/60000)===Math.floor(o[1]/60000))b=o[1];ss.push([a,b])}
     ss.sort((x,y)=>x[0]-y[0]);
+    // ora generale uguale (al minuto) all'inizio della prima sessione: si tiene quello esatto
+    if($('#tson').checked&&ss.length&&Math.floor(t0/60000)===Math.floor(ss[0][0]/60000))t0=ss[0][0];
     if(ss.slice(0,-1).some(s=>!s[1]))return 'Solo l’ultima sessione può essere ancora in corso';
     const open=ss.length&&!ss[ss.length-1][1];const r=running();
     if(open&&r&&r.id!==e.id)return 'C’è già un tempo in corso su un’altra entry: indica l’ora di fine.';
@@ -1467,11 +1478,12 @@ window.addEventListener('hashchange',route);
 document.addEventListener('click',ev=>{const b=ev.target.closest('[data-a]');if(!b)return;const a=b.dataset.a,id=b.dataset.id;
   if(b.tagName==='A'||b.tagName==='BUTTON')ev.preventDefault();
   const act={
-   stop:()=>{rpop=false;stopRunning()},
+   stop:()=>{rpop=false;rDraft=null;stopRunning()},
+   rok:()=>{rCommit();rpop=false;render()},
    edit:()=>{close();if(docs[id])editEntry(docs[id])},new:()=>editEntry(null,true),newnote:()=>editEntry(null,false),
    resume:()=>{close();startTimer({id,go:view!=='tracker'}).then(ok=>{if(ok&&view!=='tracker')location.hash='tracker'})},
-   sesadd:()=>{const l=$('#seslist'),i=Math.max(-1,...[...l.querySelectorAll('.ses')].map(x=>+x.dataset.i))+1,f=$('#box'),d=f.querySelector('[name=d]').value||day,n=Date.now(),s=d===dkey(n)?n-H:at(fromKey(d),'09:00');l.insertAdjacentHTML('beforeend',sesRow(i,s,s+H))},
-   sesdel:()=>{b.closest('.ses').remove()},
+   sesadd:()=>{const l=$('#seslist'),i=Math.max(-1,...[...l.querySelectorAll('.ses')].map(x=>+x.dataset.i))+1,f=$('#box'),d=f.querySelector('[name=d]').value||day,n=Date.now(),s=d===dkey(n)?n-H:at(fromKey(d),'09:00');l.insertAdjacentHTML('beforeend',sesRow(i,s,s+H));sesSyncAt()},
+   sesdel:()=>{b.closest('.ses').remove();sesSyncAt()},
    ctx:chooseCtx,ctxset:()=>{close();setCtx(b.dataset.k)},ctxadd:()=>editCtx(null),ctxedit:()=>editCtx(b.dataset.k),
    ctxdel:()=>{const st=sett(),c={...ctxs()};delete c[b.dataset.k];if(ctx===b.dataset.k)setCtx('completo');put({...st,contexts:c});close()},
    ruleadd:()=>editRule(null),ruleedit:()=>editRule(+b.dataset.i),ruledel:()=>{const st=sett(),rules=[...(st.rules||[])];rules.splice(+b.dataset.i,1);put({...st,rules});close()},
@@ -1481,7 +1493,7 @@ document.addEventListener('click',ev=>{const b=ev.target.closest('[data-a]');if(
    tkprev:()=>{day=dkey(addDays(fromKey(day),tk.mode==='week'?-7:-1));render()},tknext:()=>{day=dkey(addDays(fromKey(day),tk.mode==='week'?7:1));render()},
    tkpick:()=>{const i=$('#dpick');try{i.showPicker()}catch(e){i.focus();i.click()}},
    tktab:()=>{tk.tab=b.dataset.v;saveTk();render()},tkday:()=>{day=b.dataset.d;if(tk.mode==='week'){tk.mode='day';tk.tab='cal';saveTk()}render()},
-   closeday:()=>closeDay(b.dataset.d),teamnew:createTeamDialog,teamopen:joinTeamDialog,teamjoin:()=>joinTeam(b.dataset.p),teammembers:()=>membersDialog(teamOf(b.dataset.id)),teamforget:()=>forgetTeam(teamOf(b.dataset.id)),who:()=>{who=who==='team'?'io':'team';try{localStorage.setItem('aika-chi',who)}catch(e){}VER++;whoBadge();render()},gowarn:()=>{location.hash='impostazioni';setTimeout(()=>{const e=document.querySelector('#view .echo');e&&e.scrollIntoView({block:'start'})},60)},tkmodeset:()=>{tk.mode=b.dataset.v;saveTk();render()},gcol:()=>{const f=$('#box');f.querySelector('[name=c]').value=b.dataset.v||'#000000';if(!b.dataset.v){const [by,k]=JSON.parse(f.dataset.gk);const st=sett(),c={client:{},ambito:{},tag:{},...(st.colors||{})},key={committente:'client',ambito:'ambito',tag:'tag'}[by];c[key]={...c[key]};delete c[key][k];put({...st,colors:c});close();return}f.requestSubmit()},tkcol:()=>editGroupColor(b.dataset.by,b.dataset.k),prisma:()=>{prs=null;prismaOpen()},prrow:()=>{prRead();prs.cfg.rows.push({commessa:'',attivita:'',projects:[]});prismaOpen()},prdel:()=>{prRead();const i=+b.dataset.i;prs.cfg.rows.splice(i,1);prs.off=new Set([...prs.off].filter(k=>k!==i).map(k=>k>i?k-1:k));prismaOpen()},pradd:()=>{prRead();const p=list('project').find(x=>x.name===b.dataset.n);prs.cfg.rows.push({commessa:p&&p.code||'',attivita:'',projects:[b.dataset.n]});prismaOpen()},cfopen:()=>cfOpen(b.dataset.p),cfkeep:async()=>{const f=$('#box'),p=f.dataset.cf;close();await cfDone(p,b.dataset.v==='b'?f.dataset.cfb||null:null)},cclean:async()=>{const r=await vault.cleanConflicts();render();status(r.removed?`Eliminate ${r.removed} copie uguali all’originale${r.left?`; ne restano ${r.left} con differenze da controllare`:''}.`:'Nessuna copia è uguale all’originale: vanno controllate a mano.')},ppopen:()=>{const w=b.closest('.pp');if(ppCur&&ppCur.wrap===w)ppClose();else ppOpen(w)},rpop:()=>{rpop=!rpop;render();if(rpop)setTimeout(()=>{const i=$('#rstart');i&&i.focus()},0)},rback:()=>{const r=running();if(r)setRunStart(r.start-(+b.dataset.v)*60000);render()},md:()=>{const t=b.closest('form,label,div').querySelector('textarea')||$('#nt');if(t)mdApply(t,b.dataset.v)},skin:()=>{setSkin(b.dataset.v);render()},tinta:()=>{setTinta(b.dataset.v,true);render()},
+   closeday:()=>closeDay(b.dataset.d),teamnew:createTeamDialog,teamopen:joinTeamDialog,teamjoin:()=>joinTeam(b.dataset.p),teammembers:()=>membersDialog(teamOf(b.dataset.id)),teamforget:()=>forgetTeam(teamOf(b.dataset.id)),who:()=>{who=who==='team'?'io':'team';try{localStorage.setItem('aika-chi',who)}catch(e){}VER++;whoBadge();render()},gowarn:()=>{location.hash='impostazioni';setTimeout(()=>{const e=document.querySelector('#view .echo');e&&e.scrollIntoView({block:'start'})},60)},tkmodeset:()=>{tk.mode=b.dataset.v;saveTk();render()},gcol:()=>{const f=$('#box');f.querySelector('[name=c]').value=b.dataset.v||'#000000';if(!b.dataset.v){const [by,k]=JSON.parse(f.dataset.gk);const st=sett(),c={client:{},ambito:{},tag:{},...(st.colors||{})},key={committente:'client',ambito:'ambito',tag:'tag'}[by];c[key]={...c[key]};delete c[key][k];put({...st,colors:c});close();return}f.requestSubmit()},tkcol:()=>editGroupColor(b.dataset.by,b.dataset.k),prisma:()=>{prs=null;prismaOpen()},prrow:()=>{prRead();prs.cfg.rows.push({commessa:'',attivita:'',projects:[]});prismaOpen()},prdel:()=>{prRead();const i=+b.dataset.i;prs.cfg.rows.splice(i,1);prs.off=new Set([...prs.off].filter(k=>k!==i).map(k=>k>i?k-1:k));prismaOpen()},pradd:()=>{prRead();const p=list('project').find(x=>x.name===b.dataset.n);prs.cfg.rows.push({commessa:p&&p.code||'',attivita:'',projects:[b.dataset.n]});prismaOpen()},cfopen:()=>cfOpen(b.dataset.p),cfkeep:async()=>{const f=$('#box'),p=f.dataset.cf;close();await cfDone(p,b.dataset.v==='b'?f.dataset.cfb||null:null)},cclean:async()=>{const r=await vault.cleanConflicts();render();status(r.removed?`Eliminate ${r.removed} copie uguali all’originale${r.left?`; ne restano ${r.left} con differenze da controllare`:''}.`:'Nessuna copia è uguale all’originale: vanno controllate a mano.')},ppopen:()=>{const w=b.closest('.pp');if(ppCur&&ppCur.wrap===w)ppClose();else ppOpen(w)},rpop:()=>{if(rpop)rCommit();rpop=!rpop;render();if(rpop)setTimeout(()=>{const i=$('#rstart');i&&i.focus()},0)},rback:()=>{const r=running();if(r){const base=rDraftTime()??r.start;rDraft=null;setRunStart(base-(+b.dataset.v)*60000)}render()},md:()=>{const t=b.closest('form,label,div').querySelector('textarea')||$('#nt');if(t)mdApply(t,b.dataset.v)},skin:()=>{setSkin(b.dataset.v);render()},tinta:()=>{setTinta(b.dataset.v,true);render()},
    wprev:()=>{wk=addDays(wk,-7);render()},wnext:()=>{wk=addDays(wk,7);render()},wnow:()=>{wk=monday(Date.now());render()},
    padd:()=>editPlan(b.dataset.d),
    pstart:async()=>{if(await startTimer({id,go:1}))location.hash='tracker'},
@@ -1543,8 +1555,11 @@ document.addEventListener('click',ev=>{const b=ev.target.closest('[data-a]');if(
      f=>{let arr;try{arr=JSON.parse(f.j)}catch(e){return 'Testo non valido'}if(!Array.isArray(arr))return 'Testo non valido';const n=vault.importBackup(arr);VER++;render();status(n+' elementi importati e salvati come file.')})};
   act[a]&&act[a]()});
 document.addEventListener('mousedown',ev=>{if(ev.target.closest('.mdbar'))ev.preventDefault()});
-document.addEventListener('pointerdown',ev=>{if(rpop&&!ev.target.closest('.tkpopw')){rpop=false;setTimeout(render,0)}});
-document.addEventListener('keydown',ev=>{if(ev.key==='Escape'&&rpop){rpop=false;render();return}if(rdCur&&$('#ov').classList.contains('reading')){if(ev.key==='Escape'){ev.preventDefault();close();return}if(ev.key==='ArrowLeft'||ev.key==='ArrowRight'){const i=rdList.indexOf(rdCur),to=rdList[i+(ev.key==='ArrowRight'?1:-1)];if(i>=0&&to){ev.preventDefault();readEntry(to)}return}if(ev.key==='e'&&!ev.ctrlKey&&!ev.metaKey){ev.preventDefault();const id=rdCur;close();if(docs[id])editEntry(docs[id]);return}}if(ev.target.id==='nt'){const t=ev.target;
+document.addEventListener('pointerdown',ev=>{if(rpop&&!ev.target.closest('.tkpopw')){rCommit();rpop=false;setTimeout(render,0)}});
+document.addEventListener('focusout',ev=>{const t=ev.target;if((t.id==='rstart'||t.id==='rday')&&ev.relatedTarget&&!ev.relatedTarget.closest('.tkpopw'))rCommit()});
+document.addEventListener('input',ev=>{const t=ev.target;if(t.id==='rstart'||t.id==='rday')rDraft={h:$('#rstart').value,d:$('#rday').value}});
+document.addEventListener('keydown',ev=>{const t=ev.target;if((t.id==='rstart'||t.id==='rday')&&ev.key==='Enter'){ev.preventDefault();rDraft={h:$('#rstart').value,d:$('#rday').value};rCommit();rpop=false;render()}});
+document.addEventListener('keydown',ev=>{if(ev.key==='Escape'&&rpop){rpop=false;rDraft=null;render();return}if(rdCur&&$('#ov').classList.contains('reading')){if(ev.key==='Escape'){ev.preventDefault();close();return}if(ev.key==='ArrowLeft'||ev.key==='ArrowRight'){const i=rdList.indexOf(rdCur),to=rdList[i+(ev.key==='ArrowRight'?1:-1)];if(i>=0&&to){ev.preventDefault();readEntry(to)}return}if(ev.key==='e'&&!ev.ctrlKey&&!ev.metaKey){ev.preventDefault();const id=rdCur;close();if(docs[id])editEntry(docs[id]);return}}if(ev.target.id==='nt'){const t=ev.target;
     if((ev.ctrlKey||ev.metaKey)&&!ev.altKey&&/^[bi]$/i.test(ev.key)){ev.preventDefault();mdApply(t,ev.key.toLowerCase());return}
     if(ev.key==='Enter'&&!ev.shiftKey&&t.selectionStart===t.selectionEnd){const v=t.value,a=t.selectionStart,ls=v.lastIndexOf('\n',a-1)+1,line=v.slice(ls,a),m=line.match(/^(\s*)- (.*)$/);
       if(m){ev.preventDefault();const tk=/^\[[ xX]\] ?/.test(m[2]),rest=tk?m[2].replace(/^\[[ xX]\] ?/,''):m[2];if(!rest.trim()){t.value=v.slice(0,ls)+v.slice(a);t.selectionStart=t.selectionEnd=ls}else{const ins='\n'+m[1]+(tk?'- [ ] ':'- ');t.value=v.slice(0,a)+ins+v.slice(a);t.selectionStart=t.selectionEnd=a+ins.length}return}}}
@@ -1573,7 +1588,7 @@ document.addEventListener('change',ev=>{const t=ev.target;
   if(t.id==='tinta'){setTinta(t.value,true);render()}
   if(t.id==='ppick'&&t.value){day=t.value;render()}
   if(t.id==='paddp'&&t.value){const p=t.value;t.value='';const ds=pRange(),td=dkey(Date.now());editPlan(ds.some(x=>dkey(x)===td)?td:dkey(ds[0]),{project:p})}
-  if((t.id==='rstart'||t.id==='rday')&&$('#rstart').value&&$('#rday').value){const ns=new Date($('#rday').value+'T'+$('#rstart').value).getTime();if(!isNaN(ns))setRunStart(ns)}
+  if(t.id==='rstart'||t.id==='rday')rDraft={h:$('#rstart').value,d:$('#rday').value};
   if(t.id==='tkcby'){tk.color=t.value;saveTk();render()}
   if(t.id==='sumon'||t.dataset.sumhide!=null){const st=sett(),sm={on:false,hide:[],...(st.summary||{})};if(t.id==='sumon')sm.on=t.checked;else{const a=t.dataset.sumhide;sm.hide=t.checked?[...new Set([...sm.hide,a])]:sm.hide.filter(x=>low(x)!==low(a))}put({...st,summary:sm});sumLast='';scheduleSummary(true)}
   if(t.id==='tkmode'){tk.mode=t.value;saveTk();render()}
