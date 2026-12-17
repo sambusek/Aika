@@ -66,7 +66,7 @@ Tutti i campi sono facoltativi.
 | `ambito` | classificazione (lavoro, privato, attivismo politico…). Se manca la decidono le regole. |
 | `pianificata` | ore previste: `3h`, `2h30`, `90m` o un numero. Una entry con `pianificata` compare nell'agenda; avviandola dal Planner, il tempo reale si registra nella stessa entry. |
 | `fino` | facoltativo, con `pianificata`: ultimo giorno (compreso) di una pianificazione che dura più giorni, come `2026-12-10`. Le ore previste si dividono in parti uguali tra i giorni feriali dell'intervallo (tra tutti i giorni, se cade solo nel fine settimana). |
-| `tipo` | `chiusura` per la chiusura della giornata. |
+| `tipo` | `chiusura` per la chiusura della giornata; `segnaposto` per un blocco di tempo non lavorativo e senza progetto (pranzo, spostamento…): si vede nel tracker per capire i buchi della giornata, ma non conta in totali, report, diario e riepiloghi. |
 | *altri campi* | campi personalizzati, per esempio `fase: cantiere` o `urgente: true` (vedi `campi:` in `aika.md`). Anche le proprietà aggiunte da altri programmi (per esempio `stato` o `aliases`) vengono lette come campi e conservate. |
 
 Il **testo sotto il frontmatter** è Markdown: Aika mostra `**grassetto**`, `*corsivo*`, `~~barrato~~` ed elenchi con `- `, oltre a `[[temi]]`, `#tag` e `![[schizzi]]`. Tutto il resto resta testo semplice, leggibile così com'è (e in Obsidian).

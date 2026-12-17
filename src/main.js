@@ -37,7 +37,7 @@ const sett=()=>{const s=docs.settings;return s&&s.kind==='settings'?s:{id:'setti
 const SUMMARY='aika-riepilogo.csv';
 function summaryCsv(){const st=sett(),hide=new Set(((st.summary||{}).hide||[]).map(low)),c=v=>{v=String(v??'');return /[",\n\r]/.test(v)?'"'+v.replace(/"/g,'""')+'"':v};
   const rows=[['entry','data','inizio','fine','ore','previste','fino','progetto','committente','ambito','tag','titolo','tipo','appunti']];
-  const es=list('entry').filter(e=>!hide.has(low(ambitoOf(e)))).sort((a,b)=>a.at-b.at);
+  const es=list('entry').filter(e=>!isPh(e)&&!hide.has(low(ambitoOf(e)))).sort((a,b)=>a.at-b.at);
   for(const e of es){const p=proj(e.project),base=[p.name===NOP.name?'':p.name,p.client||'',ambitoOf(e),(e.tags||[]).join(' ')],tail=[e.title||'',isClose(e)?'chiusura':(e.sessions||[]).length?'tempo':e.planned?'pianificata':'appunto',(e.note||'').replace(/\r/g,'')];
     if((e.sessions||[]).length)e.sessions.forEach(([a,b],i)=>rows.push([e.id,dkey(a),hm(a),b?hm(b):'',b?((b-a)/H).toFixed(2):'',i===0&&e.planned?e.planned:'',i===0?e.until||'':'',...base,...tail.slice(0,2),i===0?tail[2]:'']));
     else rows.push([e.id,dkey(e.at),hm(e.at),'','',e.planned||'',e.until||'',...base,...tail])}
@@ -111,9 +111,13 @@ const NOP={id:'',name:'Senza progetto',color:'#8a8a84'};
 const proj=id=>(docs[id]&&docs[id].kind==='project')?docs[id]:NOP;
 // una per entry, con start = momento della entry
 let VER=0;const memo=(f)=>{let v=-1,c='',val;return ()=>{if(v!==VER||c!==ctx){val=f();v=VER;c=ctx}return val}};
-const notes=memo(()=>list('entry').filter(visible).map(e=>({...e,start:e.at})).sort((a,b)=>a.start-b.start));
+const notes=memo(()=>list('entry').filter(e=>visible(e)&&!isPh(e)).map(e=>({...e,start:e.at})).sort((a,b)=>a.start-b.start));
 // una per sessione di tempo
-const segs=memo(()=>{const out=[];for(const e of list('entry'))if(visible(e)){const a=ambitoOf(e);(e.sessions||[]).forEach(([s,f],i)=>out.push({id:e.id,i,e,project:e.project,title:e.title,note:e.note,tags:e.tags,start:s,end:f,amb:a}))}return out.sort((x,y)=>x.start-y.start)});
+// segnaposto (tipo: segnaposto): blocchi non lavorativi senza progetto che servono solo a vedere i buchi nel calendario;
+// non contano in totali, report, diario e riepiloghi: li mostra solo il tracker
+const isPh=e=>e.tipo==='segnaposto';
+const phs=memo(()=>{const out=[];for(const e of list('entry'))if(isPh(e)&&visible(e))(e.sessions||[]).forEach(([s,f],i)=>f&&out.push({id:e.id,i,e,project:'',title:e.title,note:e.note,tags:e.tags,start:s,end:f,ph:1}));return out});
+const segs=memo(()=>{const out=[];for(const e of list('entry'))if(visible(e)&&!isPh(e)){const a=ambitoOf(e);(e.sessions||[]).forEach(([s,f],i)=>out.push({id:e.id,i,e,project:e.project,title:e.title,note:e.note,tags:e.tags,start:s,end:f,amb:a}))}return out.sort((x,y)=>x.start-y.start)});
 // entries() = sessioni di tempo (nome storico usato dalle viste)
 const entries=segs;
 // una pianificazione su più giorni (fino:) si divide in parti uguali tra i giorni feriali dell'intervallo
@@ -121,7 +125,7 @@ const planDays=e=>{const a=fromKey(dkey(e.at)),b=e.until?fromKey(e.until):a,ds=[
 const plans=memo(()=>list('entry').filter(e=>e.planned>0&&visible(e)).flatMap(e=>{const ds=planDays(e),h=e.planned/ds.length;return ds.map((t,i)=>({id:e.id,e,date:dkey(t),project:e.project,hours:h,title:e.title,at:dkey(t)===dkey(e.at)?e.at:at(t,hm(e.at))}))}));
 const dur=x=>(x.end||Date.now())-x.start;
 const edur=e=>(e.sessions||[]).reduce((s,[a,b])=>s+((b||Date.now())-a),0);
-const running=()=>segs().find(x=>!x.end)||(()=>{for(const e of list('entry')){const s=(e.sessions||[]).find(x=>!x[1]);if(s)return {id:e.id,e,project:e.project,title:e.title,start:s[0],end:null,amb:ambitoOf(e)}}return null})();
+const running=()=>segs().find(x=>!x.end)||(()=>{for(const e of list('entry')){if(isPh(e))continue;const s=(e.sessions||[]).find(x=>!x[1]);if(s)return {id:e.id,e,project:e.project,title:e.title,start:s[0],end:null,amb:ambitoOf(e)}}return null})();
 const sph=x=>sphereOfAmbito(x.amb||ambitoOf(x.e||x));
 const projSphere=id=>sphereOfAmbito(docs[id]?ambitoOf({project:id,tags:[]}):'lavoro');
 const spanTxt=(e,k)=>{const ss=(e.sessions||[]).filter(([a,b])=>!k||dkey(a)===k||(b&&dkey(b)===k));return ss.length?ss.map(([a,b])=>hm(a)+'–'+(b?hm(b):'…')).join(', '):hm(e.at||e.start)};
@@ -453,7 +457,7 @@ const inSpan=(x,t0,t1,now)=>Math.max(0,Math.min(x.end||now,t1)-Math.max(x.start,
 const svgi=d=>`<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
 const I_PLUS='<path d="M12 5v14M5 12h14"/>',I_NOTE='<circle cx="12" cy="12" r="7.5"/><path d="M9 10.5h6M9 13.5h4"/>',I_FOLD='<path d="M3.5 7.5a1.5 1.5 0 0 1 1.5-1.5h4l2 2h8a1.5 1.5 0 0 1 1.5 1.5v8a1.5 1.5 0 0 1-1.5 1.5H5a1.5 1.5 0 0 1-1.5-1.5z"/>',I_CAL='<rect x="4" y="5.5" width="16" height="14" rx="1.5"/><path d="M4 9.5h16M8.5 3.5v4M15.5 3.5v4"/>';
 // titoli recenti per riprendere un'attività scrivendone l'inizio
-const recent=memo(()=>{const m=new Map();for(const e of list('entry').filter(e=>e.title&&(e.sessions||[]).length&&visible(e)).sort((a,b)=>b.at-a.at)){if(!m.has(e.title))m.set(e.title,e.project);if(m.size>=200)break}return m});
+const recent=memo(()=>{const m=new Map();for(const e of list('entry').filter(e=>!isPh(e)&&e.title&&(e.sessions||[]).length&&visible(e)).sort((a,b)=>b.at-a.at)){if(!m.has(e.title))m.set(e.title,e.project);if(m.size>=200)break}return m});
 
 let rpop=false,rDraft=null;
 // orario di inizio del tempo in corso, modificabile mentre scorre (come in Toggl)
@@ -520,7 +524,7 @@ function editGroupColor(by,k){const cs=sett().colors||{client:{},ambito:{},tag:{
   $('#box').dataset.gk=JSON.stringify([by,k])}
 function tkTop(){if(aligning)return `<section class="tktop tkalign" aria-busy="true"><span class="spin"></span><span><b>Controllo il tempo in corso…</b><span class="small mute"> sugli altri dispositivi potrebbe essere cambiato</span></span></section>`;
   const r=running();if(!r)rpop=false;
-  const side=`<div class="tkside"><button type="button" class="iconb" data-a="new" title="Aggiungi tempo a posteriori" aria-label="Aggiungi tempo a posteriori">${svgi(I_PLUS)}</button><button type="button" class="iconb" data-a="newnote" title="Appunto senza orario" aria-label="Appunto senza orario">${svgi(I_NOTE)}</button></div>`;
+  const side=`<div class="tkside"><button type="button" class="iconb" data-a="new" title="Aggiungi tempo a posteriori" aria-label="Aggiungi tempo a posteriori">${svgi(I_PLUS)}</button><button type="button" class="iconb" data-a="newnote" title="Appunto senza orario" aria-label="Appunto senza orario">${svgi(I_NOTE)}</button><button type="button" class="iconb" data-a="phnew" title="Segnaposto: tempo non lavorativo, senza progetto (non conta nelle ore)" aria-label="Segnaposto non lavorativo">${svgi('<rect x="4" y="5" width="16" height="14" rx="2" stroke-dasharray="3 2.5"/><path d="M8 15l8-6"/>')}</button></div>`;
   if(r){const p=proj(r.project),sl=sph(r)==='lavoro'&&inSlot(Date.now());
     return `<section class="tktop on"><button type="button" class="tkwhat" data-a="edit" data-id="${esc(r.id)}"><b>${esc(r.title||'Senza titolo')}</b><span class="pj" style="--c:${esc(p.color)}">${esc(p.name)}${p.client?`<i> • ${esc(p.client)}</i>`:''}</span></button>
      <span class="tkpopw"><button type="button" class="tktime" id="elapsed" data-a="rpop" title="Cambia l’orario di inizio" aria-expanded="${rpop}">0:00:00</button>${rpop?rPop(r):''}</span><button type="button" class="playb stop" data-a="stop" aria-label="Ferma il tempo" title="Ferma"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="7" width="10" height="10" rx="1.5" fill="currentColor"/></svg></button>${side}
@@ -550,7 +554,7 @@ function tkGrid(ds){const now=Date.now(),td=dkey(now),r=running();
   const head=ds.map(t=>{const k=dkey(t),t1=addDays(t,1),ms=segs().reduce((s,x)=>s+inSpan(x,t,t1,now),0),d=new Date(t),runs=r&&r.start>=t&&r.start<t1;
     return `<button type="button" class="tkdh${k===td?' td':''}" data-a="tkday" data-d="${k}" title="${esc(fday(t,{weekday:'long',day:'numeric',month:'long'}))}"><span class="n">${d.getDate()}</span><span class="w"><b>${esc(d.toLocaleDateString('it-IT',{weekday:'short'}))}${closeOf(k)?' ✓':''}</b><small${runs?` data-base="${ms-inSpan(r,t,t1,now)}"`:''}>${clock(ms)}</small></span></button>`}).join('');
   const cols=ds.map(t=>{const k=dkey(t),t1=addDays(t,1),y=v=>(v-t)/H*PXH;
-    const ss=segs().filter(x=>x.start<t1&&(x.end||now)>t).map(x=>({...x,a:Math.max(x.start,t),b:Math.min(x.end||now,t1)}));
+    const ss=[...segs(),...phs()].filter(x=>x.start<t1&&(x.end||now)>t).map(x=>({...x,a:Math.max(x.start,t),b:Math.min(x.end||now,t1)}));
     const ps=plans().filter(p=>p.date===k&&!(p.e.sessions||[]).length).map(p=>({...p,a:p.at,b:Math.min(t1,p.at+p.hours*H),plan:1}));
     const bl=[...ps,...ss].sort((p,q)=>p.a-q.a||q.b-p.b);bl.forEach(x=>x.bv=Math.max(x.b,x.a+60000));
     // corsie: solo i blocchi che si sovrappongono si dividono la colonna
@@ -558,7 +562,9 @@ function tkGrid(ds){const now=Date.now(),td=dkey(now),r=running();
     bl.forEach(x=>{if(cl.length&&x.a>=end)lay();cl.push(x);end=Math.max(end,x.bv)});lay();
     // altezza minima 22px, ma mai oltre l'inizio del blocco seguente nella stessa corsia: blocchi consecutivi si impilano senza sovrapporsi
     bl.forEach(x=>{const nx=bl.filter(o=>o!==x&&o.lane===x.lane&&o.L===x.L&&o.a>=x.b).reduce((m,o)=>Math.min(m,o.a),Infinity);x.hmax=nx<Infinity?Math.max(6,y(nx)-y(x.a)-1):Infinity});
-    const blocks=bl.map(x=>{const p=proj(x.project),gc=cgroup(x).color,top=y(x.a),h=Math.max(Math.min(22,x.hmax),y(x.b)-top),run=!x.plan&&x.end===null,full=x.plan?0:(x.end||now)-x.start;
+    const blocks=bl.map(x=>{if(x.ph){const top=y(x.a),h=Math.max(Math.min(22,x.hmax),y(x.b)-top);
+        return `<div class="tb ph${h<16?' xxs':h<40?' xs':h<80?' sm':''}" data-a="edit" data-id="${esc(x.id)}" data-i="${x.i}" style="top:${top}px;height:${h}px;left:calc(${x.lane} * 100% / ${x.L});width:calc(100% / ${x.L} - 3px)" title="${esc((x.title||'Segnaposto')+' · '+hm(x.start)+'–'+hm(x.end)+' · non conta nelle ore')}"><b>${esc(x.title||'Segnaposto')}</b><span class="du">${clock(x.end-x.start)}</span><i class="rs" title="Trascina per cambiare la fine"></i></div>`}
+      const p=proj(x.project),gc=cgroup(x).color,top=y(x.a),h=Math.max(Math.min(22,x.hmax),y(x.b)-top),run=!x.plan&&x.end===null,full=x.plan?0:(x.end||now)-x.start;
       return `<div class="tb${x.plan?' plan':''}${run?' run':''}${h<16?' xxs':h<40?' xs':h<80?' sm':''}" data-a="edit" data-id="${esc(x.id)}" data-i="${x.plan?'':x.i}" style="top:${top}px;height:${h}px;left:calc(${x.lane} * 100% / ${x.L});width:calc(100% / ${x.L} - 3px);--c:${esc(gc)}" title="${esc((x.title||p.name)+' · '+(x.plan?'previste '+fdur(x.hours*H):hm(x.start)+'–'+(x.end?hm(x.end):'in corso')))}">
        <b>${!x.plan&&x.e.vault&&x.e.author&&x.e.author!==mySigla(x.e)?authorChip(x.e):''}${esc(x.title||(x.plan?'Pianificato':p.name))}</b><span class="pj">${esc(p.name)}${p.client?`<i> • ${esc(p.client)}</i>`:''}</span>
        <span class="du"${run?' data-clock="1"':''}>${x.plan?'previste '+fdur(x.hours*H):clock(full)}</span>${!x.plan&&x.e.note?'<em class="nn" title="Ha appunti"></em>':''}${!x.plan&&!run?'<i class="rs" title="Trascina per cambiare la fine"></i>':''}</div>`}).join('');
@@ -1236,7 +1242,7 @@ let onSub=null;
 let prs=null; // stato del pannello: mese, configurazione in modifica, righe escluse
 const prCfg=()=>{const p=sett().prisma||{};return {person:p.person||'',round:p.round||'ora',rows:(p.rows||[]).map(r=>({...r,projects:[...(r.projects||[])]})),fill:p.fill?{...p.fill}:null}};
 function prHours(y,m){const a=new Date(y,m,1).getTime(),b=new Date(y,m+1,1).getTime(),nd=new Date(y,m+1,0).getDate(),by=new Map();
-  for(const e of list('entry'))for(const [s0,f0] of e.sessions||[]){if(s0<a||s0>=b)continue;const k=low(proj(e.project).name);if(!by.has(k))by.set(k,Array(nd).fill(0));by.get(k)[new Date(s0).getDate()-1]+=((f0||Date.now())-s0)/H}
+  for(const e of list('entry'))if(!isPh(e))for(const [s0,f0] of e.sessions||[]){if(s0<a||s0>=b)continue;const k=low(proj(e.project).name);if(!by.has(k))by.set(k,Array(nd).fill(0));by.get(k)[new Date(s0).getDate()-1]+=((f0||Date.now())-s0)/H}
   return by}
 const prRowH=(r,by,nd)=>{const out=Array(nd).fill(0);(r.projects||[]).forEach(n=>{const a=by.get(low(n));if(a)a.forEach((h,i)=>out[i]+=h)});return out};
 function prRead(){const f=$('#box');if(!f||!prs)return;const fd=new FormData(f),g=k=>String(fd.get(k)??'').trim();
@@ -1398,18 +1404,19 @@ function readEntry(id,list){const e=docs[id];if(!e)return;rdCur=id;if(list)rdLis
   r.addEventListener('touchend',ev=>{if(x0==null)return;const t=ev.changedTouches[0],dx=t.clientX-x0,dy=t.clientY-y0;x0=null;
     if(Math.abs(dx)>70&&Math.abs(dx)>2*Math.abs(dy)){const to=dx<0?nx:pv;if(to)readEntry(to)}},{passive:true});
   const f=r.querySelector('.edback');f&&f.focus({preventScroll:true})}
-function editEntry(e,withTime,pre){const isNew=!e,now=Date.now();
-  if(isNew){const t=pre?pre.start:view!=='tracker'||day===dkey(now)?now:at(fromKey(day),'09:00');e={id:newId(t),kind:'entry',at:t,sessions:withTime?[pre?[pre.start,pre.end]:[t-H,t]]:[],title:'',project:'',tags:[],note:'',fields:{}}}
+function editEntry(e,withTime,pre,ph0){const isNew=!e,now=Date.now();
+  if(isNew){const t=pre?pre.start:view!=='tracker'||day===dkey(now)?now:at(fromKey(day),'09:00');e={id:newId(t),kind:'entry',at:t,sessions:withTime?[pre?[pre.start,pre.end]:[t-H,t]]:[],title:'',project:'',tags:[],note:'',fields:{},...(ph0?{tipo:'segnaposto'}:{})}}
+  const ph=isPh(e);
   const ths=[...themeIndex().values()].sort((a,b)=>b.es.length-a.es.length).slice(0,24),ai=ambitoInfo(e),run=(e.sessions||[]).some(s=>!s[1]);
   const tot=(e.sessions||[]).reduce((x,[a,b])=>x+((b||now)-a),0);
   const when=(e.sessions||[]).length?`${esc(fday(e.sessions[0][0],{weekday:'short',day:'numeric',month:'short'}))} · ${esc(spanTxt(e))}${run?'':' · '+fdur(tot)}`:`${esc(fday(e.at,{weekday:'short',day:'numeric',month:'short'}))} · ${hm(e.at)} · appunto senza orario`;
   modal(`<div class="ed">
    <div class="edtop"><button class="ghost edback" title="Salva e torna indietro (Esc)">${svgi('<path d="M15 5l-7 7 7 7"/>')}<span>Indietro</span></button>
-    <span class="edkind">${isNew?(withTime?'Tempo a posteriori':'Nuovo appunto'):run?'In corso':'Entry'} <span class="mute">${esc(e.id)}</span></span>
+    <span class="edkind">${ph?'Segnaposto':isNew?(withTime?'Tempo a posteriori':'Nuovo appunto'):run?'In corso':'Entry'} <span class="mute">${esc(e.id)}</span></span>
     <span class="edsp"></span><button type="button" class="link" data-a="close">Annulla le modifiche</button>${isNew?'':`<button type="button" class="ghost" data-a="edel" data-id="${esc(e.id)}">Elimina</button>`}</div>
    <div class="edmain">
     <input name="t" class="edtitle" value="${esc(e.title)}" placeholder="Titolo" aria-label="Titolo">
-    <div class="edmeta"><span class="edproj">${projPick(e.project)}</span><span class="mute">${when}</span>${ambChip(e)}</div>
+    <div class="edmeta"><input type="hidden" name="ph" id="phv" value="${ph?1:''}"><span class="edproj"${ph?' hidden':''}>${projPick(e.project)}</span><button type="button" class="phtog${ph?' on':''}" data-a="phtog" aria-pressed="${ph}" title="Tempo non lavorativo e senza progetto: si vede nel tracker per capire i buchi, ma non conta nelle ore">Segnaposto</button><span class="phq"${ph?'':' hidden'}>${['Pranzo','Spostamento','Pausa','Personale','Medico'].map(t=>`<button type="button" class="tag" data-a="phq" data-t="${t}">${t}</button>`).join('')}</span><span class="mute">${when}</span>${ambChip(e)}</div>
     ${mdBar()}
     <textarea name="n" id="nt" class="ednote" placeholder="Scrivi qui. #tag o [[tema]] per i temi; [[ per collegare un’altra entry; - [ ] per una cosa da fare; **grassetto**, *corsivo*, elenchi con “- ”." aria-label="Appunti" data-id="${esc(e.id)}">${esc(e.note)}</textarea>
     <div id="sklist" class="sklist">${skThumbs(e.note)}</div>${isNew?'':citedHtml(e.id)}${nbList(e.id).some(v=>v.n!==e.note)?`<div class="nbwrap"><button type="button" class="link small" data-a="nbopen" data-id="${esc(e.id)}">Versioni precedenti degli appunti</button><div id="nbbox"></div></div>`:''}
@@ -1438,12 +1445,14 @@ function editEntry(e,withTime,pre){const isNew=!e,now=Date.now();
     // ora generale uguale (al minuto) all'inizio della prima sessione: si tiene quello esatto
     if($('#tson').checked&&ss.length&&Math.floor(t0/60000)===Math.floor(ss[0][0]/60000))t0=ss[0][0];
     if(ss.slice(0,-1).some(s=>!s[1]))return 'Solo l’ultima sessione può essere ancora in corso';
-    const open=ss.length&&!ss[ss.length-1][1];const r=running();
+    const open=ss.length&&!ss[ss.length-1][1];const r=running(),isph=f.ph==='1';
+    if(isph&&(!$('#tson').checked||!ss.length||open))return 'Un segnaposto ha un inizio e una fine: indica l’orario nei dettagli.';
     if(open&&r&&r.id!==e.id)return 'C’è già un tempo in corso su un’altra entry: indica l’ora di fine.';
     const ph=parseFloat(String(f.pl||'').replace(',','.'));
     const tags=f.g.split(/[,\n]/).map(s=>s.trim().replace(/^#/,'')).filter(Boolean);
     const cur=docs[e.id]||e;
-    const ne={...cur,at:t0,title:f.t.trim(),project:f.p,tags,note:f.n.replace(/(\n[ \t]*-[ \t]*)+\s*$/,'').replace(/\s+$/,''),sessions:$('#tson').checked?ss:[],fields:readFields(defs().entry,f,'fe_',cur.fields)};
+    const ne={...cur,at:t0,title:f.t.trim(),project:isph?'':f.p,tags,note:f.n.replace(/(\n[ \t]*-[ \t]*)+\s*$/,'').replace(/\s+$/,''),sessions:$('#tson').checked?ss:[],fields:readFields(defs().entry,f,'fe_',cur.fields)};
+    if(isph)ne.tipo='segnaposto';else if(ne.tipo==='segnaposto')delete ne.tipo;
     if(f.a.trim())ne.ambito=f.a.trim();else delete ne.ambito;
     if(ph>0)ne.planned=ph;else delete ne.planned;
     if(ph>0&&f.pu&&f.pu>dkey(t0))ne.until=f.pu;else delete ne.until;
@@ -1517,7 +1526,7 @@ document.addEventListener('click',ev=>{const b=ev.target.closest('[data-a]');if(
    tkprev:()=>{day=dkey(addDays(fromKey(day),tk.mode==='week'?-7:-1));render()},tknext:()=>{day=dkey(addDays(fromKey(day),tk.mode==='week'?7:1));render()},
    tkpick:()=>{const i=$('#dpick');try{i.showPicker()}catch(e){i.focus();i.click()}},
    tktab:()=>{tk.tab=b.dataset.v;saveTk();render()},tkday:()=>{day=b.dataset.d;if(tk.mode==='week'){tk.mode='day';tk.tab='cal';saveTk()}render()},
-   closeday:()=>closeDay(b.dataset.d),teamnew:createTeamDialog,teamopen:joinTeamDialog,teamjoin:()=>joinTeam(b.dataset.p),teammembers:()=>membersDialog(teamOf(b.dataset.id)),teamforget:()=>forgetTeam(teamOf(b.dataset.id)),who:()=>{who=who==='team'?'io':'team';try{localStorage.setItem('aika-chi',who)}catch(e){}VER++;whoBadge();render()},gowarn:()=>{location.hash='impostazioni';setTimeout(()=>{const e=document.querySelector('#view .echo');e&&e.scrollIntoView({block:'start'})},60)},tkmodeset:()=>{tk.mode=b.dataset.v;saveTk();render()},gcol:()=>{const f=$('#box');f.querySelector('[name=c]').value=b.dataset.v||'#000000';if(!b.dataset.v){const [by,k]=JSON.parse(f.dataset.gk);const st=sett(),c={client:{},ambito:{},tag:{},...(st.colors||{})},key={committente:'client',ambito:'ambito',tag:'tag'}[by];c[key]={...c[key]};delete c[key][k];put({...st,colors:c});close();return}f.requestSubmit()},tkcol:()=>editGroupColor(b.dataset.by,b.dataset.k),prisma:()=>{prs=null;prismaOpen()},prrow:()=>{prRead();prs.cfg.rows.push({commessa:'',attivita:'',projects:[]});prismaOpen()},prdel:()=>{prRead();const i=+b.dataset.i;prs.cfg.rows.splice(i,1);prs.off=new Set([...prs.off].filter(k=>k!==i).map(k=>k>i?k-1:k));prismaOpen()},pradd:()=>{prRead();const p=list('project').find(x=>x.name===b.dataset.n);prs.cfg.rows.push({commessa:p&&p.code||'',attivita:'',projects:[b.dataset.n]});prismaOpen()},nbopen:()=>nbOpen(b.dataset.id),nbrest:()=>{const now=($('#nt')||{}).value||'',v=nbList(b.dataset.id).filter(x=>x.n!==now)[+b.dataset.i],t=$('#nt');if(!v||!t)return;if(now.trim())nbKeep(b.dataset.id,now,true);t.value=v.n;t.dispatchEvent(new Event('input',{bubbles:true}));$('#nbbox').innerHTML='';status('Appunti ripristinati nell’editor: torna indietro per salvarli.')},cfopen:()=>cfOpen(b.dataset.p),cfkeep:async()=>{const f=$('#box'),p=f.dataset.cf;close();await cfDone(p,b.dataset.v==='b'?f.dataset.cfb||null:null)},cclean:async()=>{const r=await vault.cleanConflicts();render();status(r.removed?`Eliminate ${r.removed} copie uguali all’originale${r.left?`; ne restano ${r.left} con differenze da controllare`:''}.`:'Nessuna copia è uguale all’originale: vanno controllate a mano.')},ppopen:()=>{const w=b.closest('.pp');if(ppCur&&ppCur.wrap===w)ppClose();else ppOpen(w)},rpop:()=>{if(rpop)rCommit();rpop=!rpop;render();if(rpop)setTimeout(()=>{const i=$('#rstart');i&&i.focus()},0)},rback:()=>{const r=running();if(r){const base=rDraftTime()??r.start;rDraft=null;setRunStart(base-(+b.dataset.v)*60000)}render()},md:()=>{const t=b.closest('form,label,div').querySelector('textarea')||$('#nt');if(t)mdApply(t,b.dataset.v)},skin:()=>{setSkin(b.dataset.v);render()},tinta:()=>{setTinta(b.dataset.v,true);render()},
+   closeday:()=>closeDay(b.dataset.d),teamnew:createTeamDialog,teamopen:joinTeamDialog,teamjoin:()=>joinTeam(b.dataset.p),teammembers:()=>membersDialog(teamOf(b.dataset.id)),teamforget:()=>forgetTeam(teamOf(b.dataset.id)),who:()=>{who=who==='team'?'io':'team';try{localStorage.setItem('aika-chi',who)}catch(e){}VER++;whoBadge();render()},gowarn:()=>{location.hash='impostazioni';setTimeout(()=>{const e=document.querySelector('#view .echo');e&&e.scrollIntoView({block:'start'})},60)},tkmodeset:()=>{tk.mode=b.dataset.v;saveTk();render()},gcol:()=>{const f=$('#box');f.querySelector('[name=c]').value=b.dataset.v||'#000000';if(!b.dataset.v){const [by,k]=JSON.parse(f.dataset.gk);const st=sett(),c={client:{},ambito:{},tag:{},...(st.colors||{})},key={committente:'client',ambito:'ambito',tag:'tag'}[by];c[key]={...c[key]};delete c[key][k];put({...st,colors:c});close();return}f.requestSubmit()},tkcol:()=>editGroupColor(b.dataset.by,b.dataset.k),prisma:()=>{prs=null;prismaOpen()},prrow:()=>{prRead();prs.cfg.rows.push({commessa:'',attivita:'',projects:[]});prismaOpen()},prdel:()=>{prRead();const i=+b.dataset.i;prs.cfg.rows.splice(i,1);prs.off=new Set([...prs.off].filter(k=>k!==i).map(k=>k>i?k-1:k));prismaOpen()},pradd:()=>{prRead();const p=list('project').find(x=>x.name===b.dataset.n);prs.cfg.rows.push({commessa:p&&p.code||'',attivita:'',projects:[b.dataset.n]});prismaOpen()},phnew:()=>editEntry(null,true,null,true),phtog:()=>{const on=!b.classList.contains('on');b.classList.toggle('on',on);b.setAttribute('aria-pressed',on);$('#phv').value=on?'1':'';const pj=$('#box .edproj'),q=$('#box .phq');if(pj)pj.hidden=on;if(q)q.hidden=!on;const k=$('#box .edkind');if(k&&on)k.firstChild.textContent='Segnaposto '},phq:()=>{const t=$('#box [name=t]');if(t){t.value=b.dataset.t;t.focus()}},nbopen:()=>nbOpen(b.dataset.id),nbrest:()=>{const now=($('#nt')||{}).value||'',v=nbList(b.dataset.id).filter(x=>x.n!==now)[+b.dataset.i],t=$('#nt');if(!v||!t)return;if(now.trim())nbKeep(b.dataset.id,now,true);t.value=v.n;t.dispatchEvent(new Event('input',{bubbles:true}));$('#nbbox').innerHTML='';status('Appunti ripristinati nell’editor: torna indietro per salvarli.')},cfopen:()=>cfOpen(b.dataset.p),cfkeep:async()=>{const f=$('#box'),p=f.dataset.cf;close();await cfDone(p,b.dataset.v==='b'?f.dataset.cfb||null:null)},cclean:async()=>{const r=await vault.cleanConflicts();render();status(r.removed?`Eliminate ${r.removed} copie uguali all’originale${r.left?`; ne restano ${r.left} con differenze da controllare`:''}.`:'Nessuna copia è uguale all’originale: vanno controllate a mano.')},ppopen:()=>{const w=b.closest('.pp');if(ppCur&&ppCur.wrap===w)ppClose();else ppOpen(w)},rpop:()=>{if(rpop)rCommit();rpop=!rpop;render();if(rpop)setTimeout(()=>{const i=$('#rstart');i&&i.focus()},0)},rback:()=>{const r=running();if(r){const base=rDraftTime()??r.start;rDraft=null;setRunStart(base-(+b.dataset.v)*60000)}render()},md:()=>{const t=b.closest('form,label,div').querySelector('textarea')||$('#nt');if(t)mdApply(t,b.dataset.v)},skin:()=>{setSkin(b.dataset.v);render()},tinta:()=>{setTinta(b.dataset.v,true);render()},
    wprev:()=>{wk=addDays(wk,-7);render()},wnext:()=>{wk=addDays(wk,7);render()},wnow:()=>{wk=monday(Date.now());render()},
    padd:()=>editPlan(b.dataset.d),
    pstart:async()=>{if(await startTimer({id,go:1}))location.hash='tracker'},

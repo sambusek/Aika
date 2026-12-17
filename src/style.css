@@ -670,3 +670,17 @@ body.aligning #syncnote{display:none!important}
 .tb.xxs{padding:0 0 0 11px}.tb.xxs b,.tb.xxs .pj,.tb.xxs .du,.tb.xxs .dot{display:none}
 /* versioni recenti degli appunti */
 .nbwrap{margin-top:8px}.nbv{border-top:1px solid var(--line);padding:6px 0;display:grid;gap:4px}.nbv pre{white-space:pre-wrap;font:inherit;font-size:14px;margin:0;max-height:160px;overflow:auto;background:var(--plane);border-radius:var(--rad);padding:6px 8px}.nbv button{justify-self:start}
+/* blocchi del tracker: bordo sfumato invece del filo netto (il colore sfuma verso l'interno e attorno) */
+.tb{--edge:0 0 0 1px color-mix(in srgb,var(--c) 16%,transparent),0 0 9px -3px color-mix(in srgb,var(--c) 55%,transparent);
+  background:linear-gradient(90deg,color-mix(in srgb,var(--c) 85%,transparent) 0,color-mix(in srgb,var(--c) 35%,transparent) 3px,transparent 12px),color-mix(in srgb,var(--c) var(--tbmix),var(--tbbase));box-shadow:var(--edge)}
+.tb:hover{box-shadow:var(--edge),0 2px 12px rgb(0 0 0/.16)}
+.tb.run{box-shadow:var(--edge),inset 0 -3px 4px -1px color-mix(in srgb,#e8505b 75%,transparent)}
+.tb.drag{box-shadow:var(--edge),0 6px 22px rgb(0 0 0/.3)}
+.tb.plan{background:transparent;box-shadow:none}
+/* segnaposto: tempo non lavorativo, a righe e senza colore di progetto */
+.tb.ph{background:repeating-linear-gradient(135deg,color-mix(in srgb,var(--mute) 16%,transparent) 0 5px,transparent 5px 11px);box-shadow:0 0 0 1px color-mix(in srgb,var(--mute) 22%,transparent);color:var(--mute);z-index:1}
+.tb.ph b{font-weight:500;font-style:italic}.tb.ph .du{font-weight:500;font-size:12px}
+.tb.ph:hover{box-shadow:0 0 0 1px color-mix(in srgb,var(--mute) 40%,transparent)}
+.phtog{height:30px;min-height:0;padding:0 10px;font-size:13px;border-radius:999px;background:transparent;border:1px dashed var(--line);color:var(--mute)}
+.phtog.on{border-style:solid;border-color:var(--ink);color:var(--ink);background:var(--plane)}
+.phq{display:inline-flex;flex-wrap:wrap;gap:4px}.phq[hidden]{display:none}
