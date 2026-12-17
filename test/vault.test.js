@@ -415,3 +415,18 @@ test('una entry salvata mentre si rilegge il disco non sparisce', async () => {
   await v.rescan(); await f;
   assert.ok(docs[id], 'la entry nuova è ancora lì');
 });
+
+test('appunti salvati mentre si rilegge un file cambiato fuori non vengono sovrascritti', async () => {
+  const root = new FakeDir();
+  await put(root, '261217-143754.md', '---\ninizio: 2026-12-17T14:37:54\ntitolo: Riunione\n---\n');
+  const docs = {}, v = new Vault(root, docs); await v.load();
+  await put(root, '261217-143754.md', '---\ninizio: 2026-12-17T14:00:00\ntitolo: Riunione\n---\n'); // arriva da un altro dispositivo
+  const replaced = []; v.onNoteReplaced = (id, n) => replaced.push(n);
+  let f;
+  root.entries = async function* () { const snap = [...root.kids]; delete root.entries;
+    for (const e of snap) yield e;
+    docs['261217-143754'] = { ...docs['261217-143754'], note: 'Appunti della riunione' }; v.save(docs['261217-143754']); f = v.flush(); };
+  await v.rescan(); await f;
+  assert.equal(docs['261217-143754'].note, 'Appunti della riunione');
+  assert.match(await get(root, '261217-143754.md'), /Appunti della riunione/);
+});

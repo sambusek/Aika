@@ -668,3 +668,5 @@ body.aligning #syncnote{display:none!important}
 @media(min-width:640px){.prrow{grid-template-columns:1fr 1fr}.prrow>.prh,.prrow>.chipf,.prrow>.princ{grid-column:1/-1}.prrow>label:last-child:nth-child(odd){grid-column:auto}}
 .cfpick input{width:16px;height:16px;min-height:0;margin:0;padding:0;flex:none}.cfpick label{white-space:nowrap}
 .tb.xxs{padding:0 0 0 11px}.tb.xxs b,.tb.xxs .pj,.tb.xxs .du,.tb.xxs .dot{display:none}
+/* versioni recenti degli appunti */
+.nbwrap{margin-top:8px}.nbv{border-top:1px solid var(--line);padding:6px 0;display:grid;gap:4px}.nbv pre{white-space:pre-wrap;font:inherit;font-size:14px;margin:0;max-height:160px;overflow:auto;background:var(--plane);border-radius:var(--rad);padding:6px 8px}.nbv button{justify-self:start}

@@ -106,6 +106,7 @@ export class Vault {
   }
   ingestEntry(id, fm, body) {
     const { entry, extra } = parseEntry(id, fm, body, n => this.projectId(n));
+    const was = this.docs[id]; if (was && was.note && was.note !== entry.note && this.onNoteReplaced) this.onNoteReplaced(id, was.note);
     this.docs[id] = entry; this.extra.set(id, extra);
   }
   async load() {
