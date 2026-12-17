@@ -401,3 +401,17 @@ test('report Prisma in aika.md: righe, completamento, arrotondamento', async () 
   const txt = await get(root, 'aika.md');
   assert.match(txt, /report_prisma:\n  persona: SULLAM MAURO\n  arrotonda: mezz\n  righe:\n    - commessa: C26-0060 - SALESFORCE\n      attivita: C1T150 CONSTRUCTION MANAGEMENT\n      progetti: \[Salesforce\]\n  completamento:\n/);
 });
+
+test('una entry salvata mentre si rilegge il disco non sparisce', async () => {
+  const root = new FakeDir();
+  for (let i = 0; i < 30; i++) await put(root, `2611${String(10 + i % 20).padStart(2, '0')}-1000${String(10 + i).padStart(2, '0')}.md`, '---\ninizio: 2026-11-10T10:00:00\ntitolo: x\n---\n');
+  const docs = {}, v = new Vault(root, docs); await v.load();
+  const id = '261217-143000'; let f;
+  // il salvataggio parte subito dopo che la rilettura ha preso l'elenco dei file
+  root.entries = async function* () { const snap = [...root.kids]; delete root.entries;
+    docs[id] = { id, kind: 'entry', at: new Date(2026, 11, 17, 14, 30).getTime(), sessions: [[new Date(2026, 11, 17, 14, 30).getTime(), null]], title: 'nuova', project: '', tags: [], note: '' };
+    v.save(docs[id]); f = v.flush();
+    for (const e of snap) yield e; };
+  await v.rescan(); await f;
+  assert.ok(docs[id], 'la entry nuova è ancora lì');
+});

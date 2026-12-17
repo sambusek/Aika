@@ -53,8 +53,13 @@ let skin=(()=>{try{return localStorage.getItem('aika-skin')||'auto'}catch(e){ret
 const TINTE=[['#c3a6ee','lilla'],['#a8d8c8','menta'],['#f6c3a4','pesca'],['#a9c8f0','cielo'],['#bfd4a6','salvia'],['#f1b3c8','rosa'],['#f3dd96','sabbia'],['#b8b8c8','grigio perla']];
 let tinta=(()=>{try{return localStorage.getItem('aika-tinta')||'#c3a6ee'}catch(e){return '#c3a6ee'}})();
 function setTinta(c,save){tinta=c;document.documentElement.style.setProperty('--tint',c);if(save){try{localStorage.setItem('aika-tinta',c)}catch(e){}}setSkin(skin==='notte'?'notte':'pastello')}
-function setSkin(v){skin=v;try{localStorage.setItem('aika-skin',v)}catch(e){}const r=document.documentElement;if(v==='auto')delete r.dataset.theme;else r.dataset.theme=v;
-  const m=document.querySelector('meta[name=theme-color]');if(m)m.content=getComputedStyle(document.body).backgroundColor}
+function setSkin(v){skin=v;try{localStorage.setItem('aika-skin',v)}catch(e){}const r=document.documentElement;if(v==='auto')delete r.dataset.theme;else r.dataset.theme=v;barColor()}
+// colore della barra del browser / della finestra dell'app installata: lo stesso fondo della pagina, anche alla prima apertura
+function barColor(){const m=document.querySelector('meta[name=theme-color]');if(!m||!document.body)return;const c=getComputedStyle(document.body).backgroundColor;if(!c||/rgba\(0, 0, 0, 0\)|transparent/.test(c))return;
+  // il fondo può essere un color-mix (color(srgb …)), che la barra del browser non capisce: lo converto in #rrggbb
+  try{const k=document.createElement('canvas');k.width=k.height=1;const x=k.getContext('2d');x.fillStyle=c;x.fillRect(0,0,1,1);const d=x.getImageData(0,0,1,1).data;m.content='#'+[d[0],d[1],d[2]].map(v=>v.toString(16).padStart(2,'0')).join('')}catch(e){m.content=c}}
+if(document.readyState==='loading')addEventListener('DOMContentLoaded',barColor);else barColor();addEventListener('load',barColor);
+try{matchMedia('(prefers-color-scheme: dark)').addEventListener('change',()=>setTimeout(barColor,0))}catch(e){}
 
 /* ---------- ambiti, regole e contesti ---------- */
 let ctx=(()=>{try{return localStorage.getItem('aika-contesto')||'completo'}catch(e){return 'completo'}})();
@@ -530,12 +535,14 @@ function tkGrid(ds){const now=Date.now(),td=dkey(now),r=running();
   const cols=ds.map(t=>{const k=dkey(t),t1=addDays(t,1),y=v=>(v-t)/H*PXH;
     const ss=segs().filter(x=>x.start<t1&&(x.end||now)>t).map(x=>({...x,a:Math.max(x.start,t),b:Math.min(x.end||now,t1)}));
     const ps=plans().filter(p=>p.date===k&&!(p.e.sessions||[]).length).map(p=>({...p,a:p.at,b:Math.min(t1,p.at+p.hours*H),plan:1}));
-    const bl=[...ps,...ss].sort((p,q)=>p.a-q.a||q.b-p.b);bl.forEach(x=>x.bv=Math.max(x.b,x.a+22/PXH*H));
+    const bl=[...ps,...ss].sort((p,q)=>p.a-q.a||q.b-p.b);bl.forEach(x=>x.bv=Math.max(x.b,x.a+60000));
     // corsie: solo i blocchi che si sovrappongono si dividono la colonna
     let cl=[],end=0;const lay=()=>{const ends=[];cl.forEach(x=>{let i=ends.findIndex(e=>e<=x.a);if(i<0){i=ends.length;ends.push(0)}ends[i]=x.bv;x.lane=i});cl.forEach(x=>x.L=ends.length);cl=[]};
     bl.forEach(x=>{if(cl.length&&x.a>=end)lay();cl.push(x);end=Math.max(end,x.bv)});lay();
-    const blocks=bl.map(x=>{const p=proj(x.project),gc=cgroup(x).color,top=y(x.a),h=Math.max(22,y(x.b)-top),run=!x.plan&&x.end===null,full=x.plan?0:(x.end||now)-x.start;
-      return `<div class="tb${x.plan?' plan':''}${run?' run':''}${h<40?' xs':h<80?' sm':''}" data-a="edit" data-id="${esc(x.id)}" data-i="${x.plan?'':x.i}" style="top:${top}px;height:${h}px;left:calc(${x.lane} * 100% / ${x.L});width:calc(100% / ${x.L} - 3px);--c:${esc(gc)}" title="${esc((x.title||p.name)+' · '+(x.plan?'previste '+fdur(x.hours*H):hm(x.start)+'–'+(x.end?hm(x.end):'in corso')))}">
+    // altezza minima 22px, ma mai oltre l'inizio del blocco seguente nella stessa corsia: blocchi consecutivi si impilano senza sovrapporsi
+    bl.forEach(x=>{const nx=bl.filter(o=>o!==x&&o.lane===x.lane&&o.L===x.L&&o.a>=x.b).reduce((m,o)=>Math.min(m,o.a),Infinity);x.hmax=nx<Infinity?Math.max(6,y(nx)-y(x.a)-1):Infinity});
+    const blocks=bl.map(x=>{const p=proj(x.project),gc=cgroup(x).color,top=y(x.a),h=Math.max(Math.min(22,x.hmax),y(x.b)-top),run=!x.plan&&x.end===null,full=x.plan?0:(x.end||now)-x.start;
+      return `<div class="tb${x.plan?' plan':''}${run?' run':''}${h<16?' xxs':h<40?' xs':h<80?' sm':''}" data-a="edit" data-id="${esc(x.id)}" data-i="${x.plan?'':x.i}" style="top:${top}px;height:${h}px;left:calc(${x.lane} * 100% / ${x.L});width:calc(100% / ${x.L} - 3px);--c:${esc(gc)}" title="${esc((x.title||p.name)+' · '+(x.plan?'previste '+fdur(x.hours*H):hm(x.start)+'–'+(x.end?hm(x.end):'in corso')))}">
        <b>${!x.plan&&x.e.vault&&x.e.author&&x.e.author!==mySigla(x.e)?authorChip(x.e):''}${esc(x.title||(x.plan?'Pianificato':p.name))}</b><span class="pj">${esc(p.name)}${p.client?`<i> • ${esc(p.client)}</i>`:''}</span>
        <span class="du"${run?' data-clock="1"':''}>${x.plan?'previste '+fdur(x.hours*H):clock(full)}</span>${!x.plan&&x.e.note?'<em class="nn" title="Ha appunti"></em>':''}${!x.plan&&!run?'<i class="rs" title="Trascina per cambiare la fine"></i>':''}</div>`}).join('');
     const nts=notes().filter(e=>isLoose(e)&&dkey(e.at)===k).map(e=>{const tt=e.title||(e.note||'').split('\n')[0].slice(0,60)||'Appunto';

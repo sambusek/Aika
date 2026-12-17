@@ -55,7 +55,7 @@ export class Vault {
     this.assets = new Map();   // nome file -> path (schizzi, immagini)
     this.where = new Map();    // id entry -> path (radice o AAAA/AAAA-MM)
     this.projName = new Map(); // id progetto -> nome scritto su disco
-    this.dirty = new Set();
+    this.dirty = new Set(); this.wgen = 0; this.wrote = new Map();
     this.timer = null;
     this.busy = Promise.resolve();
     this.onChange = null; this.onError = null; this.onSaved = null;
@@ -216,12 +216,14 @@ export class Vault {
     for (const unit of units) {
       if (many && this.onProgress && (++n % 25 === 0)) this.onProgress(n, units.length);
       if (unit === 'c') {
+        this.wrote.set(CONFIG, ++this.wgen);
         this.files.set(CONFIG, { mod: await writeFile(this.root, CONFIG, renderConfig(this.ownDocs(), this.configBody, this.extra.get('c'))) }); paths.push(CONFIG);
         this.projName.clear();
         for (const o of this.own()) if (o.kind === 'project') this.projName.set(o.id, o.name);
         continue;
       }
       const id = unit.slice(2), path = this.pathOf(id), e = this.docs[id]; paths.push(path);
+      this.wrote.set(path, ++this.wgen);
       if (!e) { await removeFile(this.root, path); this.files.delete(path); this.extra.delete(id); this.where.delete(id); continue; }
       this.files.set(path, { mod: await writeFile(this.root, path, renderEntry(e, this.name(e.project), this.extra.get(id))) }); this.where.set(id, path);
     }
@@ -236,6 +238,8 @@ export class Vault {
   async rescan() {
     await this.busy;
     if (this.dirty.size) return false;
+    // un salvataggio che parte mentre si rilegge il disco non va annullato dalla rilettura (vecchia): quei file si saltano
+    const g0 = this.wgen, fresh = (path, id) => (this.wrote.get(path) || 0) > g0 || this.dirty.has(id ? 'e:' + id : 'c');
     const list = await walk(this.root);
     const seen = new Set(), legacy = [];
     let changed = false;
@@ -255,9 +259,9 @@ export class Vault {
       const item = { name, path: f.path, mod: file.lastModified, ...parseMd(await file.text()) };
       if (name === CONFIG) config = item; else entries.push(item);
     }
-    if (config) { this.ingestConfig(config.fm, config.body); this.files.set(CONFIG, { mod: config.mod }); changed = true; }
-    for (const it of entries) { const id = idOf(it.path); this.ingestEntry(id, it.fm, it.body); this.files.set(it.path, { mod: it.mod }); this.where.set(id, it.path); changed = true; }
-    for (const path of [...this.files.keys()]) if (!seen.has(path)) {
+    if (config && !fresh(CONFIG)) { this.ingestConfig(config.fm, config.body); this.files.set(CONFIG, { mod: config.mod }); changed = true; }
+    for (const it of entries) { const id = idOf(it.path); if (fresh(it.path, id)) continue; this.ingestEntry(id, it.fm, it.body); this.files.set(it.path, { mod: it.mod }); this.where.set(id, it.path); changed = true; }
+    for (const path of [...this.files.keys()]) if (!seen.has(path) && !fresh(path, path === CONFIG ? null : idOf(path))) {
       // file sparito: la entry si toglie, a meno che non sia stata solo spostata (riorganizzazione in cartelle)
       if (path !== CONFIG) { const id = idOf(path); if (this.where.get(id) === path) { delete this.docs[id]; this.where.delete(id); } }
       this.files.delete(path); changed = true;

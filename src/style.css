@@ -667,3 +667,4 @@ body.aligning #syncnote{display:none!important}
 .princ input{width:18px;height:18px;min-height:0;margin:0;padding:0;flex:none}
 @media(min-width:640px){.prrow{grid-template-columns:1fr 1fr}.prrow>.prh,.prrow>.chipf,.prrow>.princ{grid-column:1/-1}.prrow>label:last-child:nth-child(odd){grid-column:auto}}
 .cfpick input{width:16px;height:16px;min-height:0;margin:0;padding:0;flex:none}.cfpick label{white-space:nowrap}
+.tb.xxs{padding:0 0 0 11px}.tb.xxs b,.tb.xxs .pj,.tb.xxs .du,.tb.xxs .dot{display:none}
