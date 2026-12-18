@@ -684,3 +684,4 @@ body.aligning #syncnote{display:none!important}
 .phtog{height:30px;min-height:0;padding:0 10px;font-size:13px;border-radius:999px;background:transparent;border:1px dashed var(--line);color:var(--mute)}
 .phtog.on{border-style:solid;border-color:var(--ink);color:var(--ink);background:var(--plane)}
 .phq{display:inline-flex;flex-wrap:wrap;gap:4px}.phq[hidden]{display:none}
+.nbdraft{display:flex;align-items:center;gap:10px;flex-wrap:wrap;background:color-mix(in srgb,var(--acc) 30%,var(--plane));border-radius:var(--rad);padding:8px 10px;margin-top:8px}
