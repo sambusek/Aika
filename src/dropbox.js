@@ -149,7 +149,7 @@ export function dropboxApi(auth, base = '') {
     async revisions(path) {
       const r = await auth.call(API + '/files/list_revisions', { json: { path: abs(path), mode: 'path', limit: 30 } });
       if (!r.ok) throw await err(r);
-      return ((await r.json()).entries || []).map(e => ({ rev: e.rev, hash: e.content_hash }));
+      return ((await r.json()).entries || []).map(e => ({ rev: e.rev, hash: e.content_hash, t: Date.parse(e.server_modified) || 0, size: e.size || 0 }));
     },
     async downloadRev(rev) {
       const r = await auth.call(CONTENT + '/files/download', { arg: { path: 'rev:' + rev } });
@@ -263,6 +263,9 @@ export class DropboxSync {
       return rv ? new TextDecoder().decode(await this.api.downloadRev(rv.rev)) : null;
     } catch (e) { return null; }
   }
+  // versioni di un file su Dropbox (dalla più recente), per recuperare un testo da qualsiasi dispositivo
+  async history(path) { if (!this.api.revisions) return []; return (await this.api.revisions('/' + path)).sort((a, b) => (b.t || 0) - (a.t || 0)); }
+  async historyText(rev) { return new TextDecoder().decode(await this.api.downloadRev(rev)); }
   async loadState() {
     try { const t = new TextDecoder().decode(await readLocal(this.root, STATE)); this.st = { cursor: null, remote: {}, base: {}, local: {}, ...JSON.parse(t) }; } catch (e) { /* prima volta */ }
     // cambiato collegamento (altra app Dropbox o altra cartella): l'elenco remoto va riletto da capo, le basi restano valide

@@ -1,0 +1,140 @@
+// Prove nel browser sulla sicurezza degli appunti: Aika vera (la build in dist/) in Chrome senza finestra.
+// Uso: npm run build && npm run test:browser   (Chrome: variabile AIKA_CHROME, oppure i percorsi soliti)
+// Ogni prova parte da un vault vuoto nel browser (OPFS) e simula una situazione in cui in passato si perdeva testo.
+import { chromium } from 'playwright-core';
+import { preview } from 'vite';
+import { existsSync } from 'node:fs';
+import assert from 'node:assert/strict';
+
+const CHROME = [process.env.AIKA_CHROME, '/usr/bin/google-chrome', '/usr/bin/chromium', '/usr/bin/chromium-browser',
+  '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe'].find(p => p && existsSync(p));
+if (!CHROME) { console.log('Prove nel browser SALTATE: Chrome non trovato (indica il percorso in AIKA_CHROME).'); process.exit(0); }
+if (!existsSync('dist/index.html')) { console.error('Manca la build: esegui prima npm run build.'); process.exit(1); }
+
+const server = await preview({ preview: { port: 0, strictPort: false, open: false }, logLevel: 'silent' });
+const URL = server.resolvedUrls.local[0].replace(/\/$/, '');
+const browser = await chromium.launch({ executablePath: CHROME, args: ['--no-sandbox'] });
+
+const iso = ms => { const t = new Date(ms); return new Date(t - t.getTimezoneOffset() * 6e4).toISOString().slice(0, 19); };
+async function fresh(opts = {}) {
+  const ctx = await browser.newContext({ viewport: { width: 1280, height: 850 }, timezoneId: 'Europe/Rome', locale: 'it-IT', ...opts });
+  const p = await ctx.newPage();
+  const errs = []; p.on('pageerror', e => errs.push(e.message));
+  p.dialogs = []; p.on('dialog', d => { p.dialogs.push(d.type()); (p.onDialog || (x => x.accept()))(d); });
+  await p.goto(URL + '/'); await p.click('[data-a=welcomeBrowser]'); await p.waitForTimeout(400);
+  p.errs = errs; return p;
+}
+const writeFiles = (p, files) => p.evaluate(async files => {
+  const r = await (await navigator.storage.getDirectory()).getDirectoryHandle('Aika');
+  for (const [n, t] of Object.entries(files)) { const h = await r.getFileHandle(n, { create: true }); const w = await h.createWritable(); await w.write(t); await w.close(); }
+}, files);
+const readFile = (p, n) => p.evaluate(async n => { const r = await (await navigator.storage.getDirectory()).getDirectoryHandle('Aika'); return (await (await r.getFileHandle(n)).getFile()).text(); }, n);
+const runningEntry = (id, title, start) => `---\ninizio: ${iso(start)}\nsessioni:\n  - [${iso(start)}]\ntitolo: ${title}\n---\n`;
+async function openEntry(p, title) {
+  await p.goto(URL + '/#tracker'); await p.waitForTimeout(700);
+  await p.evaluate(t => [...document.querySelectorAll('.tb')].find(x => x.textContent.includes(t)).click(), title); await p.waitForSelector('#nt');
+}
+
+const tests = [];
+const test = (name, fn) => tests.push({ name, fn });
+
+test('gli appunti si salvano da soli: una ricarica della pagina non li perde', async () => {
+  const p = await fresh();
+  await writeFiles(p, { '261218-093409.md': runningEntry('261218-093409', 'Riunione', Date.now() - 3600e3) });
+  await p.reload(); await p.waitForTimeout(700); await openEntry(p, 'Riunione');
+  await p.type('#nt', 'Primo punto discusso'); await p.waitForTimeout(1800);
+  assert.match(await p.$eval('#edsaved', x => x.textContent), /Salvato/);
+  assert.match(await readFile(p, '261218-093409.md'), /Primo punto discusso/);
+  p.onDialog = d => d.accept(); await p.reload(); await p.waitForTimeout(800); await openEntry(p, 'Riunione');
+  assert.equal(await p.$eval('#nt', t => t.value), 'Primo punto discusso');
+  return p;
+});
+
+test('ricarica subito dopo una battuta: avviso con la versione più recente da ripristinare', async () => {
+  const p = await fresh();
+  await writeFiles(p, { '261218-093409.md': runningEntry('261218-093409', 'Riunione', Date.now() - 3600e3) + 'Testo salvato\n' });
+  await p.reload(); await p.waitForTimeout(700); await openEntry(p, 'Riunione');
+  // la copia locale c'è già (0,4 s), il file non ancora: simulo la chiusura brusca togliendo i salvataggi in uscita
+  await p.evaluate(() => { const t = document.querySelector('#nt'); t.value += ' e poi altro'; t.dispatchEvent(new Event('input', { bubbles: true })); });
+  await p.waitForTimeout(600);
+  await p.evaluate(() => { window.addEventListener('beforeunload', e => e.stopImmediatePropagation(), true); window.addEventListener('pagehide', e => e.stopImmediatePropagation(), true); document.addEventListener('visibilitychange', e => e.stopImmediatePropagation(), true); });
+  await p.reload(); await p.waitForTimeout(900); await openEntry(p, 'Riunione');
+  assert.equal(await p.$eval('#nt', t => t.value), 'Testo salvato');
+  await p.click('.nbdraft [data-a=nbrest]');
+  assert.equal(await p.$eval('#nt', t => t.value), 'Testo salvato e poi altro');
+  return p;
+});
+
+test('entry fermata da un altro dispositivo con l’editor aperto: si salva, lo stop resta', async () => {
+  const p = await fresh();
+  const st = Date.now() - 3600e3;
+  await writeFiles(p, { '261218-093409.md': runningEntry('261218-093409', 'Riunione', st) });
+  await p.reload(); await p.waitForTimeout(700); await openEntry(p, 'Riunione');
+  await p.type('#nt', 'Appunti dal pc');
+  await writeFiles(p, {
+    '261218-093409.md': `---\ninizio: ${iso(st)}\nsessioni:\n  - [${iso(st)}, ${iso(st + 1800e3)}]\ntitolo: Riunione\n---\n`,
+    '261218-101600.md': runningEntry('261218-101600', 'Altra cosa', st + 1900e3),
+  });
+  await p.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  await p.waitForTimeout(2500);
+  await p.click('.edback'); await p.waitForTimeout(800);
+  assert.equal(await p.$('#ov.on .err:not(:empty)'), null, 'nessun errore al salvataggio');
+  const f = await readFile(p, '261218-093409.md');
+  assert.match(f, /Appunti dal pc/);
+  assert.match(f, new RegExp(`\\[${iso(st)}, ${iso(st + 1800e3)}\\]`), 'lo stop arrivato da fuori resta');
+  return p;
+});
+
+test('entry nuova mai salvata: all’apertura si propone di recuperare gli appunti', async () => {
+  const p = await fresh();
+  await p.goto(URL + '/#tracker'); await p.waitForTimeout(500);
+  await p.click('[data-a=newnote]'); await p.waitForSelector('#nt');
+  await p.click('#nt'); await p.keyboard.type('Appunti di una entry nuova'); await p.waitForTimeout(700);
+  p.onDialog = d => d.accept(); await p.reload(); await p.waitForTimeout(3500);
+  assert.match(await p.$eval('#ov.on #box h2', x => x.textContent), /Appunti non salvati/);
+  await p.click('[data-a=nbrec]'); await p.waitForSelector('#nt');
+  assert.equal(await p.$eval('#nt', t => t.value), 'Appunti di una entry nuova');
+  await p.click('.edback'); await p.waitForTimeout(600);
+  await p.reload(); await p.waitForTimeout(3500);
+  assert.equal(await p.$('#ov.on #box h2'), null, 'dopo il salvataggio non si ripropone');
+  return p;
+});
+
+test('«Annulla le modifiche» chiede conferma; se confermi torna il testo di apertura', async () => {
+  const p = await fresh();
+  await writeFiles(p, { '261218-093409.md': runningEntry('261218-093409', 'Riunione', Date.now() - 3600e3) + 'Originale\n' });
+  await p.reload(); await p.waitForTimeout(700); await openEntry(p, 'Riunione');
+  await p.fill('#nt', 'Cambiato'); await p.waitForTimeout(1800);
+  p.onDialog = d => d.dismiss(); await p.evaluate(() => document.querySelector('[data-a=edcancel]').click()); await p.waitForTimeout(200);
+  assert.ok(await p.$('#nt'), 'rifiutando la conferma l’editor resta aperto');
+  assert.equal(await p.$eval('#nt', t => t.value), 'Cambiato');
+  p.onDialog = d => d.accept(); await p.evaluate(() => document.querySelector('[data-a=edcancel]').click()); await p.waitForTimeout(600);
+  assert.match(await readFile(p, '261218-093409.md'), /Originale/);
+  await openEntry(p, 'Riunione');
+  await p.click('[data-a=nbopen]');
+  assert.match(await p.$eval('#nbbox', x => x.textContent), /Cambiato/, 'il testo annullato resta tra le versioni del dispositivo');
+  return p;
+});
+
+test('una entry appena avviata non sparisce per una rilettura dei file', async () => {
+  const p = await fresh();
+  await p.goto(URL + '/#tracker'); await p.waitForTimeout(500);
+  await p.fill('.tkin', 'Avviata adesso'); await p.click('.playb'); await p.waitForTimeout(500);
+  await p.evaluate(() => document.dispatchEvent(new Event('visibilitychange'))); await p.waitForTimeout(1500);
+  const files = await p.evaluate(async () => { const r = await (await navigator.storage.getDirectory()).getDirectoryHandle('Aika'); const out = [];
+    for await (const [n, h] of r.entries()) if (n.endsWith('.md') && n !== 'aika.md') out.push(await (await h.getFile()).text()); return out; });
+  assert.ok(files.some(t => t.includes('Avviata adesso')), 'il file della entry c’è');
+  assert.ok(await p.$('[data-a=stop]'), 'il tempo risulta ancora in corso');
+  return p;
+});
+
+let ok = 0, ko = 0;
+for (const t of tests) {
+  let p;
+  try { p = await t.fn(); if (p && p.errs.length) throw new Error('errori nella pagina: ' + p.errs.join(' | ')); console.log('ok   ' + t.name); ok++; }
+  catch (e) { console.log('NO   ' + t.name + '\n     ' + (e.message || e).split('\n')[0]); ko++; }
+  finally { if (p) await p.context().close(); }
+}
+await browser.close(); await server.close();
+console.log(`\nprove nel browser: ${ok} ok, ${ko} fallite`);
+process.exit(ko ? 1 : 0);

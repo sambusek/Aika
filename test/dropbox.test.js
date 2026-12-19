@@ -18,7 +18,7 @@ class FakeDropbox {
   }
   async remove(path) { this.check(); this.del(path); }
   async moveBatch(items) { this.check(); const out = []; for (const m of items) { const f = this.files.get(m.from.toLowerCase().replace(/^\/?/, '/')); if (!f) { out.push({ ok: false, error: 'not_found' }); continue; } this.del('/' + m.from.replace(/^\//, '')); const g = await this.set('/' + m.to.replace(/^\//, ''), new TextDecoder().decode(f.data)); out.push({ ok: true, meta: { path_display: g.path_display, rev: g.rev, content_hash: g.content_hash } }); } return out; }
-  async revisions(path) { this.check(); return (this.revs.get(path.toLowerCase()) || []).map(f => ({ rev: f.rev, hash: f.content_hash })); }
+  async revisions(path) { this.check(); return (this.revs.get(path.toLowerCase()) || []).map((f, i) => ({ rev: f.rev, hash: f.content_hash, t: 1000 - i })); }
   async downloadRev(rev) { this.check(); for (const l of this.revs.values()) for (const f of l) if (f.rev === rev) return f.data; throw Object.assign(new Error('no rev'), { status: 409 }); }
   text(path) { const f = this.files.get(('/' + path).toLowerCase()); return f && new TextDecoder().decode(f.data); }
 }
@@ -347,4 +347,14 @@ test('il mese corrente e quello prima arrivano per primi, prima dell\'archivio c
   await sync.sync();
   assert.equal(order[0], `/${cur}01-080000.md`);
   assert.ok(order.includes('ZIP'));
+});
+
+test('versioni di una entry su Dropbox: dalla più recente, con il testo di ciascuna', async () => {
+  const { root, dbx, sync } = await setup();
+  await dbx.set('/261218-093409.md', '---\ntitolo: R\n---\nprima');
+  await dbx.set('/261218-093409.md', '---\ntitolo: R\n---\nseconda');
+  const h = await sync.history('261218-093409.md');
+  assert.equal(h.length, 2);
+  assert.match(await sync.historyText(h[0].rev), /seconda/);
+  assert.match(await sync.historyText(h[1].rev), /prima/);
 });
