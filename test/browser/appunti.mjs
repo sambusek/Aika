@@ -119,7 +119,8 @@ test('«Annulla le modifiche» chiede conferma; se confermi torna il testo di ap
 test('una entry appena avviata non sparisce per una rilettura dei file', async () => {
   const p = await fresh();
   await p.goto(URL + '/#tracker'); await p.waitForTimeout(500);
-  await p.fill('.tkin', 'Avviata adesso'); await p.click('.playb'); await p.waitForTimeout(500);
+  await p.click('.tkin'); await p.keyboard.type('Avviata adesso'); await p.keyboard.press('Enter'); await p.waitForTimeout(500);
+  assert.ok(await p.$('[data-a=stop]'), 'con Invio il tempo parte e la barra lo mostra subito');
   await p.evaluate(() => document.dispatchEvent(new Event('visibilitychange'))); await p.waitForTimeout(1500);
   const files = await p.evaluate(async () => { const r = await (await navigator.storage.getDirectory()).getDirectoryHandle('Aika'); const out = [];
     for await (const [n, h] of r.entries()) if (n.endsWith('.md') && n !== 'aika.md') out.push(await (await h.getFile()).text()); return out; });

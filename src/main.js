@@ -1658,12 +1658,14 @@ document.addEventListener('keydown',ev=>{if(ev.key==='Escape'&&rpop){rpop=false;
   if((ev.key==='Enter'||ev.key===' ')&&ev.target.matches('.entry[data-a],.rtr[data-a]')){ev.preventDefault();ev.target.click()}});
 $('#ov').addEventListener('click',ev=>{if(ev.target.id==='ov')close()});
 document.addEventListener('submit',async ev=>{ev.preventDefault();const f=ev.target,o=Object.fromEntries(new FormData(f));
+  // il campo da cui si è premuto Invio non deve restare attivo: finché lo è, render() non aggiorna la vista (pend)
+  if(f.id!=='box'&&f.contains(document.activeElement))document.activeElement.blur();
   if(f.id==='box'){if(!onSub){close();return}const err=await onSub(o);if(typeof err==='string'&&err!=='keep'){status(err);let m=f.querySelector('.err');if(!m){m=document.createElement('p');m.className='err small';f.prepend(m)}m.textContent=err;return}if(err!=='keep')close();return}
   if(f.dataset.f==='plrule'){const re=(o.re||'').trim();try{new RegExp(re,'u')}catch(e){status('Lo schema non è un’espressione regolare valida: '+e.message);return}
     if(o.act==='link'&&!/^https?:\/\//i.test((o.url||'').trim())){status('Per «Apri un link» serve un indirizzo che inizia con https://');return}
     put({...sett(),plumb:[...(sett().plumb||[]),{name:(o.n||'').trim(),re,act:o.act==='link'?'link':'cerca',url:o.act==='link'?(o.url||'').trim():''}]});status('Regola aggiunta.');render();return}
   if(f.dataset.f==='teamkey'){goFull((o.k||'').trim());return}
-  if(f.dataset.f==='start'){tkDraft={t:'',p:''};startTimer({project:o.p,title:(o.t||'').trim()})}
+  if(f.dataset.f==='start'){tkDraft={t:'',p:''};const ti=f.querySelector('.tkin');if(ti){ti.value='';ti.blur()}startTimer({project:o.p,title:(o.t||'').trim()})}
   if(f.dataset.f==='close'){const k=day,c=closeOf(k),txt=(o.c||'').trim(),now=Date.now();
     if(c)put({...c,note:txt});else if(txt){const t=k===dkey(now)?now:at(fromKey(k),'20:00');put({id:newId(t),kind:'entry',at:t,sessions:[],title:'Chiusura della giornata',project:'',tags:[],note:txt,tipo:'chiusura'})}}
   if(f.dataset.f==='padd'){const n=o.n.trim();if(list('project').some(p=>low(p.name)===low(n)&&(p.vault||'')===(o.v||''))){status('Esiste già un progetto con questo nome.');return}put({id:uid('p'),kind:'project',name:n,code:(o.c||'').trim(),ambito:(o.s||'').trim()||'lavoro',color:PAL[list('project').length%PAL.length],...(o.v?{vault:o.v}:{})})}});
