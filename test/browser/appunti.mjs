@@ -26,7 +26,10 @@ async function fresh(opts = {}) {
 }
 const writeFiles = (p, files) => p.evaluate(async files => {
   const r = await (await navigator.storage.getDirectory()).getDirectoryHandle('Aika');
-  for (const [n, t] of Object.entries(files)) { const h = await r.getFileHandle(n, { create: true }); const w = await h.createWritable(); await w.write(t); await w.close(); }
+  // come farebbe la sincronizzazione: i file scritti si segnalano (touch.js), così la rilettura rapida li vede
+  const bc = new BroadcastChannel('aika-touch');
+  for (const [n, t] of Object.entries(files)) { const h = await r.getFileHandle(n, { create: true }); const w = await h.createWritable(); await w.write(t); await w.close(); bc.postMessage({ r: 'Aika', p: n }); }
+  bc.close();
 }, files);
 const readFile = (p, n) => p.evaluate(async n => { const r = await (await navigator.storage.getDirectory()).getDirectoryHandle('Aika'); return (await (await r.getFileHandle(n)).getFile()).text(); }, n);
 const runningEntry = (id, title, start) => `---\ninizio: ${iso(start)}\nsessioni:\n  - [${iso(start)}]\ntitolo: ${title}\n---\n`;

@@ -786,3 +786,4 @@ body.aligning .sbrun{display:none}
 :root[data-theme=grafite] .dtog.on,:root[data-theme=grafite] .seg button.on{background:color-mix(in srgb,var(--acc) 30%,var(--plane));color:var(--ink)}
 .palrow{display:flex;align-items:center;border-bottom:1px solid var(--line)}.palrow #palq{border-bottom:0!important;flex:1}.palx{min-height:44px;width:44px;padding:0;margin-right:4px}
 @media(min-width:901px){.palx{display:none}}
+.dday{content-visibility:auto;contain-intrinsic-size:auto 260px}

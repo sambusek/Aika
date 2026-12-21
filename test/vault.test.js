@@ -448,3 +448,23 @@ test('report foglio ore UT in aika.md: persona, abbinamenti ed elenchi', async (
   v.save(docs.settings); await v.flush();
   assert.match(await get(root, 'aika.md'), /report_ut:\n  persona: MS\n  progetti:\n    - nome: Organizzazione\n      ut: Interna il Prisma\n      fase: Gestione interna\n  commesse: \[Salesforce, Interna il Prisma\]\n/);
 });
+
+test('rilettura rapida: dopo una completa si rileggono solo i file toccati (scritti, scaricati o cancellati)', async () => {
+  const { touched } = await import('../src/touch.js');
+  const root = new FakeDir('Rapida');
+  await put(root, '261201-100000.md', '---\ninizio: 2026-12-01T10:00:00\ntitolo: A\n---\n');
+  await put(root, '261202-100000.md', '---\ninizio: 2026-12-02T10:00:00\ntitolo: B\n---\n');
+  const docs = {}, v = new Vault(root, docs); await v.load(); v.quickScan = true;
+  await v.rescan();                                   // completa
+  await put(root, '261201-100000.md', '---\ninizio: 2026-12-01T10:00:00\ntitolo: A cambiato\n---\n');   // cambiato fuori, non segnalato
+  await put(root, '261203-100000.md', '---\ninizio: 2026-12-03T10:00:00\ntitolo: C\n---\n');
+  touched(root, '261203-100000.md');
+  await v.rescan();
+  assert.equal(docs['261203-100000'].title, 'C', 'il file segnalato si legge');
+  assert.equal(docs['261201-100000'].title, 'A', 'quello non segnalato aspetta la prossima rilettura completa');
+  root.kids.delete('261202-100000.md'); touched(root, '261202-100000.md');
+  await v.rescan();
+  assert.equal(docs['261202-100000'], undefined, 'il file cancellato e segnalato sparisce');
+  await v.rescan(true);
+  assert.equal(docs['261201-100000'].title, 'A cambiato', 'la rilettura completa vede tutto');
+});

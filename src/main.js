@@ -24,13 +24,18 @@ const fromKey=k=>{const [y,m,d]=k.split('-').map(Number);return new Date(y,m-1,d
 const addDays=(t,n)=>{const d=new Date(t);d.setDate(d.getDate()+n);return d.getTime()};
 const monday=t=>{const d=new Date(t);d.setHours(0,0,0,0);d.setDate(d.getDate()-((d.getDay()+6)%7));return d.getTime()};
 const fdur=ms=>{const m=Math.max(0,Math.round(ms/60000));return Math.floor(m/60)+'h'+pad(m%60)};
-const fday=(t,o)=>new Date(t).toLocaleDateString('it-IT',o||{weekday:'short',day:'numeric',month:'short'});
+// formattatori di data riusati: toLocaleDateString ne crea uno nuovo a ogni chiamata ed è lento sul telefono
+const DTF=new Map(),dtf=o=>{const k=JSON.stringify(o);let f=DTF.get(k);if(!f)DTF.set(k,f=new Intl.DateTimeFormat('it-IT',o));return f};
+const FDAY0={weekday:'short',day:'numeric',month:'short'};
+const fday=(t,o)=>dtf(o||FDAY0).format(new Date(t));
 const PAL=['#2f6fde','#d9480f','#2b8a3e','#ae3ec9','#0c8599','#c92a2a','#5c940d','#1864ab','#e67700','#495057'];
 const H=36e5;
 const at=(t,s,plus)=>{const d=new Date(t),[h,m]=String(s||'0:0').split(':').map(Number);return new Date(d.getFullYear(),d.getMonth(),d.getDate()+(plus||0),h||0,m||0).getTime()};
 
 const docs={};let vault=null,mode='',ready=false,view='tracker',day=(()=>{try{const v=sessionStorage.getItem('aika-day');if(/^\d{4}-\d\d-\d\d$/.test(v||''))return v}catch(e){}return dkey(Date.now())})(),wk=monday(Date.now()),theme='',q='',rp={per:'week',off:0,proj:'',from:'',to:''};
-const list=k=>Object.values(docs).filter(o=>o&&o.kind===k);
+// elenchi per tipo, ricalcolati solo quando cambiano i dati (VER): prima ogni chiamata scorreva tutte le migliaia di oggetti
+const LC=new Map();let LCV=-1;
+const list=k=>{if(LCV!==VER){LC.clear();LCV=VER}let r=LC.get(k);if(!r){r=Object.values(docs).filter(o=>o&&o.kind===k);LC.set(k,r)}return r.slice()};
 const status=t=>{$('#status').textContent=t};
 const sett=()=>{const s=docs.settings;return s&&s.kind==='settings'?s:{id:'settings',kind:'settings',cap:35,awake:17,goals:{},rules:[],contexts:{completo:{hide:[]},lavoro:{hide:['privato']}}}};
 
@@ -127,7 +132,8 @@ const planDays=e=>{const a=fromKey(dkey(e.at)),b=e.until?fromKey(e.until):a,ds=[
 const plans=memo(()=>list('entry').filter(e=>e.planned>0&&visible(e)).flatMap(e=>{const ds=planDays(e),h=e.planned/ds.length;return ds.map((t,i)=>({id:e.id,e,date:dkey(t),project:e.project,hours:h,title:e.title,at:dkey(t)===dkey(e.at)?e.at:at(t,hm(e.at))}))}));
 const dur=x=>(x.end||Date.now())-x.start;
 const edur=e=>(e.sessions||[]).reduce((s,[a,b])=>s+((b||Date.now())-a),0);
-const running=()=>segs().find(x=>!x.end)||(()=>{for(const e of list('entry')){if(isPh(e))continue;const s=(e.sessions||[]).find(x=>!x[1]);if(s)return {id:e.id,e,project:e.project,title:e.title,start:s[0],end:null,amb:ambitoOf(e)}}return null})();
+// tempo in corso: ricalcolato solo quando cambiano i dati (lo chiede anche il ticchettio di ogni secondo)
+const running=memo(()=>segs().find(x=>!x.end)||(()=>{for(const e of list('entry')){if(isPh(e))continue;const s=(e.sessions||[]).find(x=>!x[1]);if(s)return {id:e.id,e,project:e.project,title:e.title,start:s[0],end:null,amb:ambitoOf(e)}}return null})());
 const sph=x=>sphereOfAmbito(x.amb||ambitoOf(x.e||x));
 const projSphere=id=>sphereOfAmbito(docs[id]?ambitoOf({project:id,tags:[]}):'lavoro');
 const spanTxt=(e,k)=>{const ss=(e.sessions||[]).filter(([a,b])=>!k||dkey(a)===k||(b&&dkey(b)===k));return ss.length?ss.map(([a,b])=>hm(a)+'–'+(b?hm(b):'…')).join(', '):hm(e.at||e.start)};
@@ -157,7 +163,7 @@ const canAdmin=t=>!!t&&t.role==='amministratore';
 // in quale vault va un oggetto: progetti e impostazioni dal loro vault, entry dal vault del progetto
 function homeOf(o){if(o.kind==='entry'){const p=o.project&&docs[o.project];return p&&p.kind==='project'?p.vault||null:null}return o.vault||null}
 // copia gli oggetti di un team in docs (marcati con vault)
-function mergeTeam(t){for(const [k,o] of Object.entries(docs))if(o&&o.vault===t.id)delete docs[k];
+function mergeTeam(t){VER++;for(const [k,o] of Object.entries(docs))if(o&&o.vault===t.id)delete docs[k];
   for(const o of Object.values(t.docs))if(o&&(o.kind==='project'||o.kind==='entry'))docs[o.id]={...o,vault:t.id};
   t.settings=t.docs.settings||{};t.name=t.settings.team||t.name||t.path.split('/').pop();
   const ms=t.settings.members||[];t.me=me?ms.find(m=>m.email&&m.email===me.email)||null:null;t.role=t.me?t.me.role:'ospite';t.v.suffix=t.me&&t.me.sigla||'';VER++}
@@ -167,15 +173,18 @@ const vaultOf=home=>home?(teamOf(home)||{}).v||null:vault;
 function deny(o){const t=teamOf(o&&o.vault);status(t?`Nel team «${t.name}» sei ${ROLE_L[t.role]}: ${t.role==='membro'?'puoi modificare solo le tue entry':t.role==='ospite'?'chiedi a un amministratore di aggiungerti ai membri':'puoi solo leggere'}.`:'Non hai i permessi per questa modifica.');VER++;render();return null}
 /* ---------- rete di sicurezza per gli appunti: versioni recenti e bozze tenute su questo dispositivo ---------- */
 // per ogni entry le ultime 8 versioni degli appunti (salvate o scritte nell'editor), in localStorage; mai sincronizzate
-const NB_KEY='aika-appunti-recenti';
-function nbAll(){try{return JSON.parse(localStorage.getItem(NB_KEY))||{}}catch(e){return {}}}
-function nbKeep(id,note,draft){note=String(note||'');if(!id||!note.trim())return;const all=nbAll(),l=all[id]||[];
+const NB_KEY='aika-appunti-recenti',NB_P='aika-ap:';
+// una chiave per entry: scrivere una bozza mentre si scrive non deve rileggere e riscrivere le copie di tutte le entry
+const nbGet=id=>{try{return JSON.parse(localStorage.getItem(NB_P+id))||[]}catch(e){return []}};
+const nbSet=(id,l)=>{try{if(l&&l.length)localStorage.setItem(NB_P+id,JSON.stringify(l));else localStorage.removeItem(NB_P+id)}catch(e){}};
+function nbAll(){const all={};try{for(let i=0;i<localStorage.length;i++){const k=localStorage.key(i);if(k&&k.startsWith(NB_P)){const l=nbGet(k.slice(NB_P.length));if(l.length)all[k.slice(NB_P.length)]=l}}}catch(e){}return all}
+(function nbMigrate(){try{const old=JSON.parse(localStorage.getItem(NB_KEY));if(old){for(const [id,l] of Object.entries(old))if(!localStorage.getItem(NB_P+id))nbSet(id,l);localStorage.removeItem(NB_KEY)}
+  const all=nbAll(),ids=Object.keys(all);if(ids.length>300)ids.sort((a,b)=>all[a][all[a].length-1].t-all[b][all[b].length-1].t).slice(0,ids.length-300).forEach(k=>nbSet(k,null))}catch(e){}})();
+function nbKeep(id,note,draft){note=String(note||'');if(!id||!note.trim())return;const l=nbGet(id);
   if(l.length&&l[l.length-1].n===note)return;
   if(draft&&l.length&&l[l.length-1].d&&Date.now()-l[l.length-1].t<10*60000)l.pop(); // una bozza in corso si aggiorna, non si accumula
-  l.push({t:Date.now(),n:note,...(draft?{d:1}:{})});all[id]=l.slice(-8);
-  const ids=Object.keys(all);if(ids.length>300)ids.sort((a,b)=>all[a][all[a].length-1].t-all[b][all[b].length-1].t).slice(0,ids.length-300).forEach(k=>delete all[k]);
-  try{localStorage.setItem(NB_KEY,JSON.stringify(all))}catch(e){}}
-const nbList=id=>(nbAll()[id]||[]).slice().reverse();
+  l.push({t:Date.now(),n:note,...(draft?{d:1}:{})});nbSet(id,l.slice(-8))}
+const nbList=id=>nbGet(id).slice().reverse();
 let nbTimer=0,edState=null,edTimer=0;
 // indicatore nell'editor: «Salvo…» mentre scrivi, poi «Salvato alle …», «… e su Dropbox» quando è caricato
 const edSaved={};// id → ora dell'ultima scrittura nel file
@@ -192,7 +201,7 @@ function edSavedPaint(){const el=$('#edsaved');if(!el||!edState)return;if(edStat
 // gli appunti dell'editor si salvano da soli mentre scrivi (dopo una breve pausa, e subito se l'app va in background):
 // sul telefono il browser può chiudere la pagina in background, e quello che non era salvato andrebbe perso
 function edAuto(){clearTimeout(edTimer);if(!edState||edState.isNew)return;const t=$('#nt'),cur=docs[edState.id];if(!t||!cur||t.dataset.id!==edState.id||!canEdit(cur))return;
-  if(t.value!==(cur.note||'')){edState.auto=true;put({...cur,note:t.value})}}
+  if(t.value!==(cur.note||'')){edState.auto=true;putQuiet=true;try{put({...cur,note:t.value})}finally{putQuiet=false}}}
 document.addEventListener('input',ev=>{const t=ev.target;if(t.id!=='nt')return;const id=t.dataset.id;if(!id)return;edSavedPaint();clearTimeout(nbTimer);nbTimer=setTimeout(()=>nbKeep(id,t.value,true),400);
   if(edState&&edState.id===id&&!edState.isNew){clearTimeout(edTimer);edTimer=setTimeout(edAuto,1000)}});
 addEventListener('pagehide',()=>{edAuto();const t=$('#nt');if(t&&t.dataset.id)nbKeep(t.dataset.id,t.value,true)});
@@ -214,10 +223,10 @@ function nbOpen(id){const cur=$('#nt'),now=cur?cur.value:'',l=nbList(id).filter(
 const NB_SEEN='aika-appunti-visti';
 function nbOrphans(){const all=nbAll(),seen=(()=>{try{return JSON.parse(localStorage.getItem(NB_SEEN))||{}}catch(e){return {}}})(),lim=Date.now()-14*864e5;
   return Object.entries(all).filter(([id,l])=>{const v=l[l.length-1];return v&&v.d&&v.t>lim&&v.n.trim()&&!docs[id]&&seen[id]!==v.t}).map(([id,l])=>({id,v:l[l.length-1]}))}
-function nbForget(id){const all=nbAll();delete all[id];try{localStorage.setItem(NB_KEY,JSON.stringify(all))}catch(e){}}
-function nbDismiss(id){try{const s=JSON.parse(localStorage.getItem(NB_SEEN))||{},l=nbAll()[id];if(l&&l.length)s[id]=l[l.length-1].t;localStorage.setItem(NB_SEEN,JSON.stringify(s))}catch(e){}}
+function nbForget(id){nbSet(id,null)}
+function nbDismiss(id){try{const s=JSON.parse(localStorage.getItem(NB_SEEN))||{},l=nbGet(id);if(l&&l.length)s[id]=l[l.length-1].t;localStorage.setItem(NB_SEEN,JSON.stringify(s))}catch(e){}}
 const idTime=id=>{const m=String(id).match(/^(\d\d)(\d\d)(\d\d)-(\d\d)(\d\d)(\d\d)/);return m?new Date(2000+ +m[1],m[2]-1,+m[3],+m[4],+m[5],+m[6]).getTime():Date.now()};
-function nbRecover(id){const v=(nbAll()[id]||[]).slice(-1)[0];if(!v)return;
+function nbRecover(id){const v=nbGet(id).slice(-1)[0];if(!v)return;
   if(/^chiusura-/.test(id)){closeDay(id.slice(9),v.n);return}
   const t=idTime(id);editEntry(null,false,{id,at:t,note:v.n})}
 function nbCheck(){if(!ready||$('#ov').classList.contains('on'))return;const o=nbOrphans();if(!o.length)return;
@@ -230,6 +239,7 @@ function nbListView(){const all=nbAll(),ids=Object.keys(all).sort((a,b)=>all[b][
   modal(`<h2>Appunti tenuti su questo dispositivo</h2><p class="small mute" style="margin:0">Le entry con versioni degli appunti salvate qui, dalla più recente. «Apri» mostra l’entry: in fondo all’editor trovi «Versioni precedenti degli appunti».</p>
    ${ids.map(id=>{const l=all[id],v=l[l.length-1],e=docs[id];return `<div class="cfrow"><span class="small"><b>${esc(e?(e.title||'Senza titolo'):'Entry non salvata')}</b> · ${esc(fday(v.t,{day:'numeric',month:'short'}))} ${hm(v.t)} · ${l.length} ${l.length===1?'versione':'versioni'}</span><button type="button" class="sm" data-a="${e?'nbedit':'nbrec'}" data-id="${esc(id)}">${e?'Apri':'Recupera'}</button></div>`}).join('')}
    <div class="row"><button type="button" class="ghost" data-a="close">Chiudi</button></div>`,null)}
+let putQuiet=false,needRender=false;
 function put(o){
   if(o&&o.kind==='entry'){const pv=docs[o.id];if(pv&&pv.note&&pv.note!==o.note)nbKeep(o.id,pv.note);nbKeep(o.id,o.note)}
   const prev=docs[o.id],home=homeOf(o),t=teamOf(home);
@@ -246,7 +256,7 @@ function put(o){
     const tv=vaultOf(home);c.id=tv?tv.newEntryId(c.at):c.id;moveAssets(c.note,vaultOf(prev&&prev.vault||null),tv)}
   if(t){t.docs[c.id]=c;t.v.save(c);docs[c.id]={...c,vault:t.id}}
   else{docs[c.id]=c;if(vault)vault.save(c)}
-  VER++;render();return docs[c.id]}
+  VER++;if(putQuiet)needRender=true;else render();return docs[c.id]}
 function rawDel(o){const t=teamOf(o.vault);delete docs[o.id];if(t){delete t.docs[o.id];t.v.remove(o)}else if(vault)vault.remove(o)}
 function del(id){const o=docs[id];if(!o)return;if(!canEdit(o))return deny(o);rawDel(o);nbDismiss(id);VER++;render()}
 // impostazioni del team (nome, membri): solo gli amministratori
@@ -257,7 +267,7 @@ async function openTeam(cfg,{first}={}){
   if(teams.some(t=>t.id===cfg.id))return teams.find(t=>t.id===cfg.id);
   const root=await teamRoot(cfg.id),tdocs={},v=new Vault(root,tdocs);
   const t={id:cfg.id,path:cfg.path,name:cfg.name||cfg.path.split('/').pop(),root,v,docs:tdocs,role:'ospite',me:null,settings:{}};
-  t.sync=new DropboxSync(root,dropboxApi(dbxAuth(),cfg.path));t.sync.tag=appKey()+'|'+low(cfg.path);
+  v.quickScan=true;t.sync=new DropboxSync(root,dropboxApi(dbxAuth(),cfg.path));t.sync.quickScan=true;t.sync.tag=appKey()+'|'+low(cfg.path);
   t.sync.equiv=sync.equiv;t.sync.merge=sync.merge;t.sync.onStatus=()=>badge();
   v.onChange=()=>{mergeTeam(t);render()};v.onSaved=paths=>{const now=Date.now();for(const p of paths||[]){const m=String(p).match(/([^/]+)\.md$/);if(m)edSaved[m[1]]=now}t.sync.mark(paths);scheduleSync();setTimeout(edSavedPaint,0)};v.onError=e=>status(`Errore nel vault di team «${t.name}»: `+(e&&e.message||e));
   teams.push(t);storeTeams();
@@ -686,7 +696,12 @@ document.addEventListener('pointermove',ev=>{const d=drag;if(!d)return;const dx=
   else{const t=snap(colT(d.col,ev.clientY),15*60000);d.lo=Math.min(d.a,t);d.hi=Math.max(d.a,t);if(d.hi-d.lo<15*60000)d.hi=d.lo+15*60000;
     if(!d.g){d.g=document.createElement('div');d.g.className='tb ghost';d.col.appendChild(d.g)}const t0=+d.col.dataset.t0;
     Object.assign(d.g.style,{top:(d.lo-t0)/H*PXH+'px',height:(d.hi-d.lo)/H*PXH+'px',left:0,width:'calc(100% - 3px)'});d.g.innerHTML=`<span class="du">${hm(d.lo)} – ${hm(d.hi)}</span>`}});
-document.addEventListener('touchmove',ev=>{if((drag&&drag.live)||(typeof pdrag!=='undefined'&&pdrag&&pdrag.live))ev.preventDefault()},{passive:false});
+// il blocco dello scorrimento durante un trascinamento si attiva solo quando il dito è su un calendario: un ascoltatore
+// touchmove non passivo sempre attivo costringe Chrome a gestire ogni scorrimento sul thread principale (scatti sul telefono)
+const tmBlock=ev=>{if((drag&&drag.live)||(typeof pdrag!=='undefined'&&pdrag&&pdrag.live))ev.preventDefault()};let tmOn=false;
+const tmGuard=on=>{if(on===tmOn)return;tmOn=on;if(on)document.addEventListener('touchmove',tmBlock,{passive:false});else document.removeEventListener('touchmove',tmBlock,{passive:false})};
+document.addEventListener('pointerdown',ev=>{if(ev.pointerType==='touch'&&ev.target.closest&&ev.target.closest('.tkcol .tb,.pbody .pbar'))tmGuard(true)},true);
+['pointerup','pointercancel'].forEach(t=>document.addEventListener(t,()=>{if(tmOn)setTimeout(()=>{if(!drag&&!(typeof pdrag!=='undefined'&&pdrag))tmGuard(false)},0)},true));
 document.addEventListener('contextmenu',ev=>{if((drag&&drag.live)||(typeof pdrag!=='undefined'&&pdrag&&pdrag.live))ev.preventDefault()});
 document.addEventListener('pointerup',()=>{const d=drag;if(!d)return;drag=null;clearTimeout(d.timer);
   if(!d.live){if(d.kind==='new'){dragEnd=Date.now();editEntry(null,true,{start:d.a,end:d.a+30*60000})}return}
@@ -1440,7 +1455,7 @@ async function cfOpen(path){const pr=await vault.conflictPair(path);if(!pr){stat
   $('#box').dataset.cf=path;$('#box').dataset.cfb=pr.copy}
 async function cfDone(path,text){await vault.resolveConflict(path,text);VER++;warnBadge();render();status(text==null?'Copia eliminata: resta l’originale.':'Versione salvata; la copia in conflitto è stata eliminata.')}
 function modal(html,fn){$('#box').innerHTML=html;onSub=fn;$('#ov').classList.add('on');setTimeout(()=>{const f=$('#box').querySelector('[autofocus],input:not([type=hidden]),textarea');f&&f.focus()},30)}
-function close(){clearTimeout(edTimer);edState=null;pal=null;$('#ov').classList.remove('on','full','reading','xwide','palov');onSub=null;rdCur=null}
+function close(){clearTimeout(edTimer);edState=null;pal=null;if(needRender){needRender=false;setTimeout(render,0)}$('#ov').classList.remove('on','full','reading','xwide','palov');onSub=null;rdCur=null}
 const sesRow=(i,s,e)=>`<div class="row ses" data-i="${i}"><input type="date" name="sd${i}" value="${dkey(s)}" style="width:auto" aria-label="Data"><input type="time" name="ss${i}" value="${hm(s)}" style="width:auto" required aria-label="Inizio"><span>–</span><input type="time" name="se${i}" value="${e?hm(e):''}" style="width:auto" aria-label="Fine"${e?'':' placeholder="in corso"'}><button type="button" class="ghost" data-a="sesdel" aria-label="Togli sessione">×</button></div>`;
 // l'inizio della prima sessione (la più presto) si riporta subito su Data e Ora generali dell'entry
 function sesSyncAt(){const box=$('#box'),on=$('#tson');if(!box||!on||!on.checked)return;let best=null;
@@ -1795,7 +1810,7 @@ document.addEventListener('click',ev=>{const b=ev.target.closest('[data-a]');if(
    rtog:()=>{const k=b.dataset.k;if(ropen.has(k))ropen.delete(k);else ropen.add(k);render()},
    rfil:()=>rFilterDialog(b.dataset.k),rclear:()=>{rfil.clients=[];rfil.projects=[];rfil.tags=[];rfil.ambiti=[];rfil.q='';ropen.clear();render()},
    projedit:()=>editProj(docs[id]),projdel:()=>{const n=list('entry').filter(e=>e.project===id).length;if(n&&b.dataset.sure!=='1'){b.dataset.sure='1';b.textContent=n+' entry restano senza progetto: conferma';return}del(id);close()},
-   zip:exportZip,toggl:togglDialog,imp:importDialog,pick:()=>pickFolder(false),move:()=>pickFolder(true),rescan:async()=>{await vault.rescan();render();status('File riletti.')},
+   zip:exportZip,toggl:togglDialog,imp:importDialog,pick:()=>pickFolder(false),move:()=>pickFolder(true),rescan:async()=>{await vault.rescan(true);render();status('File riletti.')},
    'sk-new':()=>{const pv=$('#box [name=p]'),sv=vaultOf(homeOf({kind:'entry',project:pv?pv.value:''}))||vault;let n=1;while(sv.assetPath(`${id} schizzo ${n}.svg`))n++;openSketch({vault:sv,baseName:`${id} schizzo ${n}`,onSaved:name=>insertEmbed(name)})},
    'sk-edit':()=>{const name=b.dataset.file,sv=[vault,...teams.map(t=>t.v)].find(v=>v&&v.assetPath(name));if(!sv){status('File non trovato nel vault: '+name);return}openSketch({vault:sv,file:name,onSaved:n=>{forgetAsset(n);document.querySelectorAll('img.sk').forEach(i=>{if(i.dataset.file===n){i.removeAttribute('src');delete i.dataset.l}});hydrate()}})},
    dbxConnect:connectDropbox,dbxSync:()=>runSync(true),dbxOff:disconnectDropbox,
@@ -1887,7 +1902,7 @@ function vWelcome(){const fsa='showDirectoryPicker' in window;
   <p class="small mute" style="max-width:62ch">${fsa?'In alternativa, su computer: una cartella qualsiasi del disco, per esempio quella di Dropbox ('+DROPBOX_FOLDER+') o di OneDrive. Aika ci scrive un file .md per ogni entry, più aika.md con progetti e regole.':'Questo browser non permette di scegliere una cartella: i file restano nell’archivio interno, da cui puoi esportarli in .zip quando vuoi.'}</p></section>`}
 async function openRoot(root,m){
   if(vault)await vault.flush();
-  vault=new Vault(root,docs);
+  vault=new Vault(root,docs);vault.quickScan=m!=='folder'; // nella copia locale scrive solo Aika: si rileggono solo i file toccati
   vault.onChange=()=>{VER++;render()};vault.onNoteReplaced=(id,n)=>nbKeep(id,n);
   vault.onError=e=>status('Errore di scrittura dei file: '+(e&&e.message||e));
   vault.onProgress=(n,t)=>status(`Salvo i file: ${n} di ${t}…`);
@@ -1932,7 +1947,7 @@ async function openDropbox(){
   const r=await navigator.storage.getDirectory(),root=await r.getDirectoryHandle('Aika-Dropbox',{create:true});
   try{navigator.storage.persist&&navigator.storage.persist()}catch(e){}
   let base='';if(dbxFull()){try{const a0=dropboxApi(dbxAuth());base=await findPersonalBase(a0);me=await a0.me();try{localStorage.setItem('aika-me',JSON.stringify(me))}catch(e){}}catch(e){try{me=JSON.parse(localStorage.getItem('aika-me')||'null')}catch(x){}base=dbxBase()||base;if(e.auth)status(e.message)}}
-  sync=new DropboxSync(root,dropboxApi(dbxAuth(),base));sync.tag=appKey()+'|'+low(base);sync.onStatus=badge;sync.onHot=async()=>{if(aligning){if(vault)await vault.rescan();endAlign()}};sync.derived=k=>k===SUMMARY;sync.equiv=(p,a,b)=>{if(!/\.md$/i.test(p))return false;const d=new TextDecoder();return normMd(d.decode(a))===normMd(d.decode(b))};sync.merge=(p,base,mine,theirs)=>/\.md$/i.test(p)?mergeMd(base,mine,theirs):null;sync.onChunk=()=>{if(vault)return vault.rescan()};
+  sync=new DropboxSync(root,dropboxApi(dbxAuth(),base));sync.quickScan=true;sync.tag=appKey()+'|'+low(base);sync.onStatus=badge;sync.onHot=async()=>{if(aligning){if(vault)await vault.rescan();endAlign()}};sync.derived=k=>k===SUMMARY;sync.equiv=(p,a,b)=>{if(!/\.md$/i.test(p))return false;const d=new TextDecoder();return normMd(d.decode(a))===normMd(d.decode(b))};sync.merge=(p,base,mine,theirs)=>/\.md$/i.test(p)?mergeMd(base,mine,theirs):null;sync.onChunk=()=>{if(vault)return vault.rescan()};
   let empty=true;for await(const [n] of root.entries())if(!n.startsWith('.')){empty=false;break}
   if(empty){
     // dispositivo nuovo: si apre appena arrivano la configurazione e le entry più recenti; il resto continua sotto

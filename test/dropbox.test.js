@@ -358,3 +358,16 @@ test('versioni di una entry su Dropbox: dalla più recente, con il testo di cias
   assert.match(await sync.historyText(h[0].rev), /seconda/);
   assert.match(await sync.historyText(h[1].rev), /prima/);
 });
+
+test('confronto rapido: dopo uno completo guarda solo i file toccati e quelli da caricare', async () => {
+  const { root, dbx, sync } = await setup(); sync.quickScan = true;
+  await put(root, '261201-100000.md', 'uno'); await sync.sync();
+  assert.ok(dbx.files.has('/261201-100000.md'));
+  await put(root, '261202-100000.md', 'due');   // FakeDir non passa da touch.js: va segnato, come fa vault.onSaved
+  await put(root, '261203-100000.md', 'tre');   // non segnato: aspetta il prossimo confronto completo
+  sync.mark(['261202-100000.md']); await sync.sync();
+  assert.ok(dbx.files.has('/261202-100000.md'), 'il file segnato si carica con il confronto rapido');
+  assert.ok(!dbx.files.has('/261203-100000.md'));
+  sync.fullAt = 0; await sync.sync();
+  assert.ok(dbx.files.has('/261203-100000.md'), 'il confronto completo vede anche gli altri');
+});

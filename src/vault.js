@@ -7,6 +7,7 @@
 import { parseMd, parseEntry, renderEntry, parseConfig, renderConfig, stampOf, ENTRY_RE, CONFIG, DEFAULT_CONTEXTS, entryDir, MONTH_DIR } from './format.js';
 import { isLegacyPath, readLegacy, convertLegacy } from './legacy.js';
 export { parseMd } from './format.js';
+import { onTouch, touched } from './touch.js';
 
 const baseName = p => p.split('/').pop();
 const PAL = ['#2f6fde', '#d9480f', '#2b8a3e', '#ae3ec9', '#0c8599', '#c92a2a', '#5c940d', '#1864ab', '#e67700', '#495057'];
@@ -35,9 +36,11 @@ async function writeFile(root, path, data) {
   const d = await dirOf(root, path, true);
   const fh = await d.getFileHandle(baseName(path), { create: true });
   const w = await fh.createWritable(); await w.write(data); await w.close();
+  touched(root, path);
   return (await fh.getFile()).lastModified;
 }
-async function removeFile(root, path) { try { const d = await dirOf(root, path, false); await d.removeEntry(baseName(path)); } catch (e) { /* già assente */ } }
+async function removeFile(root, path) { try { const d = await dirOf(root, path, false); await d.removeEntry(baseName(path)); touched(root, path); } catch (e) { /* già assente */ } }
+async function fileAt(root, path) { try { const d = await dirOf(root, path, false); return await d.getFileHandle(baseName(path)); } catch (e) { return null; } }
 async function readFile(root, path) { const d = await dirOf(root, path, false); return (await d.getFileHandle(baseName(path))).getFile(); }
 
 // una entry si trova nella radice (vault piatto) o in AAAA/AAAA-MM (vault per anno e mese)
@@ -56,6 +59,10 @@ export class Vault {
     this.where = new Map();    // id entry -> path (radice o AAAA/AAAA-MM)
     this.projName = new Map(); // id progetto -> nome scritto su disco
     this.dirty = new Set(); this.wgen = 0; this.wrote = new Map();
+    // rilettura rapida (solo nel browser, la accende main.js): dopo una rilettura completa, per 2 minuti si rileggono
+    // solo i file segnalati come toccati (touch.js); poi di nuovo tutto
+    this.quickScan = false; this.fullAt = 0; this.touchedP = new Set();
+    this.offTouch = onTouch((r, p) => { if (r === (root && root.name || '')) this.touchedP.add(p); });
     this.timer = null;
     this.busy = Promise.resolve();
     this.onChange = null; this.onError = null; this.onSaved = null;
@@ -236,17 +243,28 @@ export class Vault {
   get unsaved() { return this.dirty.size > 0; }
 
   // ---------- modifiche fatte fuori da Aika (Obsidian, sincronizzazione) ----------
-  async rescan() {
+  async rescan(force) {
     await this.busy;
     if (this.dirty.size) return false;
     // un salvataggio che parte mentre si rilegge il disco non va annullato dalla rilettura (vecchia): quei file si saltano
     const g0 = this.wgen, fresh = (path, id) => (this.wrote.get(path) || 0) > g0 || this.dirty.has(id ? 'e:' + id : 'c');
-    const list = await walk(this.root);
-    const seen = new Set(), legacy = [];
+    const quick = this.quickScan && !force && this.fullAt && Date.now() - this.fullAt < 120000 && this.touchedP.size < 300;
+    let list, gone = [];
+    if (quick) {
+      const ps = [...this.touchedP].filter(p => !p.split('/').some(x => x.startsWith('.') || x === 'node_modules')); this.touchedP.clear();
+      if (!ps.length) return false;
+      list = [];
+      for (const p of ps) { const h = await fileAt(this.root, p); if (h) list.push({ path: p, handle: h }); else gone.push(p); }
+    } else { this.touchedP.clear(); list = await walk(this.root); this.fullAt = Date.now(); }
+    const seen = quick ? new Set([...this.files.keys()].filter(p => !gone.includes(p))) : new Set(), legacy = [];
     let changed = false;
-    const conf = list.filter(f => CONFLICT.test(baseName(f.path))).map(f => f.path);
+    const conf = quick ? [...new Set([...this.conflicts.filter(p => !gone.includes(p)), ...list.filter(f => CONFLICT.test(baseName(f.path))).map(f => f.path)])]
+      : list.filter(f => CONFLICT.test(baseName(f.path))).map(f => f.path);
     if (conf.join() !== this.conflicts.join()) { this.conflicts = conf; changed = true; }
     let config = null; const entries = [];
+    // metadati in parallelo a blocchi (molto più veloce che uno alla volta, soprattutto sul telefono)
+    const fileOf = new Map();
+    for (let i = 0; i < list.length; i += 200) { const part = list.slice(i, i + 200).filter(f => /\.md$/i.test(f.path)); (await Promise.all(part.map(f => f.handle.getFile().catch(() => null)))).forEach((x, j) => fileOf.set(part[j], x)); }
     for (const f of list) {
       const name = baseName(f.path), root = !f.path.includes('/');
       if (CONFLICT.test(name) || f.path.startsWith(ARCHIVE + '/')) continue;
@@ -255,7 +273,7 @@ export class Vault {
       if (isLegacyPath(f.path)) { legacy.push(f); continue; }
       if (!((root && name === CONFIG) || isEntryPath(f.path))) continue;
       seen.add(f.path);
-      const file = await f.handle.getFile(), known = this.files.get(f.path);
+      const file = fileOf.get(f) || await f.handle.getFile(), known = this.files.get(f.path);
       if (known && known.mod === file.lastModified) continue;
       const item = { name, path: f.path, mod: file.lastModified, ...parseMd(await file.text()) };
       if (name === CONFIG) config = item; else entries.push(item);

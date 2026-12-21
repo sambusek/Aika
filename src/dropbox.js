@@ -9,6 +9,7 @@ import { unzipSync, zipSync } from 'fflate';
 // (la locale diventa una "copia in conflitto", segnalata nell'app).
 
 import { walk } from './vault.js';
+import { onTouch, touched } from './touch.js';
 
 const API = 'https://api.dropboxapi.com/2';
 const CONTENT = 'https://content.dropboxapi.com/2';
@@ -181,8 +182,8 @@ export function dropboxApi(auth, base = '') {
 
 // ---------- file locali (OPFS) ----------
 async function dirOf(root, path, create) { const parts = path.split('/'); parts.pop(); let d = root; for (const p of parts) d = await d.getDirectoryHandle(p, { create }); return d; }
-async function writeLocal(root, path, data) { const d = await dirOf(root, path, true); const fh = await d.getFileHandle(path.split('/').pop(), { create: true }); const w = await fh.createWritable(); await w.write(data); await w.close(); return (await fh.getFile()).lastModified; }
-async function removeLocal(root, path) { try { const d = await dirOf(root, path, false); await d.removeEntry(path.split('/').pop()); } catch (e) { /* già assente */ } }
+async function writeLocal(root, path, data) { const d = await dirOf(root, path, true); const fh = await d.getFileHandle(path.split('/').pop(), { create: true }); const w = await fh.createWritable(); await w.write(data); await w.close(); touched(root, path); return (await fh.getFile()).lastModified; }
+async function removeLocal(root, path) { try { const d = await dirOf(root, path, false); await d.removeEntry(path.split('/').pop()); touched(root, path); } catch (e) { /* già assente */ } }
 async function readLocal(root, path) { const d = await dirOf(root, path, false); const f = await (await d.getFileHandle(path.split('/').pop())).getFile(); return new Uint8Array(await f.arrayBuffer()); }
 const conflictName = (path, now = new Date()) => {
   const i = path.lastIndexOf('.'), base = i > path.lastIndexOf('/') ? path.slice(0, i) : path, ext = i > path.lastIndexOf('/') ? path.slice(i) : '';
@@ -197,6 +198,10 @@ export class DropboxSync {
     this.running = null; this.status = 'idle'; this.pending = 0; this.last = 0; this.error = '';
     this.onStatus = null;
     this.marked = new Map(); // file modificati qui e non ancora caricati: chiave -> { path, t }
+    // confronto rapido (solo nel browser, lo accende main.js): dopo un confronto completo, per 2 minuti si guardano solo
+    // i file toccati qui (touch.js) e quelli da caricare, invece di rileggere tutta la copia locale
+    this.quickScan = false; this.fullAt = 0; this.touchedP = new Set(); this.localOut = null;
+    onTouch((r, p) => { if (r === (root && root.name || '')) this.touchedP.add(p); });
   }
   // segna i file appena scritti da Aika su questo dispositivo (per il contatore «da caricare» e per quickPush)
   mark(paths) { const t = Date.now(); for (const p of paths || []) this.marked.set(key(p), { path: String(p).replace(/^\/+/, ''), t }); this.onStatus && this.onStatus(this); }
@@ -277,6 +282,21 @@ export class DropboxSync {
 
   // stato dei file locali, ricalcolando l'hash solo di quelli cambiati
   async scanLocal() {
+    if (this.quickScan && this.localOut && this.fullAt && Date.now() - this.fullAt < 120000 && this.touchedP.size < 300) {
+      const ps = new Set([...this.touchedP, ...[...this.marked.values()].map(m => m.path)]); this.touchedP.clear();
+      const out = { ...this.localOut }, cache = { ...this.st.local };
+      for (const p of ps) {
+        if (p.split('/').some(x => x.startsWith('.') || x === 'node_modules')) continue;
+        const k = key(p); let file = null;
+        try { const d = await dirOf(this.root, p, false); file = await (await d.getFileHandle(p.split('/').pop())).getFile(); } catch (e) { file = null; }
+        if (!file) { delete out[k]; delete cache[k]; continue; }
+        const old = cache[k], hash = old && old.mod === file.lastModified && old.size === file.size ? old.hash : await contentHash(new Uint8Array(await file.arrayBuffer()));
+        out[k] = { path: p, hash, empty: file.size === 0 }; cache[k] = { mod: file.lastModified, size: file.size, hash };
+      }
+      this.st.local = cache; this.localOut = out;
+      return out;
+    }
+    this.touchedP.clear(); this.fullAt = Date.now();
     const list = await walk(this.root), out = {}, cache = {}, files = [];
     // metadati in parallelo a blocchi: con migliaia di file è molto più veloce, soprattutto sul telefono
     for (let i = 0; i < list.length; i += 200) files.push(...await Promise.all(list.slice(i, i + 200).map(f => f.handle.getFile())));
@@ -286,8 +306,8 @@ export class DropboxSync {
       out[k] = { path: f.path, hash, empty: file.size === 0 };
       cache[k] = { mod: file.lastModified, size: file.size, hash };
     }
-    this.st.local = cache;
-    return out;
+    this.st.local = cache; this.localOut = out;
+    return { ...out };
   }
   async pull() {
     let res;
