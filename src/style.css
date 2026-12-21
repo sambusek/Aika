@@ -787,3 +787,6 @@ body.aligning .sbrun{display:none}
 .palrow{display:flex;align-items:center;border-bottom:1px solid var(--line)}.palrow #palq{border-bottom:0!important;flex:1}.palx{min-height:44px;width:44px;padding:0;margin-right:4px}
 @media(min-width:901px){.palx{display:none}}
 .dday{content-visibility:auto;contain-intrinsic-size:auto 260px}
+/* niente rettangolo azzurro di Android al tocco: il riscontro lo danno i nostri stati :active */
+html{-webkit-tap-highlight-color:transparent}
+@media(hover:none){.tb:active,.dent.rdable:active,.exl:active,.entry:active,.rtr:active{filter:brightness(.94)}}
