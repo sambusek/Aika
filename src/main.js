@@ -1243,7 +1243,7 @@ function editCtx(k){const st=sett(),c=k?ctxs()[k]:{hide:[]},am=knownAmbiti();
     ${chipField('np','Solo questi progetti',c.projects||[],list('project').filter(p=>p.name&&!p.archived).map(p=>({v:p.name,c:p.color,g:p.client||''})),'Cerca un progetto')}</details>
    <div class="row" style="justify-content:space-between"><div class="row"><button>Salva</button><button type="button" class="ghost" data-a="close">Annulla</button></div>${k&&k!=='completo'?`<button type="button" class="ghost" data-a="ctxdel" data-k="${esc(k)}">Elimina</button>`:''}</div>`,
   f=>{const n=f.n.trim();if(!n)return 'Serve un nome';const hide=[...am.filter((a,i)=>f['h'+i]),...f.x.split(',').map(s=>s.trim()).filter(Boolean)];
-    const sp=x=>(x||'').split(',').map(y=>y.trim()).filter(Boolean),vaults=teams.length?['personale',...teams.map(t=>t.name)].filter((x,i)=>f['nv'+i]):(c.vaults||[]);const contexts={...ctxs()};if(k&&k!==n)delete contexts[k];contexts[n]={hide,vaults,clients:sp(f.nc),projects:sp(f.np)};if(k===ctx&&k!==n)setCtx(n);put({...st,contexts})})}
+    const sp=x=>(x||'').split('\n').map(y=>y.trim()).filter(Boolean),vaults=teams.length?['personale',...teams.map(t=>t.name)].filter((x,i)=>f['nv'+i]):(c.vaults||[]);const contexts={...ctxs()};if(k&&k!==n)delete contexts[k];contexts[n]={hide,vaults,clients:sp(f.nc),projects:sp(f.np)};if(k===ctx&&k!==n)setCtx(n);put({...st,contexts})})}
 function setCtx(k){ctx=k;try{localStorage.setItem('aika-contesto',k)}catch(e){}ctxBadge();render()}
 function warnBadge(){const n=vault&&ready?vault.conflicts.length:0;document.querySelectorAll('.warnb').forEach(b=>{b.hidden=!n;b.innerHTML=n?`<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4l9 16H3z"/><path d="M12 10v4.5M12 17.3v.2"/></svg><span>${n}</span>`:'';b.title=b.ariaLabel=n?`${n} ${n===1?'copia':'copie'} in conflitto: vedi Impostazioni`:''})}
 function ctxBadge(){const cc=ctxs()[ctx]||{},on=ctx!=='completo'&&[cc.hide,cc.vaults,cc.clients,cc.projects].some(x=>(x||[]).length);document.querySelectorAll('.ctxb').forEach(b=>{b.hidden=!ready;b.textContent=window.innerWidth<600?ctx:(on?'Vista: '+ctx:'Contesto: '+ctx);b.title='Contesto di visualizzazione: '+ctx;b.classList.toggle('on',!!on)});document.body.classList.toggle('ctxon',!!on)}
@@ -1253,10 +1253,10 @@ const chipO=o=>typeof o==='string'?{v:o}:o;
 function chipField(name,label,vals,opts,ph){opts=opts.map(chipO);
   return `<div class="chipf" data-name="${esc(name)}" data-opts="${esc(JSON.stringify(opts))}"><span class="chipl">${esc(label)}</span>
    <div class="chipbox">${vals.map(v=>chipHtml(v,opts)).join('')}<input class="chipin" placeholder="${esc(ph||'')}" aria-label="${esc(label)}" autocomplete="off" enterkeyhint="done" role="combobox" aria-expanded="false"></div>
-   <input type="hidden" name="${esc(name)}" value="${esc(vals.join(', '))}"><div class="chiperr small" role="status"></div></div>`}
+   <input type="hidden" name="${esc(name)}" value="${esc(vals.join('\n'))}"><div class="chiperr small" role="status"></div></div>`}
 const chipHtml=(v,opts)=>{const o=opts&&opts.find(x=>chipNorm(x.v)===chipNorm(v)),ok=!opts||!!o;return `<span class="chip${ok?' ok':' bad'}" data-v="${esc(v)}"${o&&o.c?` style="--c:${esc(o.c)}"`:''}>${o&&o.c?'<i></i>':ok?'✓ ':'? '}${esc(v)}<button type="button" class="chipx" aria-label="Togli ${esc(v)}">×</button></span>`};
 const chipOpts=f=>JSON.parse(f.dataset.opts||'[]');
-function chipSync(f){f.querySelector('input[type=hidden]').value=[...f.querySelectorAll('.chip')].map(c=>c.dataset.v).join(', ')}
+function chipSync(f){f.querySelector('input[type=hidden]').value=[...f.querySelectorAll('.chip')].map(c=>c.dataset.v).join('\n')}
 function chipAdd(f,v){const opts=chipOpts(f),inp=f.querySelector('.chipin');if(![...f.querySelectorAll('.chip')].some(c=>chipNorm(c.dataset.v)===chipNorm(v)))inp.insertAdjacentHTML('beforebegin',chipHtml(v,opts));inp.value='';f.querySelector('.chiperr').textContent='';chipSync(f);chipClose(f)}
 function chipPanel(f){let pan=f.querySelector('.chippan');const inp=f.querySelector('.chipin'),q=chipNorm(inp.value),have=new Set([...f.querySelectorAll('.chip')].map(c=>chipNorm(c.dataset.v)));
   if(!pan){pan=document.createElement('div');pan.className='pppanel chippan';pan.setAttribute('role','listbox');f.appendChild(pan)}
@@ -1290,14 +1290,18 @@ function chooseCtx(){modal(`<h2>Contesto di visualizzazione</h2><p class="small 
 let onSub=null;
 /* ---------- report Prisma: foglio Excel del mese nello stile del WebTS ---------- */
 let prs=null; // stato del pannello: mese, configurazione in modifica, righe escluse
-const prCfg=()=>{const p=sett().prisma||{};return {person:p.person||'',round:p.round||'ora',rows:(p.rows||[]).map(r=>({...r,projects:[...(r.projects||[])]})),fill:p.fill?{...p.fill}:null}};
+// nomi di progetto con la virgola spezzati da una versione precedente: si ricuciono se insieme formano un progetto esistente
+function prFix(ns){const has=n=>list('project').some(p=>low(p.name)===low(n)),out=[];for(let i=0;i<ns.length;i++){let ok=false;
+  if(!has(ns[i]))for(let j=i+1;j<ns.length;j++){const n=ns.slice(i,j+1).join(', ');if(has(n)){out.push(n);i=j;ok=true;break}}
+  if(!ok)out.push(ns[i])}return out}
+const prCfg=()=>{const p=sett().prisma||{};return {person:p.person||'',round:p.round||'ora',rows:(p.rows||[]).map(r=>({...r,projects:prFix([...(r.projects||[])])})),fill:p.fill?{...p.fill}:null}};
 function prHours(y,m){const a=new Date(y,m,1).getTime(),b=new Date(y,m+1,1).getTime(),nd=new Date(y,m+1,0).getDate(),by=new Map();
   for(const e of list('entry'))if(!isPh(e))for(const [s0,f0] of e.sessions||[]){if(s0<a||s0>=b)continue;const k=low(proj(e.project).name);if(!by.has(k))by.set(k,Array(nd).fill(0));by.get(k)[new Date(s0).getDate()-1]+=((f0||Date.now())-s0)/H}
   return by}
 const prRowH=(r,by,nd)=>{const out=Array(nd).fill(0);(r.projects||[]).forEach(n=>{const a=by.get(low(n));if(a)a.forEach((h,i)=>out[i]+=h)});return out};
 function prRead(){const f=$('#box');if(!f||!prs)return;const fd=new FormData(f),g=k=>String(fd.get(k)??'').trim();
   prs.ym=g('ym')||prs.ym;const c=prs.cfg;c.person=g('person');c.round=g('round')||'ora';
-  c.rows=c.rows.map((r,i)=>({commessa:g('c_'+i),attivita:g('a_'+i),projects:g('p_'+i).split(/\s*,\s*/).filter(Boolean)}));
+  c.rows=c.rows.map((r,i)=>({commessa:g('c_'+i),attivita:g('a_'+i),projects:String(fd.get('p_'+i)??'').split('\n').map(x=>x.trim()).filter(Boolean)}));
   prs.off=new Set(c.rows.map((_,i)=>i).filter(i=>!fd.get('inc_'+i)));
   c.fill=fd.get('fon')?{commessa:g('fc'),attivita:g('fa'),ore:+g('fo').replace(',','.')||0}:(c.fill&&c.fill.off?c.fill:c.fill?{...c.fill,off:true}:null)}
 function prismaOpen(){if(!prs){const d=new Date(fromKey(day));prs={ym:d.getFullYear()+'-'+pad(d.getMonth()+1),cfg:prCfg(),off:null}}
@@ -1322,8 +1326,8 @@ function prismaOpen(){if(!prs){const d=new Date(fromKey(day));prs={ym:d.getFullY
   async()=>{prRead();const c=prs.cfg,[yy,mm]=prs.ym.split('-').map(Number),n2=new Date(yy,mm,0).getDate(),b2=prHours(yy,mm-1);
     const save={person:c.person,round:c.round,rows:c.rows.filter(r=>r.commessa||r.attivita||r.projects.length).map(r=>({commessa:r.commessa,attivita:r.attivita,projects:r.projects})),fill:c.fill&&!c.fill.off?c.fill:null};
     if(JSON.stringify(save)!==JSON.stringify(sett().prisma||{}))put({...sett(),prisma:save});
-    const rows=c.rows.filter((r,i)=>!prs.off.has(i)&&(r.commessa||r.attivita)).map(r=>({commessa:r.commessa,attivita:r.attivita,hours:prRowH(r,b2,n2)}));
-    if(!rows.length&&!save.fill)return 'Spunta almeno una riga da mettere nel report.';
+    const rows=c.rows.filter((r,i)=>!prs.off.has(i)&&(r.commessa||r.attivita||r.projects.length)).map(r=>({commessa:r.commessa,attivita:r.attivita||r.projects.join(' + '),hours:prRowH(r,b2,n2)}));
+    if(!rows.length&&!save.fill)return 'Spunta almeno una riga da mettere nel report (con dei progetti, o con commessa e attività).';
     const blob=new Blob([prismaXlsx({year:yy,month:mm-1,person:c.person,rows,fill:save.fill,round:c.round})],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}),l=document.createElement('a');
     l.href=URL.createObjectURL(blob);l.download=`Report Prisma ${prs.ym}.xlsx`;document.body.appendChild(l);l.click();setTimeout(()=>{URL.revokeObjectURL(l.href);l.remove()},2000);
     status('Report Prisma scaricato.');return 'keep'})}
@@ -1660,7 +1664,7 @@ $('#ov').addEventListener('click',ev=>{if(ev.target.id==='ov')close()});
 document.addEventListener('submit',async ev=>{ev.preventDefault();const f=ev.target,o=Object.fromEntries(new FormData(f));
   // il campo da cui si è premuto Invio non deve restare attivo: finché lo è, render() non aggiorna la vista (pend)
   if(f.id!=='box'&&f.contains(document.activeElement))document.activeElement.blur();
-  if(f.id==='box'){if(!onSub){close();return}const err=await onSub(o);if(typeof err==='string'&&err!=='keep'){status(err);let m=f.querySelector('.err');if(!m){m=document.createElement('p');m.className='err small';f.prepend(m)}m.textContent=err;return}if(err!=='keep')close();return}
+  if(f.id==='box'){if(!onSub){close();return}const err=await onSub(o);if(typeof err==='string'&&err!=='keep'){status(err);let m=f.querySelector('.err');if(!m){m=document.createElement('p');m.className='err small';const rw=[...f.querySelectorAll(':scope > .row')].pop();if(rw)rw.before(m);else f.prepend(m)}m.textContent=err;m.scrollIntoView({block:'nearest'});return}if(err!=='keep')close();return}
   if(f.dataset.f==='plrule'){const re=(o.re||'').trim();try{new RegExp(re,'u')}catch(e){status('Lo schema non è un’espressione regolare valida: '+e.message);return}
     if(o.act==='link'&&!/^https?:\/\//i.test((o.url||'').trim())){status('Per «Apri un link» serve un indirizzo che inizia con https://');return}
     put({...sett(),plumb:[...(sett().plumb||[]),{name:(o.n||'').trim(),re,act:o.act==='link'?'link':'cerca',url:o.act==='link'?(o.url||'').trim():''}]});status('Regola aggiunta.');render();return}

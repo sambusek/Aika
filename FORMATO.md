@@ -207,7 +207,7 @@ riepilogo_claude:
 
 ## Report Prisma (`report_prisma:` in aika.md)
 
-Il pulsante «Report Prisma» nel Report scarica un foglio Excel del mese nello stile del WebTS: una riga per commessa, sotto le sue attività, una colonna per giorno, il totale per riga e per giorno. Ogni riga dice in quale commessa e attività confluiscono le ore di uno o più progetti di Aika (per nome). Le righe con lo stesso testo di `commessa` stanno nello stesso gruppo. Il `completamento` (facoltativo) aggiunge una riga che porta ogni giorno feriale, e ogni giorno con ore, a `ore_giorno`. `arrotonda`: `ora` (predefinito), `mezz` o `no`.
+Il pulsante «Report Prisma» nel Report scarica un foglio Excel del mese nello stile del WebTS: una riga per commessa, sotto le sue attività, una colonna per giorno, il totale per riga e per giorno. Ogni riga dice in quale commessa e attività confluiscono le ore di uno o più progetti di Aika (per nome). Le righe con lo stesso testo di `commessa` stanno nello stesso gruppo. Una riga può avere anche solo `progetti`: l'attività diventa il nome dei progetti. Il `completamento` (facoltativo) aggiunge una riga che porta ogni giorno feriale, e ogni giorno con ore, a `ore_giorno`. `arrotonda`: `ora` (predefinito), `mezz` o `no`.
 
 ```yaml
 report_prisma:

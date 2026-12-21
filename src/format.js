@@ -169,7 +169,7 @@ export function parseConfig(fm, body, newId) {
   // report Prisma (WebTS): righe commessa/attività con i progetti Aika che vi confluiscono, riga di completamento
   const rp = fm.report_prisma && typeof fm.report_prisma === 'object' ? fm.report_prisma : null, rpf = rp && rp.completamento && typeof rp.completamento === 'object' ? rp.completamento : null;
   const prisma = { person: rp && rp.persona ? String(rp.persona) : '', round: rp && ['ora', 'mezz', 'no'].includes(rp.arrotonda) ? rp.arrotonda : 'ora',
-    rows: rp && Array.isArray(rp.righe) ? rp.righe.filter(r => r && (r.commessa || r.attivita)).map(r => ({ commessa: String(r.commessa || ''), attivita: String(r.attivita || ''), projects: list(r.progetti).map(unlink) })) : [],
+    rows: rp && Array.isArray(rp.righe) ? rp.righe.filter(r => r && (r.commessa || r.attivita || (r.progetti && String(r.progetti).trim()))).map(r => ({ commessa: String(r.commessa || ''), attivita: String(r.attivita || ''), projects: list(r.progetti).map(unlink) })) : [],
     fill: rpf ? { commessa: String(rpf.commessa || ''), attivita: String(rpf.attivita || ''), ore: +rpf.ore_giorno || 0 } : null };
   const rc = fm.riepilogo_claude && typeof fm.riepilogo_claude === 'object' ? fm.riepilogo_claude : null;
   const summary = { on: !!(rc && rc.attivo), hide: rc && Array.isArray(rc.escludi) ? rc.escludi.map(String) : [] };

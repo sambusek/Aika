@@ -430,3 +430,12 @@ test('appunti salvati mentre si rilegge un file cambiato fuori non vengono sovra
   assert.equal(docs['261217-143754'].note, 'Appunti della riunione');
   assert.match(await get(root, '261217-143754.md'), /Appunti della riunione/);
 });
+
+test('report Prisma: righe con soli progetti restano, anche con virgole nel nome', async () => {
+  const root = new FakeDir();
+  await put(root, 'aika.md', '---\nreport_prisma:\n  righe:\n    - progetti: [Salesforce]\n    - progetti: ["CBU (I22-0001 PV2: riunioni, corsi interni)"]\n---\n');
+  const docs = {}, v = new Vault(root, docs); await v.load();
+  assert.deepEqual(docs.settings.prisma.rows.map(r => r.projects), [['Salesforce'], ['CBU (I22-0001 PV2: riunioni, corsi interni)']]);
+  v.save(docs.settings); await v.flush();
+  assert.match(await get(root, 'aika.md'), /progetti: \["CBU \(I22-0001 PV2: riunioni, corsi interni\)"\]/);
+});

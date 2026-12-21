@@ -129,6 +129,22 @@ test('una entry appena avviata non sparisce per una rilettura dei file', async (
   return p;
 });
 
+test('Report Prisma: righe con soli progetti (anche con la virgola nel nome) e scaricamento del file Excel', async () => {
+  const p = await fresh({ acceptDownloads: true });
+  const d = new Date(), y = d.getFullYear(), m = String(d.getMonth() + 1).padStart(2, '0'), dd = '01', s0 = `${y}-${m}-${dd}T09:00:00`, s1 = `${y}-${m}-${dd}T11:00:00`;
+  await writeFiles(p, {
+    'aika.md': '---\nprogetti:\n  - nome: Salesforce\n  - nome: "CBU (I22-0001 PV2: riunioni, corsi interni)"\nreport_prisma:\n  righe:\n    - progetti: [Salesforce]\n    - progetti: ["CBU (I22-0001 PV2: riunioni", corsi interni)]\n---\n',
+    [`${String(y).slice(2)}${m}${dd}-090000.md`]: `---\ninizio: ${s0}\nsessioni:\n  - [${s0}, ${s1}]\ntitolo: Lavoro\nprogetto: Salesforce\n---\n`,
+  });
+  await p.reload(); await p.waitForTimeout(800);
+  await p.goto(URL + '/#report'); await p.waitForTimeout(600);
+  await p.click('[data-a=prisma]'); await p.waitForSelector('[name=p_1]', { state: 'attached' });
+  assert.equal(await p.$eval('[name=p_1]', x => x.value), 'CBU (I22-0001 PV2: riunioni, corsi interni)', 'il nome spezzato si ricuce');
+  const [dl] = await Promise.all([p.waitForEvent('download', { timeout: 5000 }), p.click('#box button:not([type])')]);
+  assert.match(dl.suggestedFilename(), /^Report Prisma \d{4}-\d\d\.xlsx$/);
+  return p;
+});
+
 let ok = 0, ko = 0;
 for (const t of tests) {
   let p;
