@@ -176,6 +176,20 @@ test('Esplora e Ctrl+O: si trova una entry, si apre accanto all’albero e si mo
   return p;
 });
 
+test('la bozza di una entry esistente non ancora scaricata non viene proposta come entry nuova (niente sovrascritture)', async () => {
+  const p = await fresh();
+  await writeFiles(p, { '261221-101500.md': `---\ninizio: 2026-12-21T10:15:00\nsessioni:\n  - [2026-12-21T10:15:00, 2026-12-21T11:00:00]\ntitolo: Riunione con Kerakoll\nprogetto: Marsh\n---\n` });
+  await p.reload(); await p.waitForTimeout(700); await p.goto(URL + '/#diario'); await p.waitForTimeout(500);
+  await p.evaluate(() => { const b = document.createElement('button'); b.dataset.a = 'edit'; b.dataset.id = '261221-101500'; document.body.appendChild(b); b.click(); });
+  await p.waitForSelector('#nt'); await p.waitForTimeout(200); await p.focus('#nt'); await p.keyboard.type('Appunti microresinatura'); await p.waitForTimeout(700);
+  // il file sparisce dalla copia locale (come su un dispositivo dove non è ancora arrivato) e l'app riparte
+  await p.evaluate(async () => { const r = await (await navigator.storage.getDirectory()).getDirectoryHandle('Aika'); try { await r.removeEntry('261221-101500.md'); } catch (e) {} for await (const [n, h] of r.entries()) if (n === '.aika-cache.json') await r.removeEntry(n);
+    window.addEventListener('beforeunload', e => e.stopImmediatePropagation(), true); window.addEventListener('pagehide', e => e.stopImmediatePropagation(), true); document.addEventListener('visibilitychange', e => e.stopImmediatePropagation(), true); });
+  p.onDialog = d => d.accept(); await p.reload(); await p.waitForTimeout(3500);
+  assert.equal(await p.$('#ov.on #box h2'), null, 'nessuna proposta di recupero per una entry che esiste altrove');
+  return p;
+});
+
 let ok = 0, ko = 0;
 for (const t of tests) {
   let p;

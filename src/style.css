@@ -823,3 +823,4 @@ html{-webkit-tap-highlight-color:transparent}
 .sdot.red{background:#e03131;box-shadow:0 0 0 3px color-mix(in srgb,#e03131 22%,transparent)}
 @media (prefers-reduced-motion:no-preference){@keyframes sdotPulse{50%{opacity:.45}}.sdot.amber{animation:sdotPulse 1.4s ease-in-out infinite}}
 .sbar .syncb.dotb{min-height:0;min-width:0;padding:3px 8px}.sbar .sdot{width:8px;height:8px;box-shadow:none}
+.tints .tnone{width:auto;height:30px;padding:0 12px;border-radius:15px;background:var(--plane);color:var(--ink);font-size:13px;box-shadow:none}.tints .tnone.on{outline:2px solid var(--ink);outline-offset:2px}

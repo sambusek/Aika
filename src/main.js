@@ -6,7 +6,7 @@ import { zipSync, unzipSync } from 'fflate';
 import { get as idbGet, set as idbSet } from 'idb-keyval';
 import { DropboxAuth, DropboxSync, dropboxApi } from './dropbox.js';
 import { mergeMd } from './merge.js';
-import { writeMd, fhours } from './format.js';
+import { writeMd, fhours, parseEntry } from './format.js';
 import { prismaXlsx, roundH } from './prisma.js';
 import { utRows, utFromWorkbook, utTsv, utXlsx, UT_FASI, UT_ATTIVITA } from './ut.js';
 import { readToggl, summarize } from './toggl.js';
@@ -60,12 +60,17 @@ function scheduleSummary(now){clearTimeout(sumT);if(!vault||!((sett().summary||{
 
 /* ---------- aspetto: chiaro, scuro, pastello (per dispositivo) ---------- */
 document.body&&document.body.classList.toggle('ribbon',(()=>{try{return (localStorage.getItem('aika-nav')||'ribbon')==='ribbon'}catch(e){return true}})());
-const SKINS=[['auto','Automatico'],['light','Chiaro'],['pastello','Pastello'],['dark','Scuro'],['notte','Scuro a colori'],['grafite','Grafite']];
+const SKINS=[['auto','Automatico'],['light','Chiaro'],['dark','Scuro']];
 let skin=(()=>{try{return localStorage.getItem('aika-skin')||'auto'}catch(e){return 'auto'}})();
 const TINTE=[['#c3a6ee','lilla'],['#a8d8c8','menta'],['#f6c3a4','pesca'],['#a9c8f0','cielo'],['#bfd4a6','salvia'],['#f1b3c8','rosa'],['#f3dd96','sabbia'],['#b8b8c8','grigio perla']];
-let tinta=(()=>{try{return localStorage.getItem('aika-tinta')||'#c3a6ee'}catch(e){return '#c3a6ee'}})();
-function setTinta(c,save){tinta=c;document.documentElement.style.setProperty('--tint',c);if(save){try{localStorage.setItem('aika-tinta',c)}catch(e){}}setSkin(skin==='notte'?'notte':'pastello')}
-function setSkin(v){skin=v;try{localStorage.setItem('aika-skin',v)}catch(e){}const r=document.documentElement;if(v==='auto')delete r.dataset.theme;else r.dataset.theme=v;barColor()}
+// tonalità: un colore che tinge il tema chiaro (pastello) o scuro (notte); «none» = nessuna
+let tinta=(()=>{try{return localStorage.getItem('aika-tinta')||'none'}catch(e){return 'none'}})();
+const tinted=()=>tinta&&tinta!=='none';
+function applySkin(){const r=document.documentElement,dark=skin==='dark'||(skin==='auto'&&matchMedia('(prefers-color-scheme: dark)').matches);
+  if(tinted()){r.style.setProperty('--tint',tinta);r.dataset.theme=dark?'notte':'pastello'}else if(skin==='auto')delete r.dataset.theme;else r.dataset.theme=skin;barColor()}
+function setTinta(c,save){tinta=c||'none';if(save){try{localStorage.setItem('aika-tinta',tinta)}catch(e){}}applySkin()}
+function setSkin(v){skin=['auto','light','dark'].includes(v)?v:'auto';try{localStorage.setItem('aika-skin',skin)}catch(e){}applySkin()}
+try{matchMedia('(prefers-color-scheme: dark)').addEventListener('change',()=>{if(skin==='auto')applySkin()})}catch(e){}
 // colore della barra del browser / della finestra dell'app installata: lo stesso fondo della pagina, anche alla prima apertura
 function barColor(){const m=document.querySelector('meta[name=theme-color]');if(!m||!document.body)return;const c=getComputedStyle(document.body).backgroundColor;if(!c||/rgba\(0, 0, 0, 0\)|transparent/.test(c))return;
   // il fondo può essere un color-mix (color(srgb …)), che la barra del browser non capisce: lo converto in #rrggbb
@@ -185,10 +190,10 @@ const nbSet=(id,l)=>{try{if(l&&l.length)localStorage.setItem(NB_P+id,JSON.string
 function nbAll(){const all={};try{for(let i=0;i<localStorage.length;i++){const k=localStorage.key(i);if(k&&k.startsWith(NB_P)){const l=nbGet(k.slice(NB_P.length));if(l.length)all[k.slice(NB_P.length)]=l}}}catch(e){}return all}
 (function nbMigrate(){try{const old=JSON.parse(localStorage.getItem(NB_KEY));if(old){for(const [id,l] of Object.entries(old))if(!localStorage.getItem(NB_P+id))nbSet(id,l);localStorage.removeItem(NB_KEY)}
   const all=nbAll(),ids=Object.keys(all);if(ids.length>300)ids.sort((a,b)=>all[a][all[a].length-1].t-all[b][all[b].length-1].t).slice(0,ids.length-300).forEach(k=>nbSet(k,null))}catch(e){}})();
-function nbKeep(id,note,draft){note=String(note||'');if(!id||!note.trim())return;const l=nbGet(id);
+function nbKeep(id,note,draft,nw){note=String(note||'');if(!id||!note.trim())return;const l=nbGet(id);
   if(l.length&&l[l.length-1].n===note)return;
   if(draft&&l.length&&l[l.length-1].d&&Date.now()-l[l.length-1].t<10*60000)l.pop(); // una bozza in corso si aggiorna, non si accumula
-  l.push({t:Date.now(),n:note,...(draft?{d:1}:{})});nbSet(id,l.slice(-8))}
+  l.push({t:Date.now(),n:note,...(draft?{d:1}:{}),...(nw?{nw:1}:{})});nbSet(id,l.slice(-8))}
 const nbList=id=>nbGet(id).slice().reverse();
 let nbTimer=0,edState=null,edTimer=0;
 // indicatore nell'editor: «Salvo…» mentre scrivi, poi «Salvato alle …», «… e su Dropbox» quando è caricato
@@ -207,7 +212,7 @@ function edSavedPaint(){const el=$('#edsaved');if(!el||!edState)return;if(edStat
 // sul telefono il browser può chiudere la pagina in background, e quello che non era salvato andrebbe perso
 function edAuto(){clearTimeout(edTimer);if(!edState||edState.isNew)return;const t=$('#nt'),cur=docs[edState.id];if(!t||!cur||t.dataset.id!==edState.id||!canEdit(cur))return;
   if(t.value!==(cur.note||'')){edState.auto=true;putQuiet=true;try{put({...cur,note:t.value})}finally{putQuiet=false}}}
-document.addEventListener('input',ev=>{const t=ev.target;if(t.id!=='nt')return;const id=t.dataset.id;if(!id)return;edSavedPaint();clearTimeout(nbTimer);nbTimer=setTimeout(()=>nbKeep(id,t.value,true),400);
+document.addEventListener('input',ev=>{const t=ev.target;if(t.id!=='nt')return;const id=t.dataset.id;if(!id)return;edSavedPaint();clearTimeout(nbTimer);nbTimer=setTimeout(()=>nbKeep(id,t.value,true,(edState&&edState.id===id&&edState.isNew)||/^chiusura-/.test(id)),400);
   if(edState&&edState.id===id&&!edState.isNew){clearTimeout(edTimer);edTimer=setTimeout(edAuto,1000)}});
 addEventListener('pagehide',()=>{edAuto();const t=$('#nt');if(t&&t.dataset.id)nbKeep(t.dataset.id,t.value,true)});
 // versioni della entry su Dropbox (le tiene Dropbox, di solito 30 giorni): si recuperano da qualsiasi dispositivo
@@ -216,25 +221,32 @@ async function dbHist(id){const box=$('#nbbox');if(!box)return;if(box.dataset.k=
   let l;try{l=await sy.history(v.pathOf(id))}catch(e){box.innerHTML=`<div class="small">Non riesco a leggere le versioni su Dropbox: ${esc(e.message||String(e))}</div>`;return}
   if(!l.length){box.innerHTML='<div class="small mute">Dropbox non ha versioni di questa entry (forse non è ancora stata caricata).</div>';return}
   box.innerHTML=`<div class="small mute">Versioni salvate su Dropbox, dalla più recente. «Vedi» mostra gli appunti di quella versione; «Ripristina» li rimette nell’editor.</div>${l.slice(0,30).map((r,i)=>`<div class="nbv" data-rev="${esc(r.rev)}"><div class="small"><b>${r.t?esc(fday(r.t,{weekday:'short',day:'numeric',month:'short'}))+' '+hm(r.t):'Versione '+(i+1)}</b>${i===0?' · la più recente':''} <button type="button" class="sm ghost" data-a="dbrev" data-id="${esc(id)}" data-rev="${esc(r.rev)}">Vedi</button></div></div>`).join('')}`}
-async function dbRev(id,rev,row){const sy=syncFor(id);if(!sy||!row)return;if(row.querySelector('pre')){row.querySelector('pre').remove();const x=row.querySelector('[data-a=dbrest]');if(x)x.remove();return}
+async function dbRev(id,rev,row){const sy=syncFor(id);if(!sy||!row)return;const old=row.querySelector('.dbv');if(old){old.remove();return}
   let txt;try{txt=await sy.historyText(rev)}catch(e){status('Non riesco a scaricare quella versione: '+(e.message||e));return}
-  const note=String(parseMd(txt).body||'').replace(/^\n+/,'').replace(/\s+$/,''),now=(($('#nt')||{}).value||'').replace(/\s+$/,'');
-  row.insertAdjacentHTML('beforeend',`<pre>${note?esc(note):'<span class="mute">(nessun appunto in questa versione)</span>'}</pre>${note&&note!==now?`<button type="button" class="sm" data-a="dbrest">Ripristina</button>`:note?'<span class="small mute">Uguale agli appunti di adesso.</span>':''}`);
-  row.dataset.note=note}
+  const md=parseMd(txt),note=String(md.body||'').replace(/^\n+/,'').replace(/\s+$/,''),now=(($('#nt')||{}).value||'').replace(/\s+$/,'');
+  // anche titolo, progetto e orari di quella versione: si possono rimettere senza toccare gli appunti di adesso
+  let en=null;try{en=parseEntry(id,md.fm||{},md.body||'',n=>vaultFor(id).projectId(n)).entry}catch(e){}
+  const cur=docs[id],props=en?[en.title||'Senza titolo',en.project?proj(en.project).name:'Senza progetto',(en.sessions||[]).length?spanTxt(en)+' · '+fdur(edur(en)):'senza orario'].join(' · '):'';
+  const same=en&&cur&&JSON.stringify([en.title||'',en.project||'',en.sessions||[],en.tags||[]])===JSON.stringify([cur.title||'',cur.project||'',cur.sessions||[],cur.tags||[]]);
+  row.insertAdjacentHTML('beforeend',`<div class="dbv">${props?`<div class="small"><b>${esc(props)}</b></div>`:''}<pre>${note?esc(note):'<span class="mute">(nessun appunto in questa versione)</span>'}</pre><div class="row" style="gap:6px">${note&&note!==now?`<button type="button" class="sm" data-a="dbrest">Ripristina gli appunti</button>`:note?'<span class="small mute">Appunti uguali a quelli di adesso.</span>':''}${en&&!same?`<button type="button" class="sm" data-a="dbprops" data-id="${esc(id)}">Ripristina titolo, progetto e orari</button>`:''}</div></div>`);
+  row.dataset.note=note;row._en=en}
 function nbOpen(id){const cur=$('#nt'),now=cur?cur.value:'',l=nbList(id).filter(v=>v.n!==now);
   const box=$('#nbbox');if(!box)return;if(box.innerHTML&&box.dataset.k!=='db'){box.innerHTML='';return}box.dataset.k='nb';
   box.innerHTML=l.length?`<div class="small mute">Versioni degli appunti tenute su questo dispositivo (le più recenti prima). «Ripristina» rimette il testo nell’editor: poi salvi come sempre.</div>${l.map((v,i)=>`<div class="nbv"><div class="small"><b>${esc(fday(v.t,{day:'numeric',month:'short'}))} ${hm(v.t)}</b>${v.d?' · bozza':''}</div><pre>${esc(v.n.length>600?v.n.slice(0,600)+'…':v.n)}</pre><button type="button" class="sm" data-a="nbrest" data-id="${esc(id)}" data-i="${i}">Ripristina</button></div>`).join('')}`:'<div class="small mute">Nessuna versione diversa da quella attuale su questo dispositivo.</div>'}
 // appunti rimasti solo sul dispositivo: bozze di entry nuove mai salvate (pagina chiusa o ricaricata mentre scrivevi)
 const NB_SEEN='aika-appunti-visti';
 function nbOrphans(){const all=nbAll(),seen=(()=>{try{return JSON.parse(localStorage.getItem(NB_SEEN))||{}}catch(e){return {}}})(),lim=Date.now()-14*864e5;
-  return Object.entries(all).filter(([id,l])=>{const v=l[l.length-1];return v&&v.d&&v.t>lim&&v.n.trim()&&!docs[id]&&seen[id]!==v.t}).map(([id,l])=>({id,v:l[l.length-1]}))}
+  return Object.entries(all).filter(([id,l])=>{const v=l[l.length-1];return v&&v.d&&v.nw&&v.t>lim&&v.n.trim()&&!docs[id]&&seen[id]!==v.t}).map(([id,l])=>({id,v:l[l.length-1]}))}
 function nbForget(id){nbSet(id,null)}
 function nbDismiss(id){try{const s=JSON.parse(localStorage.getItem(NB_SEEN))||{},l=nbGet(id);if(l&&l.length)s[id]=l[l.length-1].t;localStorage.setItem(NB_SEEN,JSON.stringify(s))}catch(e){}}
 const idTime=id=>{const m=String(id).match(/^(\d\d)(\d\d)(\d\d)-(\d\d)(\d\d)(\d\d)/);return m?new Date(2000+ +m[1],m[2]-1,+m[3],+m[4],+m[5],+m[6]).getTime():Date.now()};
 function nbRecover(id){const v=nbGet(id).slice(-1)[0];if(!v)return;
   if(/^chiusura-/.test(id)){closeDay(id.slice(9),v.n);return}
-  const t=idTime(id);editEntry(null,false,{id,at:t,note:v.n})}
-function nbCheck(){if(!ready||$('#ov').classList.contains('on'))return;const o=nbOrphans();if(!o.length)return;
+  if(docs[id]){editEntry(docs[id]);return}
+  const t=idTime(id),nid=newId(Date.now());nbSet(nid,nbGet(id));nbDismiss(id);editEntry(null,false,{id:nid,at:t,note:v.n})}
+function nbCheck(){if(!ready||$('#ov').classList.contains('on'))return;
+  // aspetta che Dropbox sia allineato: una entry non ancora scaricata non è una bozza persa
+  if(aligning||(sync&&(sync.status==='sync'||!lastSyncOk))){clearTimeout(nbCheck.t);nbCheck.t=setTimeout(nbCheck,4000);return}const o=nbOrphans();if(!o.length)return;
   modal(`<h2>Appunti non salvati</h2><p class="small mute" style="margin:0">Su questo dispositivo ci sono appunti che stavi scrivendo in una entry nuova, ma la entry non è stata salvata (per esempio perché la pagina si è chiusa).</p>
    ${o.map(({id,v})=>`<div class="nbv"><div class="small"><b>${esc(fday(v.t,{weekday:'short',day:'numeric',month:'short'}))} ${hm(v.t)}</b></div><pre>${esc(v.n.length>400?v.n.slice(0,400)+'…':v.n)}</pre><div class="row"><button type="button" class="sm" data-a="nbrec" data-id="${esc(id)}">Recupera</button><button type="button" class="sm ghost" data-a="nbdis" data-id="${esc(id)}">Non mi serve</button></div></div>`).join('')}
    <div class="row"><button type="button" class="ghost" data-a="close">Più tardi</button></div>`,null)}
@@ -1010,8 +1022,8 @@ function vImpostazioni(){return `<h1>Impostazioni</h1>
   <div class="row" style="margin-top:8px;gap:6px 14px"><span class="small mute">Non includere gli ambiti:</span>${knownAmbiti().map(a=>`<label class="swt" style="padding:4px 10px"><input type="checkbox" data-sumhide="${esc(a)}" ${((sett().summary||{}).hide||[]).map(low).includes(low(a))?'checked':''}> <span>${esc(a)}</span></label>`).join('')}</div>
   ${(sett().summary||{}).on?`<p class="small mute">Esempi di richieste a Claude: «Leggi ${SUMMARY} nella cartella aikatime di Dropbox e dimmi quante ore ho dato a Salesforce a novembre, per tipo di attività»; «riassumi gli appunti su #VMC degli ultimi tre mesi».</p>`:''}
   <h2>Aspetto su questo dispositivo</h2><div class="seg skins" role="group" aria-label="Aspetto">${SKINS.map(([v,l])=>`<button type="button" class="${skin===v?'on':''}" data-a="skin" data-v="${v}"><i class="sk-${v}"></i>${l}</button>`).join('')}</div>
-  <div class="tints" role="group" aria-label="Tinta dei temi a colori"><span class="small mute">Tinta per Pastello e Scuro a colori</span>${TINTE.map(([c,n])=>`<button type="button" class="${low(tinta)===c?'on':''}" style="--sw:${c}" data-a="tinta" data-v="${c}" title="${n}" aria-label="${n}"></button>`).join('')}<label>Altra<input type="color" id="tinta" value="${esc(tinta)}"></label></div>
-  <label class="row small" style="gap:8px;align-items:center;margin-top:6px"><input type="checkbox" id="haptic"${hapticOn?' checked':''} style="width:18px;height:18px;min-height:0">Vibrazione breve al tocco (avvio e stop del tempo, cose da fare, trascinamento) sul telefono</label>
+  <div class="tints" role="group" aria-label="Tonalità di colore"><span class="small mute">Tonalità</span><button type="button" class="tnone${tinted()?'':' on'}" data-a="tinta" data-v="none" title="Nessuna" aria-label="Nessuna tonalità">Nessuna</button>${TINTE.map(([c,n])=>`<button type="button" class="${low(tinta)===c?'on':''}" style="--sw:${c}" data-a="tinta" data-v="${c}" title="${n}" aria-label="${n}"></button>`).join('')}<label>Altra<input type="color" id="tinta" value="${esc(tinted()?tinta:'#c3a6ee')}"></label></div>
+  <label class="small" style="display:flex;gap:10px;align-items:center;margin-top:14px;color:var(--ink)"><input type="checkbox" id="haptic"${hapticOn?' checked':''} style="width:18px;height:18px;min-height:0">Vibrazione breve al tocco (avvio e stop del tempo, cose da fare, trascinamento) sul telefono</label>
   <h2>Contesto su questo dispositivo</h2><p class="small">Attivo: <b>${esc(ctx)}</b>. <button type="button" class="link" data-a="ctx">Cambia</button></p>`}
 
 /* ---------- menu laterale ---------- */
@@ -1678,6 +1690,7 @@ function editEntry(e,withTime,pre,ph0){const isNew=!e,now=Date.now();
     if(open&&r&&r.id!==e.id)return 'C’è già un tempo in corso su un’altra entry: indica l’ora di fine.';
     const ph=parseFloat(String(f.pl||'').replace(',','.'));
     const tags=f.g.split(/[,\n]/).map(s=>s.trim().replace(/^#/,'')).filter(Boolean);
+    if(isNew&&docs[e.id])e={...e,id:newId(Date.now())}; // l'id è stato preso nel frattempo (per esempio da una entry arrivata da Dropbox)
     const cur=docs[e.id]||e;
     const ne={...cur,at:t0,title:!isNew&&f.t.trim()===(e.title||'')?cur.title:f.t.trim(),project:isph?'':!isNew&&f.p===(e.project||'')?cur.project:f.p,tags:!isNew&&JSON.stringify(tags)===JSON.stringify(e.tags||[])?cur.tags:tags,note:f.n.replace(/(\n[ \t]*-[ \t]*)+\s*$/,'').replace(/\s+$/,''),sessions:$('#tson').checked?ss:[],fields:readFields(defs().entry,f,'fe_',cur.fields)};
     if(isph)ne.tipo='segnaposto';else if(ne.tipo==='segnaposto')delete ne.tipo;
@@ -1764,7 +1777,8 @@ document.addEventListener('click',ev=>{const b=ev.target.closest('[data-a]');if(
    exg:()=>{exGroup=b.dataset.v==='progetto'?'progetto':'data';lsSet('aika-exg',exGroup);exFill()},
    exclose:()=>{exSetId('');render()},
    ribbon:()=>{const r=!document.body.classList.contains('ribbon');document.body.classList.toggle('ribbon',r);lsSet('aika-nav',r?'ribbon':'full')},
-   qopen:()=>palOpen('q'),popen:()=>palOpen('p'),palgo:()=>palRun(+b.dataset.i),dbhist:()=>dbHist(b.dataset.id),dbrev:()=>dbRev(b.dataset.id,b.dataset.rev,b.closest('.nbv')),dbrest:()=>{const row=b.closest('.nbv'),t=$('#nt');if(!row||!t)return;const id=t.dataset.id;if(t.value.trim())nbKeep(id,t.value,true);t.value=row.dataset.note||'';t.dispatchEvent(new Event('input',{bubbles:true}));$('#nbbox').innerHTML='';status('Appunti ripristinati dalla versione su Dropbox.')},nbrest:()=>{const now=($('#nt')||{}).value||'',v=nbList(b.dataset.id).filter(x=>x.n!==now)[+b.dataset.i],t=$('#nt');if(!v||!t)return;if(now.trim())nbKeep(b.dataset.id,now,true);t.value=v.n;t.dispatchEvent(new Event('input',{bubbles:true}));$('#nbbox').innerHTML='';status('Appunti ripristinati nell’editor: torna indietro per salvarli.')},cfopen:()=>cfOpen(b.dataset.p),cfkeep:async()=>{const f=$('#box'),p=f.dataset.cf;close();await cfDone(p,b.dataset.v==='b'?f.dataset.cfb||null:null)},cclean:async()=>{const r=await vault.cleanConflicts();render();status(r.removed?`Eliminate ${r.removed} copie uguali all’originale${r.left?`; ne restano ${r.left} con differenze da controllare`:''}.`:'Nessuna copia è uguale all’originale: vanno controllate a mano.')},ppopen:()=>{const w=b.closest('.pp');if(ppCur&&ppCur.wrap===w)ppClose();else ppOpen(w)},rpop:()=>{if(rpop)rCommit();rpop=!rpop;render();if(rpop)setTimeout(()=>{const i=$('#rstart');i&&i.focus()},0)},rback:()=>{const r=running();if(r){const base=rDraftTime()??r.start;rDraft=null;setRunStart(base-(+b.dataset.v)*60000)}render()},md:()=>{const t=b.closest('form,label,div').querySelector('textarea')||$('#nt');if(t)mdApply(t,b.dataset.v)},skin:()=>{setSkin(b.dataset.v);render()},tinta:()=>{setTinta(b.dataset.v,true);render()},
+   qopen:()=>palOpen('q'),popen:()=>palOpen('p'),palgo:()=>palRun(+b.dataset.i),dbhist:()=>dbHist(b.dataset.id),dbprops:()=>{const row=b.closest('.nbv'),en=row&&row._en,id=b.dataset.id,cur=docs[id];if(!en||!cur)return;const t=$('#nt');
+     const keep=t?t.value:cur.note;close();put({...cur,at:en.at,title:en.title,project:en.project,sessions:en.sessions,tags:en.tags,...(en.ambito?{ambito:en.ambito}:{}),note:keep});editEntry(docs[id]);status('Titolo, progetto e orari ripristinati dalla versione su Dropbox; gli appunti sono quelli di adesso.')},dbrev:()=>dbRev(b.dataset.id,b.dataset.rev,b.closest('.nbv')),dbrest:()=>{const row=b.closest('.nbv'),t=$('#nt');if(!row||!t)return;const id=t.dataset.id;if(t.value.trim())nbKeep(id,t.value,true);t.value=row.dataset.note||'';t.dispatchEvent(new Event('input',{bubbles:true}));$('#nbbox').innerHTML='';status('Appunti ripristinati dalla versione su Dropbox.')},nbrest:()=>{const now=($('#nt')||{}).value||'',v=nbList(b.dataset.id).filter(x=>x.n!==now)[+b.dataset.i],t=$('#nt');if(!v||!t)return;if(now.trim())nbKeep(b.dataset.id,now,true);t.value=v.n;t.dispatchEvent(new Event('input',{bubbles:true}));$('#nbbox').innerHTML='';status('Appunti ripristinati nell’editor: torna indietro per salvarli.')},cfopen:()=>cfOpen(b.dataset.p),cfkeep:async()=>{const f=$('#box'),p=f.dataset.cf;close();await cfDone(p,b.dataset.v==='b'?f.dataset.cfb||null:null)},cclean:async()=>{const r=await vault.cleanConflicts();render();status(r.removed?`Eliminate ${r.removed} copie uguali all’originale${r.left?`; ne restano ${r.left} con differenze da controllare`:''}.`:'Nessuna copia è uguale all’originale: vanno controllate a mano.')},ppopen:()=>{const w=b.closest('.pp');if(ppCur&&ppCur.wrap===w)ppClose();else ppOpen(w)},rpop:()=>{if(rpop)rCommit();rpop=!rpop;render();if(rpop)setTimeout(()=>{const i=$('#rstart');i&&i.focus()},0)},rback:()=>{const r=running();if(r){const base=rDraftTime()??r.start;rDraft=null;setRunStart(base-(+b.dataset.v)*60000)}render()},md:()=>{const t=b.closest('form,label,div').querySelector('textarea')||$('#nt');if(t)mdApply(t,b.dataset.v)},skin:()=>{setSkin(b.dataset.v);render()},tinta:()=>{setTinta(b.dataset.v,true);render()},
    wprev:()=>{wk=addDays(wk,-7);render()},wnext:()=>{wk=addDays(wk,7);render()},wnow:()=>{wk=monday(Date.now());render()},
    padd:()=>editPlan(b.dataset.d),
    pstart:async()=>{if(await startTimer({id,go:1}))location.hash='tracker'},
