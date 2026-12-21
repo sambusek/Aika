@@ -160,6 +160,19 @@ test('Foglio ore UT: righe proposte e copiate per Excel', async () => {
   return p;
 });
 
+test('Esplora e Ctrl+O: si trova una entry, si apre accanto all’albero e si modifica', async () => {
+  const p = await fresh();
+  await writeFiles(p, { '261218-093409.md': `---\ninizio: 2026-12-18T09:34:09\nsessioni:\n  - [2026-12-18T09:34:09, 2026-12-18T10:15:00]\ntitolo: Riunione interna PCSA\n---\nTesto della riunione\n` });
+  await p.evaluate(() => localStorage.setItem('aika-dexp', '1'));
+  await p.reload(); await p.waitForTimeout(800); await p.goto(URL + '/#diario'); await p.waitForTimeout(600);
+  await p.keyboard.press('Control+o'); await p.waitForSelector('#palq'); await p.keyboard.type('pcsa'); await p.waitForTimeout(150); await p.keyboard.press('Enter');
+  await p.waitForSelector('#expane .rdbody'); assert.match(await p.$eval('#expane h1', x => x.textContent), /Riunione interna PCSA/);
+  await p.keyboard.press('e'); await p.waitForSelector('#nt'); await p.waitForTimeout(200); await p.focus('#nt'); await p.keyboard.press('Control+End'); await p.keyboard.type(' e altro'); await p.waitForTimeout(1500);
+  await p.click('.edback'); await p.waitForTimeout(500);
+  const txt = await p.$eval('#expane', x => x.innerText).catch(e => 'NO PANE ' + e.message); assert.match(txt, /Testo della riunione e altro/, txt.replace(/\n/g, ' | ').slice(0, 300));
+  return p;
+});
+
 let ok = 0, ko = 0;
 for (const t of tests) {
   let p;

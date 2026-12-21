@@ -49,7 +49,8 @@ function scheduleSummary(now){clearTimeout(sumT);if(!vault||!((sett().summary||{
   if(old!==txt){await vault.writeAsset(SUMMARY,new Blob([txt],{type:'text/csv'}));if(sync)scheduleSync()}sumLast=txt}catch(e){console.warn('riepilogo',e)}},now?200:15000)}
 
 /* ---------- aspetto: chiaro, scuro, pastello (per dispositivo) ---------- */
-const SKINS=[['auto','Automatico'],['light','Chiaro'],['pastello','Pastello'],['dark','Scuro'],['notte','Scuro a colori']];
+document.body&&document.body.classList.toggle('ribbon',(()=>{try{return (localStorage.getItem('aika-nav')||'ribbon')==='ribbon'}catch(e){return true}})());
+const SKINS=[['auto','Automatico'],['light','Chiaro'],['pastello','Pastello'],['dark','Scuro'],['notte','Scuro a colori'],['grafite','Grafite']];
 let skin=(()=>{try{return localStorage.getItem('aika-skin')||'auto'}catch(e){return 'auto'}})();
 const TINTE=[['#c3a6ee','lilla'],['#a8d8c8','menta'],['#f6c3a4','pesca'],['#a9c8f0','cielo'],['#bfd4a6','salvia'],['#f1b3c8','rosa'],['#f3dd96','sabbia'],['#b8b8c8','grigio perla']];
 let tinta=(()=>{try{return localStorage.getItem('aika-tinta')||'#c3a6ee'}catch(e){return '#c3a6ee'}})();
@@ -845,7 +846,7 @@ function vDiario(){const sv=views().find(v=>slug(v.name)===dview);
   const chip=(lbl,a,v)=>`<button type="button" class="tag on" data-a="${a}" data-v="${esc(v)}" title="Togli il filtro">${lbl} ×</button>`;
   const chips=[...df.projects.map(id=>chip(esc(proj(id).name),'dfrmp',id)),...df.themes.map(k=>chip('#'+esc((themeIndex().get(k)||{l:k}).l),'dfrmt',k)),
     df.ambito?chip('ambito: '+esc(df.ambito),'dfrma',''):'',df.per!=='tutto'?chip(esc(df.per==='custom'?(df.from||'…')+' → '+(df.to||'…'):PER[df.per]),'dfrmd',''):'',df.solo?chip(esc(SOLO[df.solo]),'dfrms',''):'',...(df.fields||[]).map((x,i)=>chip(esc((fieldKeys().find(y=>y.k===x.k)||{l:x.k}).l)+': '+esc(x.v),'dfrmf',i))].join('');
-  return `<div class="dhead"><h1>${sv?esc(sv.name):'Diario'}<span class="mute" id="dcount"></span></h1><div class="dtools"><div class="seg ctl dmode" role="group" aria-label="Modalità del diario"><button type="button" class="${rdMode?'on':''}" data-a="dmode" data-v="r" aria-pressed="${rdMode}" title="Lettura: toccando una entry si apre in sola lettura">${svgi('<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>')}<span>Lettura</span></button><button type="button" class="${rdMode?'':'on'}" data-a="dmode" data-v="m" aria-pressed="${!rdMode}" title="Modifica: toccando il titolo si apre l’editor">${svgi('<path d="M4 20h4L19 9l-4-4L4 16v4z"/>')}<span>Modifica</span></button></div><button type="button" class="dtog${dFull?' on':''}" data-a="dfull" aria-pressed="${dFull}" title="Mostra solo le entry che hanno testo, foto o schizzi">${svgi('<path d="M6 3h9l4 4v14H6z"/><path d="M9 11h7M9 15h7M9 7h3"/>')}<span>Solo con testo</span></button><button type="button" class="dtog${plumbOn?' on':''}" data-a="plumb" aria-pressed="${plumbOn}" title="Collegamenti nel testo: progetti, @persone, date, codici, link">${svgi('<path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/>')}<span>Collegamenti</span></button><button type="button" class="dnew" data-a="newnote">${svgi('<path d="M12 5v14M5 12h14"/>')}<span>Appunto</span></button></div></div>
+  return `<div class="dhead"><h1>${sv?esc(sv.name):'Diario'}<span class="mute" id="dcount"></span></h1><div class="dtools"><div class="seg ctl dmode" role="group" aria-label="Modalità del diario"><button type="button" class="${rdMode?'on':''}" data-a="dmode" data-v="r" aria-pressed="${rdMode}" title="Lettura: toccando una entry si apre in sola lettura">${svgi('<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>')}<span>Lettura</span></button><button type="button" class="${rdMode?'':'on'}" data-a="dmode" data-v="m" aria-pressed="${!rdMode}" title="Modifica: toccando il titolo si apre l’editor">${svgi('<path d="M4 20h4L19 9l-4-4L4 16v4z"/>')}<span>Modifica</span></button></div><button type="button" class="dtog${dExp?' on':''}" data-a="dexp" aria-pressed="${dExp}" title="Esplora: albero delle entry per data o per progetto, con la entry aperta accanto">${svgi('<path d="M4 5h6M4 5v14h6M4 12h6"/><rect x="12" y="3" width="8" height="4" rx="1"/><rect x="12" y="10" width="8" height="4" rx="1"/><rect x="12" y="17" width="8" height="4" rx="1"/>')}<span>Esplora</span></button><button type="button" class="dtog${dFull?' on':''}" data-a="dfull" aria-pressed="${dFull}" title="Mostra solo le entry che hanno testo, foto o schizzi">${svgi('<path d="M6 3h9l4 4v14H6z"/><path d="M9 11h7M9 15h7M9 7h3"/>')}<span>Solo con testo</span></button><button type="button" class="dtog${plumbOn?' on':''}" data-a="plumb" aria-pressed="${plumbOn}" title="Collegamenti nel testo: progetti, @persone, date, codici, link">${svgi('<path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/>')}<span>Collegamenti</span></button><button type="button" class="dnew" data-a="newnote">${svgi('<path d="M12 5v14M5 12h14"/>')}<span>Appunto</span></button></div></div>
    <div class="dfil">
     <input id="dq" type="search" placeholder="Cerca nel testo, nei titoli, nei tag" value="${esc(df.q)}" aria-label="Cerca">
     <select id="dfp" aria-label="Filtra per progetto"><option value="">+ Progetto</option>${projects().filter(p=>!df.projects.includes(p.id)).map(p=>`<option value="${esc(p.id)}">${esc(p.name)}</option>`).join('')}</select>
@@ -858,8 +859,9 @@ function vDiario(){const sv=views().find(v=>slug(v.name)===dview);
    </div>
    ${chips?`<div class="row" style="margin:4px 0 6px">${chips}</div>`:''}
    <div class="row" style="margin-bottom:14px">${dActive()?`<button type="button" class="ghost" data-a="dfreset">Azzera filtri</button>`:''}${dActive()&&!sv?`<button type="button" class="ghost" data-a="dfsave">Salva come vista…</button>`:''}${sv?`<button type="button" class="ghost" data-a="dfupd">Aggiorna la vista</button><button type="button" class="ghost" data-a="dfdel">Elimina la vista</button>`:''}</div>
-   <div class="dgrid"><div id="dres"></div><aside id="daside"></aside></div>`}
-function dFill(){const es=dFiltered(),shown=es.slice(0,dlimit),by=new Map();
+   ${dExp&&!coarseNarrow()?`<div class="dexp"><nav class="extree" id="extree" aria-label="Esplora"></nav><div class="expane" id="expane">${exId&&docs[exId]?'':'<div id="dres"></div>'}</div></div>`:dExp?`<nav class="extree" id="extree" aria-label="Esplora"></nav>`:`<div class="dgrid"><div id="dres"></div><aside id="daside"></aside></div>`}`}
+function dFillList(){const x=exId;exId='';try{dFill(true)}finally{exId=x}}
+function dFill(inner){if(dExp&&!inner){exFill();if(coarseNarrow()||(exId&&docs[exId]))return}const es=dFiltered(),shown=es.slice(0,dlimit),by=new Map();
   shown.forEach(e=>{const k=dkey(e.start);if(!by.has(k))by.set(k,[]);by.get(k).push(e)});
   const tot=es.reduce((s,e)=>s+edur(e),0);
   $('#dcount').textContent=`${es.length} entry${tot?' · '+fdur(tot):''}`;
@@ -883,7 +885,7 @@ function dFill(){const es=dFiltered(),shown=es.slice(0,dlimit),by=new Map();
       return `<button type="button" data-a="dfday" data-d="${k}" class="${pc>55?'dk':''}${k===selDay?' sel':''}${k===td?' td':''}${cnt[k]?' has':''}" style="${pc?`background:color-mix(in srgb,var(--ink) ${pc}%,var(--bg))`:''}" aria-label="${esc(fday(fromKey(k),{weekday:'long',day:'numeric',month:'long'}))}: ${cnt[k]||0} entry, ${fdur(h*H)}">${i+1}</button>`}).join('')}</div>
     <p class="small mute calhint" style="margin:6px 0 0">Più scuro = più ore registrate; un punto = ci sono entry. Tocca un giorno per vederlo.</p></div>`;
   if(!dActive())side+=`<div class="dbox">${echo('Un mese fa',shift(Date.now(),0,-1))}</div><div class="dbox">${echo('Un anno fa',shift(Date.now(),-1,0))}</div>`;
-  $('#daside').innerHTML=side}
+  const da=$('#daside');if(da)da.innerHTML=side}
 function setDf(ch){Object.assign(df,ch);dlimit=60;render()}
 function openView(name){const v=views().find(x=>slug(x.name)===name);if(!v)return false;df={...DF0(),...JSON.parse(JSON.stringify(v.f))};dview=name;return true}
 function saveView(){modal(`<h2>Salva vista</h2><label>Nome<input name="n" required placeholder="es. Corso Venezia · decisioni"></label><p class="small mute">La vista salva i filtri attuali e compare nel menu sotto Diario. Si sincronizza con gli altri dispositivi (è in aika.md).</p><div class="row"><button>Salva</button><button type="button" class="ghost" data-a="close">Annulla</button></div>`,
@@ -1007,8 +1009,8 @@ const IC={
 const ico=(k,cls='')=>`<svg class="ic ${cls}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${IC[k]}</svg>`;
 const NAV=[['tracker','Tracker'],['planner','Planner'],['trackplan','Track & Plan'],['diario','Diario'],['equilibrio','Equilibrio'],['report','Report'],['progetti','Progetti e tag']];
 function renderNav(){const n=$('#nav');if(!n)return;const h=location.hash.slice(1);
-  n.innerHTML=NAV.map(([k,l])=>`<a href="#${k}" class="${view===k&&!(k==='diario'&&dview)?'on':''}">${ico(k)}<span>${esc(l)}</span></a>`+(k==='diario'?views().map(v=>`<a href="#diario-${slug(v.name)}" class="sub${view==='diario'&&dview===slug(v.name)?' on':''}">${ico('vista')}<span>${esc(v.name)}</span></a>`).join(''):'')).join('')
-   +`<div class="navsp"></div><a href="#impostazioni" class="${view==='impostazioni'?'on':''}">${ico('impostazioni')}<span>Impostazioni</span></a>`;
+  n.innerHTML=NAV.map(([k,l])=>`<a href="#${k}" title="${esc(l)}" class="${view===k&&!(k==='diario'&&dview)?'on':''}">${ico(k)}<span>${esc(l)}</span></a>`+(k==='diario'?views().map(v=>`<a href="#diario-${slug(v.name)}" class="sub${view==='diario'&&dview===slug(v.name)?' on':''}">${ico('vista')}<span>${esc(v.name)}</span></a>`).join(''):'')).join('')
+   +`<div class="navsp"></div><a href="#impostazioni" title="Impostazioni" class="${view==='impostazioni'?'on':''}">${ico('impostazioni')}<span>Impostazioni</span></a>`;
   const t=$('#vtitle');if(t)t.textContent=view==='diario'&&dview?(views().find(v=>slug(v.name)===dview)||{}).name||'Diario':(NAV.find(x=>x[0]===view)||['','Impostazioni'])[1]}
 
 /* ---------- EQUILIBRIO ---------- */
@@ -1438,7 +1440,7 @@ async function cfOpen(path){const pr=await vault.conflictPair(path);if(!pr){stat
   $('#box').dataset.cf=path;$('#box').dataset.cfb=pr.copy}
 async function cfDone(path,text){await vault.resolveConflict(path,text);VER++;warnBadge();render();status(text==null?'Copia eliminata: resta l’originale.':'Versione salvata; la copia in conflitto è stata eliminata.')}
 function modal(html,fn){$('#box').innerHTML=html;onSub=fn;$('#ov').classList.add('on');setTimeout(()=>{const f=$('#box').querySelector('[autofocus],input:not([type=hidden]),textarea');f&&f.focus()},30)}
-function close(){clearTimeout(edTimer);edState=null;$('#ov').classList.remove('on','full','reading','xwide');onSub=null;rdCur=null}
+function close(){clearTimeout(edTimer);edState=null;pal=null;$('#ov').classList.remove('on','full','reading','xwide','palov');onSub=null;rdCur=null}
 const sesRow=(i,s,e)=>`<div class="row ses" data-i="${i}"><input type="date" name="sd${i}" value="${dkey(s)}" style="width:auto" aria-label="Data"><input type="time" name="ss${i}" value="${hm(s)}" style="width:auto" required aria-label="Inizio"><span>–</span><input type="time" name="se${i}" value="${e?hm(e):''}" style="width:auto" aria-label="Fine"${e?'':' placeholder="in corso"'}><button type="button" class="ghost" data-a="sesdel" aria-label="Togli sessione">×</button></div>`;
 // l'inizio della prima sessione (la più presto) si riporta subito su Data e Ora generali dell'entry
 function sesSyncAt(){const box=$('#box'),on=$('#tson');if(!box||!on||!on.checked)return;let best=null;
@@ -1495,6 +1497,97 @@ function mdApply(t,k){const a=t.selectionStart,b=t.selectionEnd,v=t.value;
   t.focus()}
 /* ---------- LETTURA del diario: la entry si apre in sola lettura, si scorre tra le entry senza rischiare di aprire l'editor ---------- */
 let rdMode=(()=>{try{return localStorage.getItem('aika-dmode')!=='m'}catch(e){return true}})(),dIds=[],rdCur=null,rdList=[];
+/* ---------- Esplora: albero delle entry (per data o per committente/progetto) e vista nota accanto ---------- */
+const lsGet=(k,d)=>{try{const v=localStorage.getItem(k);return v==null?d:v}catch(e){return d}},lsSet=(k,v)=>{try{localStorage.setItem(k,v)}catch(e){}};
+let exIds=[],dExp=lsGet('aika-dexp','')==='1',exGroup=lsGet('aika-exg','data'),exId=(()=>{try{return sessionStorage.getItem('aika-exid')||''}catch(e){return ''}})();
+let exOpenSet=(()=>{try{const v=JSON.parse(localStorage.getItem('aika-exopen'));return v?new Set(v):null}catch(e){return null}})(),exAll=new Set();
+const coarseNarrow=()=>window.innerWidth<=900;
+function exSetId(id){exId=id||'';try{sessionStorage.setItem('aika-exid',exId)}catch(e){}}
+const MESIL=['gennaio','febbraio','marzo','aprile','maggio','giugno','luglio','agosto','settembre','ottobre','novembre','dicembre'];
+function exTree(es){// nodi: {k,l,n,kids|items}
+  if(exGroup==='progetto'){const cl=new Map();for(const e of es){const p=e.project?proj(e.project):null,c=p&&p.client||(p?'Senza committente':'Senza progetto'),pk=e.project||'-';
+      if(!cl.has(c))cl.set(c,new Map());const m=cl.get(c);if(!m.has(pk))m.set(pk,{k:'p'+pk,l:p?p.name:'Senza progetto',c:p&&p.color,items:[]});m.get(pk).items.push(e)}
+    return [...cl].sort((a,b)=>a[0].localeCompare(b[0],'it')).map(([c,m])=>({k:'c'+c,l:c,kids:[...m.values()].sort((a,b)=>a.l.localeCompare(b.l,'it'))}))}
+  const ys=new Map();for(const e of es){const d=new Date(e.start),y=d.getFullYear(),mk=y+'-'+pad(d.getMonth()+1);if(!ys.has(y))ys.set(y,new Map());const m=ys.get(y);if(!m.has(mk))m.set(mk,{k:'m'+mk,l:MESIL[d.getMonth()],items:[]});m.get(mk).items.push(e)}
+  return [...ys].sort((a,b)=>b[0]-a[0]).map(([y,m])=>({k:'y'+y,l:String(y),kids:[...m.values()].sort((a,b)=>b.k.localeCompare(a.k))}))}
+function exIsOpen(k){if(exOpenSet)return exOpenSet.has(k);const n=new Date(),y=n.getFullYear(),mk=y+'-'+pad(n.getMonth()+1);return k==='y'+y||k==='m'+mk}
+function exToggle(k){if(!exOpenSet){exOpenSet=new Set();const n=new Date();exOpenSet.add('y'+n.getFullYear());exOpenSet.add('m'+n.getFullYear()+'-'+pad(n.getMonth()+1))}
+  exOpenSet.has(k)?exOpenSet.delete(k):exOpenSet.add(k);lsSet('aika-exopen',JSON.stringify([...exOpenSet]))}
+const exCount=n=>n.items?n.items.length:n.kids.reduce((s,x)=>s+exCount(x),0);
+function exLeaf(e){const d=new Date(e.start),lab=exGroup==='progetto'?`${d.getDate()} ${MESI[d.getMonth()]}${d.getFullYear()!==new Date().getFullYear()?' '+String(d.getFullYear()).slice(2):''}`:pad(d.getDate());
+  return `<a class="exl${e.id===exId?' on':''}" data-a="exopen" data-id="${esc(e.id)}" href="#diario" title="${esc((e.title||'Senza titolo')+(e.project?' · '+proj(e.project).name:''))}"><span class="exd">${lab}</span>${exGroup==='data'&&e.project?`<span class="exdot" style="--c:${esc(proj(e.project).color)}"></span>`:''}<span class="ext">${esc(e.title||'Senza titolo')}</span>${(e.note||'').trim()?'':'<span class="exe" title="Senza appunti"></span>'}</a>`}
+function exNode(n,lev){const op=exIsOpen(n.k),cnt=exCount(n);
+  let inner='';if(op){if(n.kids)inner=n.kids.map(x=>exNode(x,lev+1)).join('');else{const lim=exAll.has(n.k)?n.items.length:150;inner=n.items.slice(0,lim).map(exLeaf).join('')+(n.items.length>lim?`<button type="button" class="link small exmore" data-a="exall" data-k="${esc(n.k)}">Mostra tutte (${n.items.length})</button>`:'')}}
+  return `<div class="exn lev${lev}${op?' open':''}"><button type="button" class="exh" data-a="extog" data-k="${esc(n.k)}" aria-expanded="${op}"><span class="exar">${svgi('<path d="M9 6l6 6-6 6"/>')}</span>${n.c?`<span class="exdot" style="--c:${esc(n.c)}"></span>`:''}<span class="ext">${esc(n.l)}</span><span class="exc">${cnt}</span></button>${op?`<div class="exk">${inner}</div>`:''}</div>`}
+function exFill(){const t=$('#extree');if(!t)return;const es=dFiltered();exIds=es.map(e=>e.id);
+  $('#dcount')&&($('#dcount').textContent=`${es.length} entry`);
+  const keep=t.scrollTop;
+  t.innerHTML=`<div class="exhead"><div class="seg ctl exg" role="group" aria-label="Raggruppa"><button type="button" class="${exGroup==='data'?'on':''}" data-a="exg" data-v="data">Per data</button><button type="button" class="${exGroup==='progetto'?'on':''}" data-a="exg" data-v="progetto">Per progetto</button></div></div>`
+    +(es.length?exTree(es).map(n=>exNode(n,0)).join(''):'<p class="small mute" style="padding:8px">Nessuna entry con questi filtri.</p>');
+  t.scrollTop=keep;exPane()}
+function exPane(){const p=$('#expane');if(!p)return;const e=exId&&docs[exId];if(!e){if(!$('#dres')){p.innerHTML='<div id="dres"></div>';dFillList()}return}
+  const p0=e.project?proj(e.project):null,i=exIds.indexOf(e.id),pv=i>0?exIds[i-1]:'',nx=i>=0&&i<exIds.length-1?exIds[i+1]:'';
+  const nav=(t,l,ic)=>`<button type="button" class="ghost sm" data-a="exopen" data-id="${esc(t)}" aria-label="${l}"${t?'':' disabled'}>${svgi(ic)}</button>`;
+  p.innerHTML=`<div class="exbar"><span class="crumbs small">${p0?`${p0.client?`<span>${esc(p0.client)}</span><i>/</i>`:''}<span>${esc(p0.name)}</span><i>/</i>`:''}<span>${esc(fday(e.start||e.at,{day:'numeric',month:'short',year:'numeric'}))}</span></span><span class="edsp"></span>
+    ${nav(pv,'Entry più recente','<path d="M15 5l-7 7 7 7"/>')}${nav(nx,'Entry precedente','<path d="M9 5l7 7-7 7"/>')}<button type="button" class="ghost sm" data-a="edit" data-id="${esc(e.id)}" title="Modifica (e)">${svgi('<path d="M4 20h4L19 9l-4-4L4 16v4z"/>')}<span>Modifica</span></button><button type="button" class="ghost sm" data-a="exclose" title="Torna all’elenco" aria-label="Chiudi la entry">${svgi('<path d="M6 6l12 12M18 6L6 18"/>')}</button></div>
+    ${rdArticle(e)}`;
+  document.querySelectorAll('#extree .exl').forEach(a=>a.classList.toggle('on',a.dataset.id===exId))}
+/* ---------- palette dei comandi (Ctrl+P) e cambio rapido tra le entry (Ctrl+O) ---------- */
+let pal=null;// {kind, items, sel}
+const fire=(a,data={})=>{const b=document.createElement('button');b.type='button';b.hidden=true;b.dataset.a=a;Object.assign(b.dataset,data);document.body.appendChild(b);b.click();b.remove()};
+const goView=v=>{close();location.hash='#'+v};
+function palCommands(){const r=running(),C=[];
+  NAV.forEach(([k,l])=>C.push({l:'Vai a: '+l,k:'vai apri '+k,run:()=>goView(k)}));C.push({l:'Vai a: Impostazioni',k:'vai opzioni settings',run:()=>goView('impostazioni')});
+  views().forEach(v=>C.push({l:'Vista del diario: '+v.name,k:'vista diario',run:()=>goView('diario-'+slug(v.name))}));
+  C.push({l:'Cerca una entry…',k:'trova apri ctrl o',hint:'Ctrl+O',run:()=>palOpen('q')});
+  if(r)C.push({l:'Ferma il tempo in corso'+(r.title?': '+r.title:''),k:'stop timer',run:()=>{close();fire('stop')}});
+  C.push({l:'Avvia un nuovo tempo…',k:'start timer inizia',run:()=>{goView('tracker');setTimeout(()=>{const i=$('.tkin');if(i)i.focus()},150)}});
+  C.push({l:'Nuova entry con orario',k:'aggiungi tempo',run:()=>{close();editEntry(null,true)}});
+  C.push({l:'Nuovo appunto senza orario',k:'nota',run:()=>{close();fire('newnote')}});
+  C.push({l:'Nuovo segnaposto (non lavoro)',k:'pranzo pausa buco',run:()=>{close();editEntry(null,true,null,true)}});
+  C.push({l:'Chiudi la giornata',k:'chiusura giorno',run:()=>{close();closeDay(dkey(Date.now()))}});
+  C.push({l:'Report Prisma (Excel)',k:'webts commesse',run:()=>{goView('report');setTimeout(()=>fire('prisma'),200)}});
+  C.push({l:'Foglio ore UT',k:'ufficio tecnico excel righe',run:()=>{goView('report');setTimeout(()=>fire('utopen'),200)}});
+  C.push({l:(dExp?'Chiudi':'Apri')+' Esplora nel diario',k:'albero explorer',run:()=>{dExp=!dExp;lsSet('aika-dexp',dExp?'1':'');goView('diario');render()}});
+  C.push({l:(plumbOn?'Spegni':'Accendi')+' i collegamenti nel testo',k:'plumber link',run:()=>{close();fire('plumb')}});
+  C.push({l:(dFull?'Mostra tutte le entry':'Solo entry con testo')+' nel diario',k:'appunti filtro',run:()=>{close();fire('dfull')}});
+  C.push({l:'Cambia contesto…',k:'vista namespace',run:()=>{close();fire('ctx')}});
+  SKINS.forEach(([k,l])=>C.push({l:'Aspetto: '+l,k:'tema colori skin',run:()=>{close();setSkin(k);render()}}));
+  C.push({l:document.body.classList.contains('ribbon')?'Menu laterale esteso':'Menu laterale a icone',k:'ribbon barra',run:()=>{close();fire('ribbon')}});
+  if(sync)C.push({l:'Sincronizza ora con Dropbox',k:'sync aggiorna',run:()=>{close();fire('dbxSync')}});
+  return C}
+const palWords=q=>low(q).split(/\s+/).filter(Boolean);
+function palItems(){const q=($('#palq')||{}).value||'',w=palWords(q);
+  if(pal.kind==='p'){const C=palCommands();return w.length?C.filter(c=>{const h=low(c.l+' '+c.k);return w.every(x=>h.includes(x))}):C}
+  const es=[...notes()].sort((a,b)=>(b.start||b.at||0)-(a.start||a.at||0)),out=[];
+  for(const e of es){if(out.length>=40)break;if(!w.length){out.push(e);continue}
+    const h=low((e.title||'')+' '+(e.project?proj(e.project).name:'')+' '+(e.tags||[]).join(' '));
+    if(w.every(x=>h.includes(x))){out.push(e);continue}}
+  if(w.length&&out.length<40){const seen=new Set(out.map(e=>e.id));for(const e of es){if(out.length>=40)break;if(seen.has(e.id)||!e.note)continue;const h=low(e.note.slice(0,4000));if(w.every(x=>h.includes(x)))out.push(e)}}
+  return out.map(e=>({l:e.title||'Senza titolo',sub:`${e.project?proj(e.project).name+' · ':''}${fday(e.start||e.at,{day:'numeric',month:'short',year:'numeric'})}`,c:e.project?proj(e.project).color:'',run:()=>{close();if(view==='diario'&&dExp&&!coarseNarrow()){exSetId(e.id);render()}else readEntry(e.id,out.map(x=>x.id))},id:e.id}))}
+function palPaint(){if(!pal)return;const items=palItems().map(x=>x.run?x:x);pal.items=items;pal.sel=Math.min(pal.sel,Math.max(0,items.length-1));
+  const l=$('#pall');if(!l)return;
+  l.innerHTML=items.length?items.map((x,i)=>`<button type="button" class="palit${i===pal.sel?' on':''}" data-a="palgo" data-i="${i}" role="option" aria-selected="${i===pal.sel}">${x.c?`<span class="exdot" style="--c:${esc(x.c)}"></span>`:''}<span class="pall1">${esc(x.l)}</span>${x.sub?`<span class="small mute">${esc(x.sub)}</span>`:''}${x.hint?`<kbd>${esc(x.hint)}</kbd>`:''}</button>`).join(''):'<p class="small mute" style="padding:8px 12px">Niente da mostrare.</p>';
+  const on=l.querySelector('.on');if(on)on.scrollIntoView({block:'nearest'})}
+function palOpen(kind){pal={kind,items:[],sel:0};
+  modal(`<div class="pal"><div class="palrow"><input id="palq" autocomplete="off" spellcheck="false" placeholder="${kind==='p'?'Scrivi un comando…':'Cerca una entry per titolo, progetto, tag o testo…'}" aria-label="${kind==='p'?'Comandi':'Cerca una entry'}"><button type="button" class="ghost palx" data-a="close" aria-label="Chiudi">${svgi('<path d="M6 6l12 12M18 6L6 18"/>')}</button></div><div id="pall" class="pall" role="listbox"></div><div class="small mute palf">↑↓ per scegliere · Invio per aprire · Esc per chiudere${kind==='p'?' · Ctrl+O per cercare una entry':' · Ctrl+P per i comandi'}</div></div>`,null);
+  $('#ov').classList.add('palov');palPaint();setTimeout(()=>{const i=$('#palq');if(i)i.focus()},20)}
+function palRun(i){const x=pal&&pal.items[i];if(!x)return;pal=null;$('#ov').classList.remove('palov');x.run()}
+document.addEventListener('input',ev=>{if(ev.target.id==='palq'&&pal){pal.sel=0;palPaint()}});
+document.addEventListener('keydown',ev=>{const mod=(ev.ctrlKey||ev.metaKey)&&!ev.altKey&&!ev.shiftKey;
+  if(mod&&(ev.key==='p'||ev.key==='P'||ev.key==='o'||ev.key==='O')&&ready){if($('#ov').classList.contains('full')&&!pal)return;ev.preventDefault();ev.stopPropagation();palOpen(/p/i.test(ev.key)?'p':'q');return}
+  if(pal&&ev.target.id==='palq'){if(ev.key==='ArrowDown'||ev.key==='ArrowUp'){ev.preventDefault();const n=pal.items.length;if(n){pal.sel=(pal.sel+(ev.key==='ArrowDown'?1:-1)+n)%n;palPaint()}return}
+    if(ev.key==='Enter'){ev.preventDefault();ev.stopPropagation();palRun(pal.sel);return}
+    if(ev.key==='Escape'){ev.preventDefault();ev.stopPropagation();pal=null;close();return}}
+  // Esplora: e per modificare, ← → tra le entry, quando non si scrive in un campo
+  if(view==='diario'&&dExp&&exId&&docs[exId]&&!$('#ov').classList.contains('on')&&!ev.target.closest('input,textarea,select,[contenteditable]')&&!ev.ctrlKey&&!ev.metaKey&&!ev.altKey){
+    if(ev.key==='e'){ev.preventDefault();editEntry(docs[exId]);return}
+    if(ev.key==='ArrowLeft'||ev.key==='ArrowRight'){const i=exIds.indexOf(exId),to=exIds[i+(ev.key==='ArrowRight'?1:-1)];if(i>=0&&to){ev.preventDefault();exSetId(to);exPane()}return}
+    if(ev.key==='Escape'){exSetId('');render();return}}},true);
+function rdWhen(e){const ss=e.sessions||[],run=ss.some(x=>!x[1]);return ss.length?`${esc(fday(ss[0][0],{weekday:'long',day:'numeric',month:'long',year:'numeric'}))} · ${esc(spanTxt(e))}${run?' · in corso':' · '+fdur(edur(e))}`:`${esc(fday(e.at,{weekday:'long',day:'numeric',month:'long',year:'numeric'}))} · ${hm(e.at)}`}
+function rdArticle(e,when){return `<article class="rdbody"><div class="small mute">${when||rdWhen(e)}</div><h1>${isClose(e)?'<span class="amb">chiusura</span> ':''}${esc(e.title||(isClose(e)?'':'Senza titolo'))}</h1>
+    <div class="rdchips">${authorChip(e)}${e.project?pchip(proj(e.project)):''}${ambChip(e)}${tagChips(e)}</div>
+    ${e.note?`<div class="note rdnote">${rnote(e.note,e)}</div>`:'<p class="mute">Nessun appunto.</p>'}${citedHtml(e.id)}</article>`}
 function readEntry(id,list){const e=docs[id];if(!e)return;rdCur=id;if(list)rdList=list;else if(!rdList.includes(id))rdList=dIds;const L=rdList,i=L.indexOf(id),n=L.length,pv=i>0?L[i-1]:'',nx=i>=0&&i<n-1?L[i+1]:'';
   const ss=e.sessions||[],run=ss.some(x=>!x[1]);
   const when=ss.length?`${esc(fday(ss[0][0],{weekday:'long',day:'numeric',month:'long',year:'numeric'}))} · ${esc(spanTxt(e))}${run?' · in corso':' · '+fdur(edur(e))}`:`${esc(fday(e.at,{weekday:'long',day:'numeric',month:'long',year:'numeric'}))} · ${hm(e.at)}`;
@@ -1503,9 +1596,7 @@ function readEntry(id,list){const e=docs[id];if(!e)return;rdCur=id;if(list)rdLis
    <div class="edtop"><button type="button" class="ghost edback" data-a="close" title="Torna al diario (Esc)">${svgi('<path d="M15 5l-7 7 7 7"/>')}<span>Diario</span></button><span class="edsp"></span>
     ${nav(pv,'Entry più recente','<path d="M15 5l-7 7 7 7"/>')}<span class="small mute">${i>=0?(i+1)+' di '+n:''}</span>${nav(nx,'Entry precedente','<path d="M9 5l7 7-7 7"/>')}
     <button type="button" data-a="edit" data-id="${esc(e.id)}">${svgi('<path d="M4 20h4L19 9l-4-4L4 16v4z"/>')} Modifica</button></div>
-   <article class="rdbody"><div class="small mute">${when}</div><h1>${isClose(e)?'<span class="amb">chiusura</span> ':''}${esc(e.title||(isClose(e)?'':'Senza titolo'))}</h1>
-    <div class="rdchips">${authorChip(e)}${e.project?pchip(proj(e.project)):''}${ambChip(e)}${tagChips(e)}</div>
-    ${e.note?`<div class="note rdnote">${rnote(e.note,e)}</div>`:'<p class="mute">Nessun appunto.</p>'}${citedHtml(e.id)}</article></div>`,null);
+   ${rdArticle(e,when)}</div>`,null);
   $('#ov').classList.add('full','reading');$('#box').scrollTop=0;
   const r=$('#box').querySelector('.rd');let x0=null,y0=0;
   r.addEventListener('touchstart',ev=>{const t=ev.touches[0];x0=t.clientX;y0=t.clientY},{passive:true});
@@ -1597,7 +1688,7 @@ function copyText(t,label){const ok=()=>status(label+' copiato negli appunti.');
 
 /* ---------- render ---------- */
 const V={tracker:vTracker,planner:vPlanner,trackplan:vTrackPlan,diario:vDiario,equilibrio:vEquilibrio,report:vReport,progetti:vProgetti,impostazioni:vImpostazioni};
-function render(){if(!ready){$('#view').innerHTML=vWelcome();return}ctxBadge();renderNav();
+function render(){if(!ready){$('#view').innerHTML=vWelcome();return}ctxBadge();renderNav();sbRun();
   const ae=document.activeElement;
   if(view==='diario'&&$('#dres')&&ae&&ae.id==='dq'){dFill();return}
   if(ae&&$('#view').contains(ae)&&ae.matches('textarea,input:not([type=date]):not([type=search]):not([type=checkbox]):not([type=radio])')&&ae.value){pend=true;return}
@@ -1609,7 +1700,9 @@ function render(){if(!ready){$('#view').innerHTML=vWelcome();return}ctxBadge();r
   const ns=$('#tkscroll');fitTk();if(ns){const k=tkKey();if(keep&&keep.k===k){ns.scrollTop=keep.t;ns.scrollLeft=keep.l}else tkScrollTo(ns);lastTk=k}
   const np=$('#pscroll');if(np){const k='p:'+pz.zoom+':'+dkey(pRange()[0]);if(keep&&keep.k===k){np.scrollTop=keep.t;np.scrollLeft=keep.l}else pScrollTo(np);lastTk=k}}
 let lastTk='';
-function tick(){const r=running();if(!r||aligning)return;const s=Math.floor(dur(r)/1000),el=$('#elapsed');
+function sbRun(){const el=document.getElementById('sbrun');if(!el)return;const r=!aligning&&running();if(!r){if(el.innerHTML)el.innerHTML='';return}
+  const t=clock(dur(r)),ti=r.title||'Senza titolo';if(el.dataset.id!==r.id||!el.firstChild){el.dataset.id=r.id;el.innerHTML=`<button type="button" data-a="edit" data-id="${esc(r.id)}" title="Apri la entry in corso"><span class="sbdot"></span><span class="sbt">${esc(ti)}</span> <b data-run>${t}</b></button>`}}
+function tick(){sbRun();const r=running();if(!r||aligning)return;const s=Math.floor(dur(r)/1000),el=$('#elapsed');
   if(el)el.textContent=Math.floor(s/3600)+':'+pad(Math.floor(s/60)%60)+':'+pad(s%60);
   document.querySelectorAll('[data-run],[data-clock]').forEach(x=>x.textContent=clock(dur(r)));
   document.querySelectorAll('[data-base]').forEach(x=>{const v=+x.dataset.base+dur(r);x.textContent=x.dataset.fmt==='tot'?ftot(v):clock(v)})}
@@ -1642,7 +1735,14 @@ document.addEventListener('click',ev=>{const b=ev.target.closest('[data-a]');if(
    tkprev:()=>{day=dkey(addDays(fromKey(day),tk.mode==='week'?-7:-1));render()},tknext:()=>{day=dkey(addDays(fromKey(day),tk.mode==='week'?7:1));render()},
    tkpick:()=>{const i=$('#dpick');try{i.showPicker()}catch(e){i.focus();i.click()}},
    tktab:()=>{tk.tab=b.dataset.v;saveTk();render()},tkday:()=>{day=b.dataset.d;if(tk.mode==='week'){tk.mode='day';tk.tab='cal';saveTk()}render()},
-   closeday:()=>closeDay(b.dataset.d),teamnew:createTeamDialog,teamopen:joinTeamDialog,teamjoin:()=>joinTeam(b.dataset.p),teammembers:()=>membersDialog(teamOf(b.dataset.id)),teamforget:()=>forgetTeam(teamOf(b.dataset.id)),who:()=>{who=who==='team'?'io':'team';try{localStorage.setItem('aika-chi',who)}catch(e){}VER++;whoBadge();render()},gowarn:()=>{location.hash='impostazioni';setTimeout(()=>{const e=document.querySelector('#view .echo');e&&e.scrollIntoView({block:'start'})},60)},tkmodeset:()=>{tk.mode=b.dataset.v;saveTk();render()},gcol:()=>{const f=$('#box');f.querySelector('[name=c]').value=b.dataset.v||'#000000';if(!b.dataset.v){const [by,k]=JSON.parse(f.dataset.gk);const st=sett(),c={client:{},ambito:{},tag:{},...(st.colors||{})},key={committente:'client',ambito:'ambito',tag:'tag'}[by];c[key]={...c[key]};delete c[key][k];put({...st,colors:c});close();return}f.requestSubmit()},tkcol:()=>editGroupColor(b.dataset.by,b.dataset.k),prisma:()=>{prs=null;prismaOpen()},utopen:()=>{uts=null;utOpen()},utcopy:()=>utCopy(),utxlsx:()=>utDownload(),prrow:()=>{prRead();prs.cfg.rows.push({commessa:'',attivita:'',projects:[]});prismaOpen()},prdel:()=>{prRead();const i=+b.dataset.i;prs.cfg.rows.splice(i,1);prs.off=new Set([...prs.off].filter(k=>k!==i).map(k=>k>i?k-1:k));prismaOpen()},pradd:()=>{prRead();const p=list('project').find(x=>x.name===b.dataset.n);prs.cfg.rows.push({commessa:p&&p.code||'',attivita:'',projects:[b.dataset.n]});prismaOpen()},phnew:()=>editEntry(null,true,null,true),phtog:()=>{const on=!b.classList.contains('on');b.classList.toggle('on',on);b.setAttribute('aria-pressed',on);$('#phv').value=on?'1':'';const pj=$('#box .edproj'),q=$('#box .phq');if(pj)pj.hidden=on;if(q)q.hidden=!on;const k=$('#box .edkind');if(k&&on)k.firstChild.textContent='Segnaposto '},phq:()=>{const t=$('#box [name=t]');if(t){t.value=b.dataset.t;t.focus()}},edcancel:()=>{const st=edState,tt=$('#nt');if(st&&tt&&tt.value.trim()&&tt.value!==st.orig&&!confirm('Hai scritto o cambiato degli appunti. Annullando li perdi (resta solo una copia in «Versioni precedenti»). Vuoi davvero annullare?'))return;clearTimeout(edTimer);if(st&&st.isNew&&tt){nbKeep(st.id,tt.value,true);nbDismiss(st.id)}if(st&&st.auto&&!st.isNew&&docs[st.id]){const t=$('#nt');if(t)nbKeep(st.id,t.value,true);put({...docs[st.id],note:st.orig})}close()},nbrec:()=>{const id=b.dataset.id;close();if(docs[id]){editEntry(docs[id]);return}nbRecover(id)},nbdis:()=>{nbDismiss(b.dataset.id);const r=b.closest('.nbv');if(r)r.remove();if(!$('#box .nbv'))close()},nblist:()=>nbListView(),nbedit:()=>{const id=b.dataset.id;close();if(docs[id]){editEntry(docs[id]);setTimeout(()=>nbOpen(id),50)}},nbopen:()=>nbOpen(b.dataset.id),dbhist:()=>dbHist(b.dataset.id),dbrev:()=>dbRev(b.dataset.id,b.dataset.rev,b.closest('.nbv')),dbrest:()=>{const row=b.closest('.nbv'),t=$('#nt');if(!row||!t)return;const id=t.dataset.id;if(t.value.trim())nbKeep(id,t.value,true);t.value=row.dataset.note||'';t.dispatchEvent(new Event('input',{bubbles:true}));$('#nbbox').innerHTML='';status('Appunti ripristinati dalla versione su Dropbox.')},nbrest:()=>{const now=($('#nt')||{}).value||'',v=nbList(b.dataset.id).filter(x=>x.n!==now)[+b.dataset.i],t=$('#nt');if(!v||!t)return;if(now.trim())nbKeep(b.dataset.id,now,true);t.value=v.n;t.dispatchEvent(new Event('input',{bubbles:true}));$('#nbbox').innerHTML='';status('Appunti ripristinati nell’editor: torna indietro per salvarli.')},cfopen:()=>cfOpen(b.dataset.p),cfkeep:async()=>{const f=$('#box'),p=f.dataset.cf;close();await cfDone(p,b.dataset.v==='b'?f.dataset.cfb||null:null)},cclean:async()=>{const r=await vault.cleanConflicts();render();status(r.removed?`Eliminate ${r.removed} copie uguali all’originale${r.left?`; ne restano ${r.left} con differenze da controllare`:''}.`:'Nessuna copia è uguale all’originale: vanno controllate a mano.')},ppopen:()=>{const w=b.closest('.pp');if(ppCur&&ppCur.wrap===w)ppClose();else ppOpen(w)},rpop:()=>{if(rpop)rCommit();rpop=!rpop;render();if(rpop)setTimeout(()=>{const i=$('#rstart');i&&i.focus()},0)},rback:()=>{const r=running();if(r){const base=rDraftTime()??r.start;rDraft=null;setRunStart(base-(+b.dataset.v)*60000)}render()},md:()=>{const t=b.closest('form,label,div').querySelector('textarea')||$('#nt');if(t)mdApply(t,b.dataset.v)},skin:()=>{setSkin(b.dataset.v);render()},tinta:()=>{setTinta(b.dataset.v,true);render()},
+   closeday:()=>closeDay(b.dataset.d),teamnew:createTeamDialog,teamopen:joinTeamDialog,teamjoin:()=>joinTeam(b.dataset.p),teammembers:()=>membersDialog(teamOf(b.dataset.id)),teamforget:()=>forgetTeam(teamOf(b.dataset.id)),who:()=>{who=who==='team'?'io':'team';try{localStorage.setItem('aika-chi',who)}catch(e){}VER++;whoBadge();render()},gowarn:()=>{location.hash='impostazioni';setTimeout(()=>{const e=document.querySelector('#view .echo');e&&e.scrollIntoView({block:'start'})},60)},tkmodeset:()=>{tk.mode=b.dataset.v;saveTk();render()},gcol:()=>{const f=$('#box');f.querySelector('[name=c]').value=b.dataset.v||'#000000';if(!b.dataset.v){const [by,k]=JSON.parse(f.dataset.gk);const st=sett(),c={client:{},ambito:{},tag:{},...(st.colors||{})},key={committente:'client',ambito:'ambito',tag:'tag'}[by];c[key]={...c[key]};delete c[key][k];put({...st,colors:c});close();return}f.requestSubmit()},tkcol:()=>editGroupColor(b.dataset.by,b.dataset.k),prisma:()=>{prs=null;prismaOpen()},utopen:()=>{uts=null;utOpen()},utcopy:()=>utCopy(),utxlsx:()=>utDownload(),prrow:()=>{prRead();prs.cfg.rows.push({commessa:'',attivita:'',projects:[]});prismaOpen()},prdel:()=>{prRead();const i=+b.dataset.i;prs.cfg.rows.splice(i,1);prs.off=new Set([...prs.off].filter(k=>k!==i).map(k=>k>i?k-1:k));prismaOpen()},pradd:()=>{prRead();const p=list('project').find(x=>x.name===b.dataset.n);prs.cfg.rows.push({commessa:p&&p.code||'',attivita:'',projects:[b.dataset.n]});prismaOpen()},phnew:()=>editEntry(null,true,null,true),phtog:()=>{const on=!b.classList.contains('on');b.classList.toggle('on',on);b.setAttribute('aria-pressed',on);$('#phv').value=on?'1':'';const pj=$('#box .edproj'),q=$('#box .phq');if(pj)pj.hidden=on;if(q)q.hidden=!on;const k=$('#box .edkind');if(k&&on)k.firstChild.textContent='Segnaposto '},phq:()=>{const t=$('#box [name=t]');if(t){t.value=b.dataset.t;t.focus()}},edcancel:()=>{const st=edState,tt=$('#nt');if(st&&tt&&tt.value.trim()&&tt.value!==st.orig&&!confirm('Hai scritto o cambiato degli appunti. Annullando li perdi (resta solo una copia in «Versioni precedenti»). Vuoi davvero annullare?'))return;clearTimeout(edTimer);if(st&&st.isNew&&tt){nbKeep(st.id,tt.value,true);nbDismiss(st.id)}if(st&&st.auto&&!st.isNew&&docs[st.id]){const t=$('#nt');if(t)nbKeep(st.id,t.value,true);put({...docs[st.id],note:st.orig})}close()},nbrec:()=>{const id=b.dataset.id;close();if(docs[id]){editEntry(docs[id]);return}nbRecover(id)},nbdis:()=>{nbDismiss(b.dataset.id);const r=b.closest('.nbv');if(r)r.remove();if(!$('#box .nbv'))close()},nblist:()=>nbListView(),nbedit:()=>{const id=b.dataset.id;close();if(docs[id]){editEntry(docs[id]);setTimeout(()=>nbOpen(id),50)}},nbopen:()=>nbOpen(b.dataset.id),
+   dexp:()=>{dExp=!dExp;lsSet('aika-dexp',dExp?'1':'');render()},
+   exopen:()=>{ev.preventDefault();const t=b.dataset.id;if(!t||!docs[t])return;if(coarseNarrow()){readEntry(t,exIds);return}exSetId(t);if(!$('#expane')){render();return}exPane();const pn=$('#expane');if(pn)pn.scrollTop=0},
+   extog:()=>{exToggle(b.dataset.k);exFill()},exall:()=>{exAll.add(b.dataset.k);exFill()},
+   exg:()=>{exGroup=b.dataset.v==='progetto'?'progetto':'data';lsSet('aika-exg',exGroup);exFill()},
+   exclose:()=>{exSetId('');render()},
+   ribbon:()=>{const r=!document.body.classList.contains('ribbon');document.body.classList.toggle('ribbon',r);lsSet('aika-nav',r?'ribbon':'full')},
+   qopen:()=>palOpen('q'),popen:()=>palOpen('p'),palgo:()=>palRun(+b.dataset.i),dbhist:()=>dbHist(b.dataset.id),dbrev:()=>dbRev(b.dataset.id,b.dataset.rev,b.closest('.nbv')),dbrest:()=>{const row=b.closest('.nbv'),t=$('#nt');if(!row||!t)return;const id=t.dataset.id;if(t.value.trim())nbKeep(id,t.value,true);t.value=row.dataset.note||'';t.dispatchEvent(new Event('input',{bubbles:true}));$('#nbbox').innerHTML='';status('Appunti ripristinati dalla versione su Dropbox.')},nbrest:()=>{const now=($('#nt')||{}).value||'',v=nbList(b.dataset.id).filter(x=>x.n!==now)[+b.dataset.i],t=$('#nt');if(!v||!t)return;if(now.trim())nbKeep(b.dataset.id,now,true);t.value=v.n;t.dispatchEvent(new Event('input',{bubbles:true}));$('#nbbox').innerHTML='';status('Appunti ripristinati nell’editor: torna indietro per salvarli.')},cfopen:()=>cfOpen(b.dataset.p),cfkeep:async()=>{const f=$('#box'),p=f.dataset.cf;close();await cfDone(p,b.dataset.v==='b'?f.dataset.cfb||null:null)},cclean:async()=>{const r=await vault.cleanConflicts();render();status(r.removed?`Eliminate ${r.removed} copie uguali all’originale${r.left?`; ne restano ${r.left} con differenze da controllare`:''}.`:'Nessuna copia è uguale all’originale: vanno controllate a mano.')},ppopen:()=>{const w=b.closest('.pp');if(ppCur&&ppCur.wrap===w)ppClose();else ppOpen(w)},rpop:()=>{if(rpop)rCommit();rpop=!rpop;render();if(rpop)setTimeout(()=>{const i=$('#rstart');i&&i.focus()},0)},rback:()=>{const r=running();if(r){const base=rDraftTime()??r.start;rDraft=null;setRunStart(base-(+b.dataset.v)*60000)}render()},md:()=>{const t=b.closest('form,label,div').querySelector('textarea')||$('#nt');if(t)mdApply(t,b.dataset.v)},skin:()=>{setSkin(b.dataset.v);render()},tinta:()=>{setTinta(b.dataset.v,true);render()},
    wprev:()=>{wk=addDays(wk,-7);render()},wnext:()=>{wk=addDays(wk,7);render()},wnow:()=>{wk=monday(Date.now());render()},
    padd:()=>editPlan(b.dataset.d),
    pstart:async()=>{if(await startTimer({id,go:1}))location.hash='tracker'},
