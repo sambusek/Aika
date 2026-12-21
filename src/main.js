@@ -2000,12 +2000,24 @@ function watchAll(){if(document.hidden&&coarse)return;for(const s of allSyncs())
 // l'app si chiude o va in background: si scrive su disco e si carica subito ciò che manca (richieste che sopravvivono alla chiusura)
 async function pushOut(){if(!sync)return;try{if(vault)await vault.flush();for(const t of teams)await t.v.flush();await Promise.all(allSyncs().map(s=>s.quickPush()));badge()}catch(e){console.warn('invio rapido',e)}}
 function dbxLine(){if(!sync)return '';const s=sync,smp=s.status==='sync'&&s.sample?`<br><span class="small mute" style="overflow-wrap:anywhere">${Object.entries(s.sample).map(([t,l])=>`${{down:'da scaricare',up:'da caricare',conflict:'da confrontare',delremote:'da cancellare su Dropbox',dellocal:'da cancellare qui'}[t]||t}: ${l.map(esc).join(', ')}`).join(' · ')}</span>`:'';return (s.status==='ok'?`Ultima sincronizzazione: ${hm(s.last)}.`:s.status==='offline'?`Senza rete: ${s.pending||'le'} modifiche in attesa, partiranno appena torna la connessione.`:s.status==='auth'?'Accesso scaduto: ricollega Dropbox.':s.status==='error'?'Errore: '+esc(s.error):s.total?`Sincronizzazione in corso: ${s.done} file su ${s.total}${s.counts?` (restano ${[s.counts.down&&s.counts.down+' da scaricare',s.counts.up&&s.counts.up+' da caricare',s.counts.conflict&&s.counts.conflict+' da confrontare',s.counts.del&&s.counts.del+' da cancellare'].filter(Boolean).join(', ')||'pochi'})`:''}. Puoi continuare a usare Aika; se chiudi l’app riprende da dove era rimasta, ma va avanti solo mentre è aperta.`:'Sincronizzazione in corso…')+smp}
+let syncSince=0,unSince=0,dotT=0;
 function badge(){edSavedPaint();const all=[sync,...teams.map(t=>t.sync)].filter(Boolean);if(!all.length)return;
   const run=all.filter(x=>x.status==='sync'),err=all.find(x=>x.status==='error'),au=all.find(x=>x.status==='auth'),off=all.filter(x=>x.status==='offline');
   const s=au?{status:'auth',error:au.error}:run.length?{status:'sync',done:run.reduce((a,x)=>a+(x.done||0),0),total:run.reduce((a,x)=>a+(x.total||0),0)}:err?{status:'error',error:err.error}:off.length?{status:'offline',pending:off.reduce((a,x)=>a+(x.pending||0),0)}:{status:'ok',last:Math.min(...all.map(x=>x.last||Date.now()))};
+  // stato di Dropbox come una lucina: verde tutto salvato, gialla in corso o modifiche da caricare, rossa offline o errore.
+  // Un giro breve (meno di 1,5 s) non la fa cambiare: niente lampeggio continuo tra spunta e freccia.
+  const un=unsynced(),now=Date.now();
+  if(s.status==='sync'){if(!syncSince)syncSince=now}else syncSince=0;
+  const busy=(s.status==='sync'&&(now-syncSince>1500||s.total>30))||(s.status==='ok'&&un&&now-(unSince||(unSince=now))>1500);
+  if(!un)unSince=0;
+  if(s.status==='sync'&&!busy){clearTimeout(dotT);dotT=setTimeout(badge,1600)}
+  if(s.status==='ok'&&un&&!busy){clearTimeout(dotT);dotT=setTimeout(badge,1600)}
+  const lv=s.status==='error'||s.status==='auth'||s.status==='offline'?'red':busy?'amber':'green';
+  const tip=s.status==='auth'?'Dropbox: ricollega l’account':s.status==='error'?'Dropbox: errore di sincronizzazione'+(s.error?' ('+s.error+')':'')+'. Tocca per riprovare':s.status==='offline'?`Offline${s.pending||un?': '+(s.pending||un)+' modifiche in attesa':''}`:busy?(s.status==='sync'?(s.total?`Sincronizzo con Dropbox: ${s.done} di ${s.total}`:'Sincronizzo con Dropbox…'):`${un} ${un===1?'modifica':'modifiche'} da caricare su Dropbox`):`Tutto su Dropbox · ultimo controllo alle ${hm(s.last||Date.now())}. Tocca per sincronizzare ora`;
   document.querySelectorAll('.syncb').forEach(b=>{b.hidden=false;
-  const nar=window.innerWidth<600,un=unsynced();b.textContent=s.status==='ok'&&un?(nar?`↑ ${un}`:`Da caricare: ${un}`):s.status==='sync'?(s.total?(nar?`↻ ${s.done}/${s.total}`:`Sincronizzo ${s.done} di ${s.total}…`):(nar?'↻':'Sincronizzo…')):s.status==='ok'?'Dropbox ✓ '+hm(s.last):s.status==='offline'?(s.pending?`Offline · ${s.pending} in attesa`:'Offline'):s.status==='auth'?'Ricollega Dropbox':'Errore di sincronizzazione';
-  b.className='syncb '+s.status+(s.status==='ok'&&un?' pending':'');b.title=s.error||(un?`${un} ${un===1?'modifica':'modifiche'} di questo dispositivo non ancora su Dropbox`:'');b.dataset.a=s.status==='auth'?'dbxConnect':'dbxSync'});syncNote(s,unsynced())}
+  const lab=b.closest('.sbar')?(lv==='green'?'Dropbox':lv==='amber'?(s.status==='sync'&&s.total?`${s.done}/${s.total}`:'Salvo…'):s.status==='offline'?'Offline':'Errore'):'';
+  b.innerHTML=`<span class="sdot ${lv}"></span>${lab?`<span>${esc(lab)}</span>`:''}`;
+  b.className='syncb dotb '+lv;b.title=tip;b.setAttribute('aria-label',tip);b.dataset.a=s.status==='auth'?'dbxConnect':'dbxSync'});syncNote(s,unsynced())}
 /* avviso chiaro in basso: modifiche di questo dispositivo non ancora su Dropbox (non chiudere), salvate, offline, aggiornamento lungo in corso */
 let snShown=0,snTimer=0,snHide=0,snWas=false;
 function syncNote(s,un){let n=document.getElementById('syncnote');

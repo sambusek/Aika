@@ -815,3 +815,11 @@ html{-webkit-tap-highlight-color:transparent}
   .tb{transition:filter .12s}
   .chip,.tag{transition:background-color .15s,transform .08s}
 }
+/* lucina di Dropbox */
+.syncb.dotb{min-height:30px;min-width:30px;padding:0 8px;display:inline-flex;align-items:center;justify-content:center;gap:6px;background:transparent;border:1px solid transparent;border-radius:15px;color:var(--mute)}
+.syncb.dotb:hover{background:var(--plane)}
+.sdot{width:10px;height:10px;border-radius:50%;flex:none;background:#2f9e44;box-shadow:0 0 0 3px color-mix(in srgb,#2f9e44 20%,transparent);transition:background-color .3s,box-shadow .3s}
+.sdot.amber{background:#f59f00;box-shadow:0 0 0 3px color-mix(in srgb,#f59f00 22%,transparent)}
+.sdot.red{background:#e03131;box-shadow:0 0 0 3px color-mix(in srgb,#e03131 22%,transparent)}
+@media (prefers-reduced-motion:no-preference){@keyframes sdotPulse{50%{opacity:.45}}.sdot.amber{animation:sdotPulse 1.4s ease-in-out infinite}}
+.sbar .syncb.dotb{min-height:0;min-width:0;padding:3px 8px}.sbar .sdot{width:8px;height:8px;box-shadow:none}
