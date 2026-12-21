@@ -689,3 +689,11 @@ body.aligning #syncnote{display:none!important}
 .edsaved{margin-left:auto;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}.edsv{color:var(--mute)}.edsv.ok{color:var(--mute)}.edsv.busy{color:var(--ink)}
 .nbwrap{display:flex;flex-wrap:wrap;gap:4px 16px;align-items:baseline}.nbwrap #nbbox{flex-basis:100%}
 @media(max-width:600px){.edsaved{flex-basis:100%;order:9;margin:0;font-size:12px;white-space:normal}}
+/* foglio ore UT */
+.ov.xwide .box{width:min(1200px,100%)}
+.utfile{display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px}.utpick{display:inline-flex!important;align-items:center;height:32px;padding:0 12px;border:1px solid var(--line);border-radius:var(--rad);cursor:pointer;color:var(--ink);flex-direction:row!important}
+.utwrap{overflow:auto;max-height:56vh;border:1px solid var(--line);border-radius:var(--rad)}
+.uttab{border-collapse:collapse;width:100%;font-size:14px}.uttab th{position:sticky;top:0;background:var(--plane);text-align:left;font-size:12px;color:var(--mute);font-weight:600;padding:6px;z-index:1}
+.uttab td{padding:4px 6px;border-top:1px solid var(--line);vertical-align:top}.uttab select,.uttab input:not([type=checkbox]){height:32px;min-height:0;font-size:13px;padding:0 6px;width:100%;min-width:110px}
+.uttab td:last-child input{min-width:200px}.uttab input.uth{width:60px;min-width:60px}.uttab input[type=checkbox]{width:18px;height:18px;min-height:0;margin-top:7px}
+.uttab tr.off td:not(:first-child){opacity:.5}.uttab tr.gia .utd{color:var(--mute)}.utd{white-space:nowrap;padding-top:10px!important}.utaika{margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:180px}

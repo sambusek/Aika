@@ -145,6 +145,21 @@ test('Report Prisma: righe con soli progetti (anche con la virgola nel nome) e s
   return p;
 });
 
+test('Foglio ore UT: righe proposte e copiate per Excel', async () => {
+  const p = await fresh({ permissions: ['clipboard-read', 'clipboard-write'] });
+  const d = new Date(), y = d.getFullYear(), m = String(d.getMonth() + 1).padStart(2, '0'), s0 = `${y}-${m}-01T09:00:00`, s1 = `${y}-${m}-01T12:00:00`;
+  await writeFiles(p, {
+    'aika.md': '---\nprogetti:\n  - nome: Salesforce\n    committente: Il Prisma\n  - nome: Casa\n    committente: Io\n---\n',
+    [`${String(y).slice(2)}${m}01-090000.md`]: `---\ninizio: ${s0}\nsessioni:\n  - [${s0}, ${s1}]\ntitolo: Riunione con ARUP\nprogetto: Salesforce\n---\n`,
+    [`${String(y).slice(2)}${m}01-130000.md`]: `---\ninizio: ${y}-${m}-01T13:00:00\nsessioni:\n  - [${y}-${m}-01T13:00:00, ${y}-${m}-01T14:00:00]\ntitolo: Personale\nprogetto: Casa\n---\n`,
+  });
+  await p.reload(); await p.waitForTimeout(800); await p.goto(URL + '/#report'); await p.waitForTimeout(600);
+  await p.click('[data-a=utopen]'); await p.waitForSelector('.uttab');
+  await p.click('[data-a=utcopy]'); await p.waitForTimeout(300);
+  assert.equal(await p.evaluate(() => navigator.clipboard.readText()), `MS\t${+m}\t1\tSalesforce\t3\t\tRiunione\tRiunione con ARUP`);
+  return p;
+});
+
 let ok = 0, ko = 0;
 for (const t of tests) {
   let p;

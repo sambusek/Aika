@@ -439,3 +439,12 @@ test('report Prisma: righe con soli progetti restano, anche con virgole nel nome
   v.save(docs.settings); await v.flush();
   assert.match(await get(root, 'aika.md'), /progetti: \["CBU \(I22-0001 PV2: riunioni, corsi interni\)"\]/);
 });
+
+test('report foglio ore UT in aika.md: persona, abbinamenti ed elenchi', async () => {
+  const root = new FakeDir();
+  await put(root, 'aika.md', '---\nreport_ut:\n  persona: MS\n  progetti:\n    - nome: Organizzazione\n      ut: Interna il Prisma\n      fase: Gestione interna\n  commesse: [Salesforce, Interna il Prisma]\n---\n');
+  const docs = {}, v = new Vault(root, docs); await v.load();
+  assert.deepEqual(docs.settings.ut, { person: 'MS', client: 'Il Prisma', round: 'ora', map: { Organizzazione: { ut: 'Interna il Prisma', fase: 'Gestione interna', attivita: '' } }, commesse: ['Salesforce', 'Interna il Prisma'], fasi: [], attivita: [] });
+  v.save(docs.settings); await v.flush();
+  assert.match(await get(root, 'aika.md'), /report_ut:\n  persona: MS\n  progetti:\n    - nome: Organizzazione\n      ut: Interna il Prisma\n      fase: Gestione interna\n  commesse: \[Salesforce, Interna il Prisma\]\n/);
+});

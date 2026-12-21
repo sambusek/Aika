@@ -57,7 +57,7 @@ export function parseMd(text) {
   if (typeof fm !== 'object' || Array.isArray(fm)) fm = {};
   return { fm, body: text.slice(m[0].length) };
 }
-const FLOW = ['giorni', 'tag', 'tags', 'nascondi', 'temi', 'opzioni', 'escludi', 'vault', 'committenti'];
+const FLOW = ['giorni', 'tag', 'tags', 'nascondi', 'temi', 'opzioni', 'escludi', 'vault', 'committenti', 'commesse', 'fasi', 'attivita'];
 export function writeMd(fm, body) {
   const doc = new YAML.Document(clean(fm));
   YAML.visit(doc, {
@@ -171,14 +171,19 @@ export function parseConfig(fm, body, newId) {
   const prisma = { person: rp && rp.persona ? String(rp.persona) : '', round: rp && ['ora', 'mezz', 'no'].includes(rp.arrotonda) ? rp.arrotonda : 'ora',
     rows: rp && Array.isArray(rp.righe) ? rp.righe.filter(r => r && (r.commessa || r.attivita || (r.progetti && String(r.progetti).trim()))).map(r => ({ commessa: String(r.commessa || ''), attivita: String(r.attivita || ''), projects: list(r.progetti).map(unlink) })) : [],
     fill: rpf ? { commessa: String(rpf.commessa || ''), attivita: String(rpf.attivita || ''), ore: +rpf.ore_giorno || 0 } : null };
+  // report foglio ore UT: persona (= nome del foglio), committente da includere, abbinamenti progetto Aika → progetto/fase/attività UT, elenchi
+  const ru = fm.report_ut && typeof fm.report_ut === 'object' ? fm.report_ut : null;
+  const ut = ru ? { person: ru.persona ? String(ru.persona) : '', client: ru.committente != null ? String(ru.committente) : 'Il Prisma', round: ['ora', 'mezz', 'no'].includes(ru.arrotonda) ? ru.arrotonda : 'ora',
+    map: Object.fromEntries((Array.isArray(ru.progetti) ? ru.progetti : []).filter(r => r && r.nome).map(r => [String(unlink(r.nome)), { ut: String(r.ut || ''), fase: String(r.fase || ''), attivita: String(r.attivita || '') }])),
+    commesse: list(ru.commesse), fasi: list(ru.fasi), attivita: list(ru.attivita) } : null;
   const rc = fm.riepilogo_claude && typeof fm.riepilogo_claude === 'object' ? fm.riepilogo_claude : null;
   const summary = { on: !!(rc && rc.attivo), hide: rc && Array.isArray(rc.escludi) ? rc.escludi.map(String) : [] };
   // vault di team: nome del team e membri con il loro ruolo (amministratore, membro, lettore)
   const ROLES = ['amministratore', 'membro', 'lettore'];
   const team = fm.team != null && String(fm.team).trim() ? String(fm.team).trim() : '';
   const members = Array.isArray(fm.membri) ? fm.membri.filter(m => m && typeof m === 'object' && (m.email || m.sigla)).map(m => ({ name: String(m.nome || '').trim(), sigla: String(m.sigla || '').trim().toLowerCase(), email: String(m.email || '').trim().toLowerCase(), role: ROLES.includes(String(m.ruolo || '').toLowerCase()) ? String(m.ruolo).toLowerCase() : 'membro' })) : [];
-  const extra = { ...fm }; ['tipo', 'progetti', 'campi', 'budget', 'obiettivi', 'fasce_protette', 'regole', 'contesti', 'viste', 'colori', 'riepilogo_claude', 'team', 'membri', 'plumber', 'cartelle', 'report_prisma'].forEach(k => delete extra[k]);
-  const settings = { id: 'settings', kind: 'settings', cap: b.tetto_lavoro != null ? +b.tetto_lavoro || 0 : 35, awake: +b.ore_sveglie_giorno || 17, goals, rules, contexts: contexts || { ...DEFAULT_CONTEXTS }, views, defs, colors, summary, team, members, plumb, prisma, folders: fm.cartelle === 'anno-mese' };
+  const extra = { ...fm }; ['tipo', 'progetti', 'campi', 'budget', 'obiettivi', 'fasce_protette', 'regole', 'contesti', 'viste', 'colori', 'riepilogo_claude', 'team', 'membri', 'plumber', 'cartelle', 'report_prisma', 'report_ut'].forEach(k => delete extra[k]);
+  const settings = { id: 'settings', kind: 'settings', cap: b.tetto_lavoro != null ? +b.tetto_lavoro || 0 : 35, awake: +b.ore_sveglie_giorno || 17, goals, rules, contexts: contexts || { ...DEFAULT_CONTEXTS }, views, defs, colors, summary, team, members, plumb, prisma, ...(ut ? { ut } : {}), folders: fm.cartelle === 'anno-mese' };
   return { projects, slots, settings, body, extra };
 }
 export function renderConfig(docs, body, extra = {}) {
@@ -201,6 +206,9 @@ export function renderConfig(docs, body, extra = {}) {
     membri: st.members && st.members.length ? st.members.map(m => clean({ nome: m.name || undefined, sigla: m.sigla || undefined, email: m.email || undefined, ruolo: m.role || 'membro' })) : undefined,
     cartelle: st.folders ? 'anno-mese' : undefined,
     report_prisma: st.prisma && (st.prisma.rows.length || st.prisma.fill || st.prisma.person) ? clean({ persona: st.prisma.person || undefined, arrotonda: st.prisma.round && st.prisma.round !== 'ora' ? st.prisma.round : undefined, righe: st.prisma.rows.map(r => clean({ commessa: r.commessa || undefined, attivita: r.attivita || undefined, progetti: r.projects && r.projects.length ? r.projects : undefined })), completamento: st.prisma.fill ? clean({ commessa: st.prisma.fill.commessa || undefined, attivita: st.prisma.fill.attivita || undefined, ore_giorno: +st.prisma.fill.ore || undefined }) : undefined }) : undefined,
+    report_ut: st.ut ? clean({ persona: st.ut.person || undefined, committente: st.ut.client != null && st.ut.client !== 'Il Prisma' ? st.ut.client : undefined, arrotonda: st.ut.round && st.ut.round !== 'ora' ? st.ut.round : undefined,
+      progetti: Object.keys(st.ut.map || {}).length ? Object.entries(st.ut.map).map(([nome, m]) => clean({ nome, ut: m.ut || undefined, fase: m.fase || undefined, attivita: m.attivita || undefined })) : undefined,
+      commesse: st.ut.commesse && st.ut.commesse.length ? st.ut.commesse : undefined, fasi: st.ut.fasi && st.ut.fasi.length ? st.ut.fasi : undefined, attivita: st.ut.attivita && st.ut.attivita.length ? st.ut.attivita : undefined }) : undefined,
     riepilogo_claude: st.summary && (st.summary.on || (st.summary.hide || []).length) ? { attivo: !!st.summary.on, escludi: st.summary.hide || [] } : undefined,
     fasce_protette: all.filter(o => o.kind === 'slot').map(s => (s.from === s.to ? { nome: s.name, giorni: s.days.map(i => GIORNI[i]), tutto_il_giorno: true } : { nome: s.name, giorni: s.days.map(i => GIORNI[i]), dalle: s.from, alle: s.to })),
     ...extra,

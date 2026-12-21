@@ -222,6 +222,22 @@ report_prisma:
     ore_giorno: 12
 ```
 
+## Foglio ore UT (`report_ut:` in aika.md)
+
+Il pulsante «Foglio ore UT» nel Report propone le righe da aggiungere al foglio ore dell’ufficio tecnico (colonne Persona, Mese, Giorno, Progetto, Ore, Fase, Attività, Specifiche): una riga per giorno, progetto e titolo della entry, solo per i progetti del `committente` indicato. `persona` è anche il nome del foglio nel file Excel. `progetti` abbina un progetto di Aika (`nome`) al progetto, alla fase e all’attività del foglio; Aika lo aggiorna con le scelte fatte. `commesse`, `fasi` e `attivita` sono gli elenchi letti dal foglio COMM del file.
+
+```yaml
+report_ut:
+  persona: MS
+  progetti:
+    - nome: Organizzazione
+      ut: Interna il Prisma
+      fase: Gestione interna
+  commesse: [Salesforce, Interna il Prisma, Marsh]
+  fasi: [Gara, Preconstruction services, Gestione interna]
+  attivita: [Riunione, Analisi documenti, Disegno]
+```
+
 ## Vault di team
 
 Un vault di team è una normale cartella di vault (stesso formato) condivisa su Dropbox con i colleghi. Aika può tenerne aperti più d'uno insieme al vault personale.
