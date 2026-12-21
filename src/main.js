@@ -28,6 +28,11 @@ const fdur=ms=>{const m=Math.max(0,Math.round(ms/60000));return Math.floor(m/60)
 const DTF=new Map(),dtf=o=>{const k=JSON.stringify(o);let f=DTF.get(k);if(!f)DTF.set(k,f=new Intl.DateTimeFormat('it-IT',o));return f};
 const FDAY0={weekday:'short',day:'numeric',month:'short'};
 const fday=(t,o)=>dtf(o||FDAY0).format(new Date(t));
+// entrata morbida della vista quando si cambia sezione (non a ogni ridisegno)
+let vAnimT=0;function vAnim(){const b=document.body;b.classList.remove('vchg');void b.offsetWidth;b.classList.add('vchg');clearTimeout(vAnimT);vAnimT=setTimeout(()=>b.classList.remove('vchg'),320)}
+// vibrazione breve al tocco (solo telefoni che la supportano; si spegne in Impostazioni → Aspetto)
+let hapticOn=(()=>{try{return localStorage.getItem('aika-haptic')!=='0'}catch(e){return true}})();
+const buzz=p=>{if(!hapticOn)return;try{if(matchMedia('(pointer:coarse)').matches&&navigator.vibrate)navigator.vibrate(p)}catch(e){}};
 const PAL=['#2f6fde','#d9480f','#2b8a3e','#ae3ec9','#0c8599','#c92a2a','#5c940d','#1864ab','#e67700','#495057'];
 const H=36e5;
 const at=(t,s,plus)=>{const d=new Date(t),[h,m]=String(s||'0:0').split(':').map(Number);return new Date(d.getFullYear(),d.getMonth(),d.getDate()+(plus||0),h||0,m||0).getTime()};
@@ -258,7 +263,7 @@ function put(o){
   else{docs[c.id]=c;if(vault)vault.save(c)}
   VER++;if(putQuiet)needRender=true;else render();return docs[c.id]}
 function rawDel(o){const t=teamOf(o.vault);delete docs[o.id];if(t){delete t.docs[o.id];t.v.remove(o)}else if(vault)vault.remove(o)}
-function del(id){const o=docs[id];if(!o)return;if(!canEdit(o))return deny(o);rawDel(o);nbDismiss(id);VER++;render()}
+function del(id){const o=docs[id];if(!o)return;if(!canEdit(o))return deny(o);buzz(25);rawDel(o);nbDismiss(id);VER++;render()}
 // impostazioni del team (nome, membri): solo gli amministratori
 function putTeamSettings(t,s){if(!canAdmin(t))return deny({vault:t.id,kind:'settings'});t.docs.settings={...t.docs.settings,...s,id:'settings',kind:'settings'};t.v.save(t.docs.settings);mergeTeam(t);render()}
 
@@ -682,7 +687,7 @@ document.addEventListener('pointerdown',ev=>{
     const kind=ev.target.closest('.rs')?'resize':'move';if(kind==='resize'&&!s[1])return;
     drag={kind,id:e.id,i,s0:s[0],s1:s[1],x0:ev.clientX,y0:ev.clientY,el:blk,col,top0:parseFloat(blk.style.top),h0:parseFloat(blk.style.height),touch:ev.pointerType!=='mouse',live:false};
     if(kind==='resize'){drag.live=true;blk.classList.add('drag');ev.preventDefault()}
-    else if(drag.touch)drag.timer=setTimeout(()=>{if(drag&&!drag.live){drag.live=true;blk.classList.add('drag');try{navigator.vibrate&&navigator.vibrate(12)}catch(e){}}},380);
+    else if(drag.touch)drag.timer=setTimeout(()=>{if(drag&&!drag.live){drag.live=true;blk.classList.add('drag');buzz(12)}},380);
     return}
   drag={kind:'new',col,x0:ev.clientX,y0:ev.clientY,a:snap(colT(col,ev.clientY),15*60000),touch:ev.pointerType!=='mouse',live:false}});
 document.addEventListener('pointermove',ev=>{const d=drag;if(!d)return;const dx=ev.clientX-d.x0,dy=ev.clientY-d.y0;
@@ -785,7 +790,7 @@ document.addEventListener('pointerdown',ev=>{if(view!=='planner'||ev.button>0||p
   const track=ev.target.closest('.pbody .ptrack');if(!track)return;const bar=ev.target.closest('.pbar'),ds=pRange();
   if(bar){const e=docs[bar.dataset.id];if(!e)return;const kind=ev.target.closest('.prs')?'resize':'move';
     pdrag={kind,e,bar,track,x0:ev.clientX,y0:ev.clientY,d0:pDayAt(track,ev.clientX),l0:bar.style.left,w0:bar.style.width,touch:ev.pointerType!=='mouse',live:kind==='resize'};
-    if(kind==='resize'){bar.classList.add('drag');ev.preventDefault()}else if(pdrag.touch)pdrag.timer=setTimeout(()=>{if(pdrag&&!pdrag.live){pdrag.live=true;bar.classList.add('drag');try{navigator.vibrate&&navigator.vibrate(12)}catch(e){}}},380);
+    if(kind==='resize'){bar.classList.add('drag');ev.preventDefault()}else if(pdrag.touch)pdrag.timer=setTimeout(()=>{if(pdrag&&!pdrag.live){pdrag.live=true;bar.classList.add('drag');buzz(12)}},380);
     return}
   pdrag={kind:'new',track,pid:track.dataset.p,x0:ev.clientX,y0:ev.clientY,d0:pDayAt(track,ev.clientX),touch:ev.pointerType!=='mouse',live:false}});
 document.addEventListener('pointermove',ev=>{const d=pdrag;if(!d)return;
@@ -1006,6 +1011,7 @@ function vImpostazioni(){return `<h1>Impostazioni</h1>
   ${(sett().summary||{}).on?`<p class="small mute">Esempi di richieste a Claude: «Leggi ${SUMMARY} nella cartella aikatime di Dropbox e dimmi quante ore ho dato a Salesforce a novembre, per tipo di attività»; «riassumi gli appunti su #VMC degli ultimi tre mesi».</p>`:''}
   <h2>Aspetto su questo dispositivo</h2><div class="seg skins" role="group" aria-label="Aspetto">${SKINS.map(([v,l])=>`<button type="button" class="${skin===v?'on':''}" data-a="skin" data-v="${v}"><i class="sk-${v}"></i>${l}</button>`).join('')}</div>
   <div class="tints" role="group" aria-label="Tinta dei temi a colori"><span class="small mute">Tinta per Pastello e Scuro a colori</span>${TINTE.map(([c,n])=>`<button type="button" class="${low(tinta)===c?'on':''}" style="--sw:${c}" data-a="tinta" data-v="${c}" title="${n}" aria-label="${n}"></button>`).join('')}<label>Altra<input type="color" id="tinta" value="${esc(tinta)}"></label></div>
+  <label class="row small" style="gap:8px;align-items:center;margin-top:6px"><input type="checkbox" id="haptic"${hapticOn?' checked':''} style="width:18px;height:18px;min-height:0">Vibrazione breve al tocco (avvio e stop del tempo, cose da fare, trascinamento) sul telefono</label>
   <h2>Contesto su questo dispositivo</h2><p class="small">Attivo: <b>${esc(ctx)}</b>. <button type="button" class="link" data-a="ctx">Cambia</button></p>`}
 
 /* ---------- menu laterale ---------- */
@@ -1100,6 +1106,7 @@ async function startTimer(o,force){const sl=inSlot(Date.now()),target=o.id?docs[
   const now=Date.now();stopRunning(now);
   if(o.id&&docs[o.id]){const e=docs[o.id];put({...e,sessions:[...(e.sessions||[]),[now,null]]})}
   else{const id=newId(now);put({id,kind:'entry',at:now,sessions:[[now,null]],title:o.title||'',project:o.project||'',tags:[],note:''})}
+  buzz(18);requestAnimationFrame(()=>{const b=document.querySelector('.tktop .playb');if(b){b.classList.remove('pop');void b.offsetWidth;b.classList.add('pop')}});
   day=dkey(now);timerChanged();return true}
 
 /* ---------- REPORT: riepilogo come in Toggl (filtri, ore per giorno, distribuzione, dettaglio) ---------- */
@@ -1725,7 +1732,7 @@ setInterval(tick,1000);let pend=false;
 document.addEventListener('focusout',()=>{if(pend){pend=false;setTimeout(render,0)}});
 setInterval(()=>{if(view==='tracker'&&running()&&!$('#ov').classList.contains('on'))render()},60000);
 const ALIAS={oggi:'tracker',memoria:'diario',percorsi:'diario',lavori:'progetti'};
-const route=()=>{let h=location.hash.slice(1);h=ALIAS[h]||h;document.body.classList.remove('navopen');
+const route=()=>{let h=location.hash.slice(1);h=ALIAS[h]||h;document.body.classList.remove('navopen');vAnim();
   if(h.startsWith('diario-')){if(openView(h.slice(7))){view='diario'}else{view='diario';dview='';}}
   else{if(h==='diario'&&dview){dview='';df=DF0()}view=V[h]?h:'tracker'}
   render();window.scrollTo(0,0)};
@@ -1735,7 +1742,7 @@ window.addEventListener('hashchange',route);
 document.addEventListener('click',ev=>{const b=ev.target.closest('[data-a]');if(!b)return;const a=b.dataset.a,id=b.dataset.id;
   if(b.tagName==='A'||b.tagName==='BUTTON')ev.preventDefault();
   const act={
-   stop:()=>{rpop=false;rDraft=null;stopRunning()},
+   stop:()=>{rpop=false;rDraft=null;stopRunning();buzz([12,70,12])},
    rok:()=>{rCommit();rpop=false;render()},
    edit:()=>{close();if(docs[id])editEntry(docs[id])},new:()=>editEntry(null,true),newnote:()=>editEntry(null,false),
    resume:()=>{close();startTimer({id,go:view!=='tracker'}).then(ok=>{if(ok&&view!=='tracker')location.hash='tracker'})},
@@ -1788,7 +1795,7 @@ document.addEventListener('click',ev=>{const b=ev.target.closest('[data-a]');if(
    att:async()=>{ev.preventDefault();ev.stopPropagation();const name=b.dataset.file,sv=[vault,...teams.map(t=>t.v)].find(v=>v&&v.assetPath(name));const u=sv&&await assetUrl(sv,name);if(!u){status('File non trovato nel vault: '+name);return}attView(name,u)},
    attclose:()=>{const o=document.getElementById('attov');if(o)o.remove()},
    elink:()=>{ev.preventDefault();ev.stopPropagation();const t=docs[id];if(!t)return;if($('#ov').classList.contains('reading')||(view==='diario'&&rdMode))readEntry(id,[id]);else{close();editEntry(t)}},
-   task:()=>{ev.stopPropagation();const e=docs[id];if(!e||!canEdit(e))return;const ls=String(e.note||'').split('\n'),i=+b.dataset.i;if(ls[i]==null)return;
+   task:()=>{ev.stopPropagation();buzz(8);const e=docs[id];if(!e||!canEdit(e))return;const ls=String(e.note||'').split('\n'),i=+b.dataset.i;if(ls[i]==null)return;
      ls[i]=ls[i].replace(/^(\s*[-*+] \[)([ xX])(\])/,(_,a,c,z)=>a+(c===' '?'x':' ')+z);put({...e,note:ls.join('\n')});if(rdCur===id)readEntry(id)},
    attach:()=>{const f=$('#attfile');if(f){f.dataset.id=b.dataset.id;f.click()}},
    elinkins:()=>elinkPanel(b),
@@ -1844,6 +1851,7 @@ document.addEventListener('submit',async ev=>{ev.preventDefault();const f=ev.tar
   if(f.dataset.f==='padd'){const n=o.n.trim();if(list('project').some(p=>low(p.name)===low(n)&&(p.vault||'')===(o.v||''))){status('Esiste già un progetto con questo nome.');return}put({id:uid('p'),kind:'project',name:n,code:(o.c||'').trim(),ambito:(o.s||'').trim()||'lavoro',color:PAL[list('project').length%PAL.length],...(o.v?{vault:o.v}:{})})}});
 let rqT=0;document.addEventListener('input',ev=>{if(ev.target.id==='rq'){clearTimeout(rqT);const v=ev.target.value;rqT=setTimeout(()=>{rfil.q=v.trim();ropen.clear();const el=$('#rq'),pos=el&&el.selectionStart;$('#view').innerHTML=V[view]();const n=$('#rq');if(n){n.focus();try{n.setSelectionRange(pos,pos)}catch(e){}}},250);return}
   if(ev.target.id==='rfq'){const q=low(ev.target.value);document.querySelectorAll('.rfi').forEach(l=>l.hidden=!!q&&!l.dataset.l.includes(q));return}
+  if(ev.target.id==='haptic'){hapticOn=ev.target.checked;try{localStorage.setItem('aika-haptic',hapticOn?'1':'0')}catch(e){}if(hapticOn)buzz(15);return}
   if(ev.target.id==='prym'){prRead();prs.off=null;prismaOpen();return}
   if(['ufrom','uto','uper','ucli','uround'].includes(ev.target.id)&&uts){utRead();if(ev.target.id!=='uround')uts.ed={};utOpen();return}
   if(ev.target.id==='utfile'&&ev.target.files[0]){utLoad(ev.target.files[0]);return}
