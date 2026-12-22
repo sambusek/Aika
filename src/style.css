@@ -839,3 +839,14 @@ html{-webkit-tap-highlight-color:transparent}
 .phrow{grid-template-columns:minmax(0,1fr) auto}.phrow.now{border-color:color-mix(in srgb,var(--ink) 40%,var(--line))}.phrow.off{opacity:.7;cursor:default}
 .prauto{background:var(--plane);border-radius:var(--rad);padding:8px 10px;display:flex;flex-direction:column;gap:4px}.prauto .cfrow{display:flex;gap:8px;align-items:center}
 .prauto .cfrow{justify-content:flex-start;text-align:left;color:var(--ink)}.prauto input[type=checkbox]{width:18px;min-height:18px;flex:none}
+/* stile «secco»: angoli vivi, linee nette, niente ombre, sfumature, sfocature né animazioni */
+:root[data-stile=secco]{--rad:0px}
+:root[data-stile=secco] *,:root[data-stile=secco] *::before,:root[data-stile=secco] *::after{border-radius:0!important;box-shadow:none!important;text-shadow:none!important;filter:none!important;backdrop-filter:none!important;-webkit-backdrop-filter:none!important;transition:none!important;animation:none!important}
+:root[data-stile=secco] .tb{background:color-mix(in srgb,var(--c) var(--tbmix),var(--tbbase))!important;border:1px solid var(--c);border-left-width:3px}
+:root[data-stile=secco] .tb.run{border-bottom:3px solid #e8505b}
+:root[data-stile=secco] .pbar{border-left:3px solid var(--c)}
+:root[data-stile=secco] .tb.ph{background:transparent!important;border:1px dashed var(--mute)}
+:root[data-stile=secco] .box,:root[data-stile=secco] .pppanel,:root[data-stile=secco] .tkpop,:root[data-stile=secco] .tpbox,:root[data-stile=secco] #syncnote,:root[data-stile=secco] #alignbar,:root[data-stile=secco] .chippan,:root[data-stile=secco] .palov .box{border:1px solid var(--ink)!important}
+:root[data-stile=secco] .ov{background:color-mix(in srgb,var(--bg) 55%,transparent)}
+:root[data-stile=secco] .on.skc,:root[data-stile=secco] .tints .on,:root[data-stile=secco] .playb.stop{outline:2px solid var(--ink);outline-offset:2px}
+:root[data-stile=secco] .tn span,:root[data-stile=secco] .dtl .nt span{outline:1px solid var(--line)}
