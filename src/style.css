@@ -722,7 +722,9 @@ body.aligning #syncnote{display:none!important}
   body.ribbon .app{grid-template-columns:56px minmax(0,1fr)}
   body.ribbon .side{padding:12px 6px;gap:8px;align-items:center}
   body.ribbon .sbrand{padding:2px 0 4px}body.ribbon .sbrand span{display:none}body.ribbon .sbrand b{font-size:0}body.ribbon .sbrand b::first-letter{font-size:20px}
-  body.ribbon .sacts{flex-direction:column;padding:0}
+  body.ribbon .sacts{flex-direction:column;align-items:center;padding:0 0 10px;position:relative}
+  body.ribbon .sacts::after{content:"";position:absolute;left:50%;bottom:0;width:28px;margin-left:-14px;border-bottom:1px solid var(--line)}
+  body:not(.ribbon) .sacts{padding-bottom:10px;margin-bottom:2px;border-bottom:1px solid var(--line)}
   body.ribbon .nav{align-items:center;width:100%}
   body.ribbon .nav a{width:40px;min-height:40px;padding:0;justify-content:center}body.ribbon .nav a span{display:none}body.ribbon .nav a.sub{display:none}
   .sfoot{display:none}
