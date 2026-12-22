@@ -493,16 +493,21 @@ ul.md{margin:2px 0;padding-left:1.3em}ul.md li{margin:1px 0}
 .warnb .ic{width:18px;height:18px}.warnb[hidden]{display:none}
 /* telefono: barra del timer più compatta (due righe) e colore come icona */
 @media(max-width:600px){
-  .tktop{grid-template-columns:minmax(0,1fr) auto auto;gap:2px 10px;padding:0 0 10px;margin-bottom:10px}
-  .tktop>.tkin,.tktop>.tkwhat{grid-column:1;grid-row:1}
-  .tktop>.tkside{grid-column:2/4;grid-row:1;flex-direction:row;justify-self:end;align-self:center}
-  .tktop>.tkproj{grid-column:1;grid-row:2;min-width:0}
-  .tktop>.tktime,.tktop>.tkpopw{grid-column:2;grid-row:2;align-self:center;justify-self:end}
-  .tktop>.playb{grid-column:3;grid-row:2;justify-self:end;margin-right:4px;width:48px;height:48px;min-height:48px;box-shadow:0 0 0 4px color-mix(in srgb,var(--acc) 28%,transparent)}
-  .tktop>.playb.stop{box-shadow:0 0 0 4px rgb(232 80 91/.25)}.tktop .playb svg{width:24px;height:24px}
+  /* titolo (e progetto) su tutta la larghezza; sotto una sola riga: azioni a sinistra, tempo e play a destra */
+  .tktop{grid-template-columns:auto minmax(0,1fr) auto auto;gap:4px 12px;padding:0 0 12px;margin-bottom:10px}
+  .tktop>.tkin,.tktop>.tkwhat{grid-column:1/-1;grid-row:1}
+  .tktop>.tkproj{grid-column:1/-1;grid-row:2;min-width:0}
+  .tktop>.tkside{grid-column:1;grid-row:3;flex-direction:row;justify-self:start;align-self:center;margin-left:-8px}
+  .tktop.on>.tkside{grid-row:2}
+  .tktop>.tktime,.tktop>.tkpopw{grid-column:3;grid-row:3;align-self:center;justify-self:end}
+  .tktop.on>.tktime,.tktop.on>.tkpopw{grid-row:2}
+  .tktop>.playb{grid-column:4;grid-row:3;justify-self:end;margin-right:4px;width:48px;height:48px;min-height:48px;box-shadow:0 0 0 4px color-mix(in srgb,var(--acc) 28%,transparent)}
+  .tktop>.playb.stop{grid-row:2;box-shadow:0 0 0 4px rgb(232 80 91/.25)}.tktop .playb svg{width:24px;height:24px}
+  .tktop .tkwhat{width:100%;text-align:left}.tktop .tkwhat b{white-space:normal;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
   .tkin{min-height:44px;font-size:18px}.tktop .tkwhat b{font-size:19px}
   .tktime,button.tktime{font-size:23px}
-  .tktop>.tkwarn{grid-row:3}
+  .tktop>.tkwarn{grid-row:4;grid-column:1/-1}
+  .tktop.on>.tkwarn{grid-row:3}
   .tkbar .tkcby{order:2;margin-left:0;width:var(--ctl);padding:0;justify-content:center;position:relative}
   .tkbar .tkcby .ic{display:block}.tkbar .tkcby select{position:absolute;inset:0;opacity:0;width:100%;height:100%}
   .tktot{flex:1 1 100%}
