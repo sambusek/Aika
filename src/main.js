@@ -1,6 +1,8 @@
 // Aika — tempo, lavori e appunti come file di testo.
 import '@fontsource-variable/inter/index.css';
 import '@fontsource-variable/inter/wght-italic.css';
+import '@fontsource/pixelify-sans/latin-400.css';
+import '@fontsource/pixelify-sans/latin-700.css';
 import './style.css';
 import { Vault, normMd, parseMd } from './vault.js';
 import { openSketch, assetUrl, forgetAsset } from './sketch.js';
@@ -1037,7 +1039,7 @@ function vImpostazioni(){return `<h1>Impostazioni</h1>
   <h2>Aspetto su questo dispositivo</h2><div class="seg skins" role="group" aria-label="Aspetto">${SKINS.map(([v,l])=>`<button type="button" class="${skin===v?'on':''}" data-a="skin" data-v="${v}"><i class="sk-${v}"></i>${l}</button>`).join('')}</div>
   <div class="tints" role="group" aria-label="Tonalità di colore"><span class="small mute">Tonalità</span><button type="button" class="tnone${tinted()?'':' on'}" data-a="tinta" data-v="none" title="Nessuna" aria-label="Nessuna tonalità">Nessuna</button>${TINTE.map(([c,n])=>`<button type="button" class="${low(tinta)===c?'on':''}" style="--sw:${c}" data-a="tinta" data-v="${c}" title="${n}" aria-label="${n}"></button>`).join('')}<label>Altra<input type="color" id="tinta" value="${esc(tinted()?tinta:'#c3a6ee')}"></label></div>
   <div class="seg stiles" role="group" aria-label="Stile" style="margin-top:12px">${[['morbido','Morbido'],['secco','Secco']].map(([v,l])=>`<button type="button" class="${stile===v?'on':''}" data-a="stile" data-v="${v}">${l}</button>`).join('')}</div>
-  <p class="small mute" style="margin:4px 0 0">Secco: angoli vivi, linee nette, niente ombre, sfumature né animazioni.</p>
+  <p class="small mute" style="margin:4px 0 0">Secco: sapore da vecchio computer, con angoli vivi, linee nette, ombre piene e titoli a pixel; niente sfumature né animazioni.</p>
   <label class="small" style="display:flex;gap:10px;align-items:center;margin-top:14px;color:var(--ink)"><input type="checkbox" id="haptic"${hapticOn?' checked':''} style="width:18px;height:18px;min-height:0">Vibrazione breve al tocco (avvio e stop del tempo, cose da fare, trascinamento) sul telefono</label>
   <h2>Contesto su questo dispositivo</h2><p class="small">Attivo: <b>${esc(ctx)}</b>. <button type="button" class="link" data-a="ctx">Cambia</button></p>`}
 
