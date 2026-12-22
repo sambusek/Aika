@@ -34,7 +34,7 @@ Stiamo dividendo `src/main.js` in moduli ES. Finché questa sezione c'è valgono
    2. ~~funzioni pure in `src/util.js`~~ (fatto: testo, date, durate, `plDate`)
    3. ~~formattazione di `src/main.js`~~ (fatto: Prettier, `.prettierrc.json`, `npm run format`; il pacchetto compilato è risultato identico byte per byte). I file della UI si tengono formattati: `npm run format` prima di ogni commit.
    4. ~~stato condiviso `src/ui/state.js`~~ (fatto: `$`, `docs`, `vault`, `mode`, `ready`, `view`, `day`, `wk`, `ctx`, `who`, `VER`, `list`, `memo`, `sett`, `status`, `NOP`, `proj`; le variabili si leggono importandole e si cambiano **solo** con `setv('nome', valore)` e `bump()` al posto di `VER++` (un import non si può riassegnare); registro `ui` con `render`, `put`, `del`, che i moduli delle viste chiamano come `ui.render()` ecc.)
-   5. Impostazioni `src/ui/impostazioni.js`
+   5. ~~Impostazioni `src/ui/impostazioni.js`~~ (fatto: `vImpostazioni` e le sue sezioni `dbxLine`, `folderSection`, `nbSection`, `dumpSection`, `cmdSection`, `plumbSection`, `teamSection`; ciò che vive ancora in main.js arriva con `initImpostazioni(deps)`, le variabili che cambiano come getter, lette in cima a ogni funzione con `const { … } = D;`. Le azioni dei pulsanti restano per ora nella mappa `act` di main.js.) **Schema per i passi successivi:** stesso metodo `initX(deps)`.
    6. Report `src/ui/report.js`
    7. Equilibrio `src/ui/equilibrio.js`
    8. Diario `src/ui/diario.js`
@@ -42,5 +42,5 @@ Stiamo dividendo `src/main.js` in moduli ES. Finché questa sezione c'è valgono
    10. Editor e schizzi `src/ui/editor.js`
    11. Tracker `src/ui/tracker.js`
 3. **Niente import circolari.** Le viste importano da `src/util.js` e `src/ui/state.js`, mai l'una dall'altra; ciò che deve chiamare tutte (ridisegno, cambio vista o periodo) passa dal registro di callback in `state.js`.
-4. **Verifica prima di chiudere ogni passo:** `npm run build` (nessun simbolo mancante), `npm test`, `npm run test:browser` (tutte verdi); nel file d'origine non devono restare duplicati o resti della parte spostata. Poi riepilogo (file toccati, righe spostate circa, dipendenze condivise emerse, bug notati), commit `refactor(ui): …`, pubblicazione.
+4. **Verifica prima di chiudere ogni passo:** `npm run lint` (ESLint: nessun simbolo non definito, nessuna assegnazione a un import), `npm run build`, `npm test`, `npm run test:browser` (tutte verdi); nel file d'origine non devono restare duplicati o resti della parte spostata. Poi riepilogo (file toccati, righe spostate circa, dipendenze condivise emerse, bug notati), commit `refactor(ui): …`, pubblicazione.
 5. **Fermarsi dopo ogni passo** e attendere che Mauro provi l'app pubblicata prima di passare al successivo; se qualcosa non va si torna indietro di quel solo passo.
