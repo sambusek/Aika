@@ -1,0 +1,125 @@
+// Aika — stato condiviso dell'interfaccia: oggetti in memoria (docs), vault aperto, vista e giorno di riferimento,
+// contesto e «chi», versione dei dati (VER) con le cache che ne dipendono.
+// Le variabili si leggono importandole (i binding sono vivi: un cambio si vede in tutti i moduli) e si cambiano
+// solo con setv(nome, valore) e bump(); le funzioni che vivono in main.js e servono alle viste passano dal registro ui.
+import { dkey, monday } from '../util.js';
+
+export const $ = s => document.querySelector(s);
+
+export const docs = {};
+export let vault = null,
+  mode = '',
+  ready = false,
+  view = 'tracker',
+  day = (() => {
+    try {
+      const v = sessionStorage.getItem('aika-day');
+      if (/^\d{4}-\d\d-\d\d$/.test(v || '')) return v;
+    } catch (e) {}
+    return dkey(Date.now());
+  })(),
+  wk = monday(Date.now());
+
+// contesto attivo (namespace: cosa si vede)
+export let ctx = (() => {
+  try {
+    return localStorage.getItem('aika-contesto') || 'completo';
+  } catch (e) {
+    return 'completo';
+  }
+})();
+
+// chi mostrare nelle viste: solo le mie voci (personali e mie nei team) oppure tutto il team
+export let who = (() => {
+  try {
+    return localStorage.getItem('aika-chi') || 'io';
+  } catch (e) {
+    return 'io';
+  }
+})();
+
+// versione dei dati: ogni modifica a docs fa bump(), le cache (list, memo) si rifanno alla versione nuova
+export let VER = 0;
+export const bump = () => VER++;
+export function setv(k, v) {
+  switch (k) {
+    case 'vault':
+      vault = v;
+      break;
+    case 'mode':
+      mode = v;
+      break;
+    case 'ready':
+      ready = v;
+      break;
+    case 'view':
+      view = v;
+      break;
+    case 'day':
+      day = v;
+      break;
+    case 'wk':
+      wk = v;
+      break;
+    case 'ctx':
+      ctx = v;
+      break;
+    case 'who':
+      who = v;
+      break;
+    default:
+      throw new Error('setv: stato sconosciuto ' + k);
+  }
+  return v;
+}
+// registro delle funzioni di main.js che servono anche ai moduli delle viste (render, put, del…)
+export const ui = {};
+
+// elenchi per tipo, ricalcolati solo quando cambiano i dati (VER): prima ogni chiamata scorreva tutte le migliaia di oggetti
+const LC = new Map();
+let LCV = -1;
+export const list = k => {
+  if (LCV !== VER) {
+    LC.clear();
+    LCV = VER;
+  }
+  let r = LC.get(k);
+  if (!r) {
+    r = Object.values(docs).filter(o => o && o.kind === k);
+    LC.set(k, r);
+  }
+  return r.slice();
+};
+export const status = t => {
+  $('#status').textContent = t;
+};
+export const sett = () => {
+  const s = docs.settings;
+  return s && s.kind === 'settings'
+    ? s
+    : {
+        id: 'settings',
+        kind: 'settings',
+        cap: 35,
+        awake: 17,
+        goals: {},
+        rules: [],
+        contexts: { completo: { hide: [] }, lavoro: { hide: ['privato'] } }
+      };
+};
+
+export const NOP = { id: '', name: 'Senza progetto', color: '#8a8a84' };
+export const proj = id => (docs[id] && docs[id].kind === 'project' ? docs[id] : NOP);
+export const memo = f => {
+  let v = -1,
+    c = '',
+    val;
+  return () => {
+    if (v !== VER || c !== ctx) {
+      val = f();
+      v = VER;
+      c = ctx;
+    }
+    return val;
+  };
+};

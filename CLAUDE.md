@@ -33,7 +33,7 @@ Stiamo dividendo `src/main.js` in moduli ES. Finché questa sezione c'è valgono
    1. ~~prove nel browser sull'uso quotidiano~~ (fatto: `test/browser/uso.mjs`, anche trascinamento, schizzo, periodo condiviso, contesto)
    2. ~~funzioni pure in `src/util.js`~~ (fatto: testo, date, durate, `plDate`)
    3. ~~formattazione di `src/main.js`~~ (fatto: Prettier, `.prettierrc.json`, `npm run format`; il pacchetto compilato è risultato identico byte per byte). I file della UI si tengono formattati: `npm run format` prima di ogni commit.
-   4. stato condiviso `src/ui/state.js` (docs, giorno di riferimento, contesto, `put`/`del`, registro di callback come `render`)
+   4. ~~stato condiviso `src/ui/state.js`~~ (fatto: `$`, `docs`, `vault`, `mode`, `ready`, `view`, `day`, `wk`, `ctx`, `who`, `VER`, `list`, `memo`, `sett`, `status`, `NOP`, `proj`; le variabili si leggono importandole e si cambiano **solo** con `setv('nome', valore)` e `bump()` al posto di `VER++` (un import non si può riassegnare); registro `ui` con `render`, `put`, `del`, che i moduli delle viste chiamano come `ui.render()` ecc.)
    5. Impostazioni `src/ui/impostazioni.js`
    6. Report `src/ui/report.js`
    7. Equilibrio `src/ui/equilibrio.js`

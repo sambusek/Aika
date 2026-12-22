@@ -36,9 +36,30 @@ import {
   pad,
   uid
 } from './util.js';
+import {
+  $,
+  docs,
+  vault,
+  mode,
+  ready,
+  view,
+  day,
+  wk,
+  ctx,
+  who,
+  VER,
+  bump,
+  setv,
+  NOP,
+  proj,
+  list,
+  status,
+  sett,
+  memo,
+  ui
+} from './ui/state.js';
 import { DROPBOX_APP_KEY, DROPBOX_FOLDER, DROPBOX_TEAM_KEY } from './config.js';
 
-const $ = s => document.querySelector(s);
 // entrata morbida della vista quando si cambia sezione (non a ogni ridisegno)
 let vAnimT = 0;
 function vAnim() {
@@ -64,54 +85,9 @@ const buzz = p => {
   } catch (e) {}
 };
 
-const docs = {};
-let vault = null,
-  mode = '',
-  ready = false,
-  view = 'tracker',
-  day = (() => {
-    try {
-      const v = sessionStorage.getItem('aika-day');
-      if (/^\d{4}-\d\d-\d\d$/.test(v || '')) return v;
-    } catch (e) {}
-    return dkey(Date.now());
-  })(),
-  wk = monday(Date.now()),
-  theme = '',
+let theme = '',
   q = '',
   rp = { per: 'week', off: 0, proj: '', from: '', to: '' };
-// elenchi per tipo, ricalcolati solo quando cambiano i dati (VER): prima ogni chiamata scorreva tutte le migliaia di oggetti
-const LC = new Map();
-let LCV = -1;
-const list = k => {
-  if (LCV !== VER) {
-    LC.clear();
-    LCV = VER;
-  }
-  let r = LC.get(k);
-  if (!r) {
-    r = Object.values(docs).filter(o => o && o.kind === k);
-    LC.set(k, r);
-  }
-  return r.slice();
-};
-const status = t => {
-  $('#status').textContent = t;
-};
-const sett = () => {
-  const s = docs.settings;
-  return s && s.kind === 'settings'
-    ? s
-    : {
-        id: 'settings',
-        kind: 'settings',
-        cap: 35,
-        awake: 17,
-        goals: {},
-        rules: [],
-        contexts: { completo: { hide: [] }, lavoro: { hide: ['privato'] } }
-      };
-};
 
 /* ---------- riepilogo per Claude: un CSV con tutte le voci, rigenerato dopo le modifiche ---------- */
 const SUMMARY = 'aika-riepilogo.csv';
@@ -292,13 +268,6 @@ try {
 } catch (e) {}
 
 /* ---------- ambiti, regole e contesti ---------- */
-let ctx = (() => {
-  try {
-    return localStorage.getItem('aika-contesto') || 'completo';
-  } catch (e) {
-    return 'completo';
-  }
-})();
 const ctxs = () => {
   const c = sett().contexts || {};
   return Object.keys(c).length ? c : { completo: { hide: [] } };
@@ -431,23 +400,7 @@ const projects = () =>
   list('project')
     .filter(projVisible)
     .sort((a, b) => String(a.name).localeCompare(String(b.name)));
-const NOP = { id: '', name: 'Senza progetto', color: '#8a8a84' };
-const proj = id => (docs[id] && docs[id].kind === 'project' ? docs[id] : NOP);
 // una per entry, con start = momento della entry
-let VER = 0;
-const memo = f => {
-  let v = -1,
-    c = '',
-    val;
-  return () => {
-    if (v !== VER || c !== ctx) {
-      val = f();
-      v = VER;
-      c = ctx;
-    }
-    return val;
-  };
-};
 const notes = memo(() =>
   list('entry')
     .filter(e => visible(e) && !isPh(e))
@@ -605,7 +558,7 @@ function homeOf(o) {
 }
 // copia gli oggetti di un team in docs (marcati con vault)
 function mergeTeam(t) {
-  VER++;
+  bump();
   for (const [k, o] of Object.entries(docs)) if (o && o.vault === t.id) delete docs[k];
   for (const o of Object.values(t.docs)) if (o && (o.kind === 'project' || o.kind === 'entry')) docs[o.id] = { ...o, vault: t.id };
   t.settings = t.docs.settings || {};
@@ -614,7 +567,7 @@ function mergeTeam(t) {
   t.me = me ? ms.find(m => m.email && m.email === me.email) || null : null;
   t.role = t.me ? t.me.role : 'ospite';
   t.v.suffix = (t.me && t.me.sigla) || '';
-  VER++;
+  bump();
 }
 // sposta gli schizzi citati negli appunti quando una entry cambia vault
 async function moveAssets(note, from, to) {
@@ -636,7 +589,7 @@ function deny(o) {
       ? `Nel team «${t.name}» sei ${ROLE_L[t.role]}: ${t.role === 'membro' ? 'puoi modificare solo le tue entry' : t.role === 'ospite' ? 'chiedi a un amministratore di aggiungerti ai membri' : 'puoi solo leggere'}.`
       : 'Non hai i permessi per questa modifica.'
   );
-  VER++;
+  bump();
   render();
   return null;
 }
@@ -994,7 +947,7 @@ function put(o) {
     docs[c.id] = c;
     if (vault) vault.save(c);
   }
-  VER++;
+  bump();
   if (putQuiet) needRender = true;
   else render();
   return docs[c.id];
@@ -1014,7 +967,7 @@ function del(id) {
   buzz(45);
   rawDel(o);
   nbDismiss(id);
-  VER++;
+  bump();
   render();
 }
 // impostazioni del team (nome, membri): solo gli amministratori
@@ -1104,7 +1057,7 @@ async function forgetTeam(t) {
     const r = await navigator.storage.getDirectory();
     await r.removeEntry('Aika-team-' + t.id, { recursive: true });
   } catch (e) {}
-  VER++;
+  bump();
   render();
 }
 const initials = n =>
@@ -1271,7 +1224,7 @@ async function runCommands() {
       return `${m[1]} [x] ${c} — ${r} (${stamp()})`;
     });
     await vault.writeText(CMDF, out.join('\n'));
-    VER++;
+    bump();
     render();
     status('Comandi eseguiti: ' + done.join(' · '));
   } catch (e) {
@@ -1368,7 +1321,7 @@ async function reorganize() {
     }
     status('Sposto i file su questo dispositivo…');
     await vault.applyMoves(moves, (i, n) => status(`Sposto su questo dispositivo: ${i} di ${n}`));
-    VER++;
+    bump();
     render();
     status(
       `Fatto: ${moves.length} file spostati nelle cartelle per anno e mese.` +
@@ -1468,7 +1421,7 @@ async function dumpRestore(path) {
   if (!r) return;
   if (!confirm(`Ripristino «${r.fm.titolo || path}» com'era nella fotografia?`)) return;
   await vault.importFiles([{ path, data: dumpCur.files[path] }]);
-  VER++;
+  bump();
   dumpCur.rows = dumpCur.rows.filter(x => x.path !== path);
   status('Ripristinata: ' + (r.fm.titolo || path));
   if (sync) runSync(false, true);
@@ -1521,14 +1474,6 @@ const authorChip = e => {
     m = t && (t.settings.members || []).find(x => x.sigla === e.author);
   return `<span class="achip" title="${esc((m ? m.name : e.author) + ' · ' + (t ? t.name : ''))}">${esc(e.author.toUpperCase())}</span>`;
 };
-// chi mostrare nelle viste: solo le mie voci (personali e mie nei team) oppure tutto il team
-let who = (() => {
-  try {
-    return localStorage.getItem('aika-chi') || 'io';
-  } catch (e) {
-    return 'io';
-  }
-})();
 const mineOrAll = e => !e.vault || who === 'team' || !e.author || e.author === mySigla(e);
 function whoBadge() {
   const on = teams.length > 0;
@@ -3000,7 +2945,7 @@ function ctxHtml(k, e) {
 /* ---------- DIARIO: tutte le entry, con filtri e viste salvate ---------- */
 // periodo condiviso tra le viste: un solo giorno di riferimento (day); ogni vista ne mostra la settimana, il mese o l'anno
 function shiftDay(n) {
-  day = dkey(addDays(fromKey(day), n));
+  setv('day', dkey(addDays(fromKey(day), n)));
 }
 function shiftPer(per, s) {
   const g = new Date(fromKey(day));
@@ -3009,7 +2954,7 @@ function shiftPer(per, s) {
   else if (per === 'month') {
     const t = new Date(g.getFullYear(), g.getMonth() + s, 1),
       last = new Date(t.getFullYear(), t.getMonth() + 1, 0).getDate();
-    day = dkey(new Date(t.getFullYear(), t.getMonth(), Math.min(g.getDate(), last)).getTime());
+    setv('day', dkey(new Date(t.getFullYear(), t.getMonth(), Math.min(g.getDate(), last)).getTime()));
   } else if (per === 'q') shiftPer('month', 3 * s);
   else if (per === 'year') shiftPer('month', 12 * s);
 }
@@ -3492,7 +3437,7 @@ function togglDialog() {
         if (a && low(a) !== 'lavoro') map[c.client] = a;
       });
       const res = vault.importToggl(tglRows, map);
-      VER++;
+      bump();
       render();
       const msg = `Importate ${res.added} entry da Toggl${res.skipped ? `, ${res.skipped} già presenti` : ''}${res.flagged ? `; ${res.flagged} con durata strana hanno il tag #da-verificare` : ''}.`;
       status(res.added ? `Salvo i file: 0 di ${res.added}…` : msg);
@@ -3867,7 +3812,7 @@ async function startTimer(o, force) {
       b.classList.add('pop');
     }
   });
-  day = dkey(now);
+  setv('day', dkey(now));
   timerChanged();
   return true;
 }
@@ -4475,7 +4420,7 @@ function editCtx(k) {
   );
 }
 function setCtx(k) {
-  ctx = k;
+  setv('ctx', k);
   try {
     localStorage.setItem('aika-contesto', k);
   } catch (e) {}
@@ -5359,7 +5304,7 @@ async function cfOpen(path) {
 }
 async function cfDone(path, text) {
   await vault.resolveConflict(path, text);
-  VER++;
+  bump();
   warnBadge();
   render();
   status(text == null ? 'Copia eliminata: resta l’originale.' : 'Versione salvata; la copia in conflitto è stata eliminata.');
@@ -6731,9 +6676,9 @@ const route = () => {
   vAnim();
   if (h.startsWith('diario-')) {
     if (openView(h.slice(7))) {
-      view = 'diario';
+      setv('view', 'diario');
     } else {
-      view = 'diario';
+      setv('view', 'diario');
       dview = '';
     }
   } else {
@@ -6741,7 +6686,7 @@ const route = () => {
       dview = '';
       df = DF0();
     }
-    view = V[h] ? h : 'tracker';
+    setv('view', V[h] ? h : 'tracker');
   }
   if (view !== 'progetti') setPSel('');
   render();
@@ -6832,23 +6777,23 @@ document.addEventListener('click', ev => {
       t.selectionStart = t.selectionEnd = p + s.length;
     },
     dprev: () => {
-      day = dkey(addDays(fromKey(day), -1));
+      setv('day', dkey(addDays(fromKey(day), -1)));
       render();
     },
     dnext: () => {
-      day = dkey(addDays(fromKey(day), 1));
+      setv('day', dkey(addDays(fromKey(day), 1)));
       render();
     },
     dtoday: () => {
-      day = dkey(Date.now());
+      setv('day', dkey(Date.now()));
       render();
     },
     tkprev: () => {
-      day = dkey(addDays(fromKey(day), tk.mode === 'week' ? -7 : -1));
+      setv('day', dkey(addDays(fromKey(day), tk.mode === 'week' ? -7 : -1)));
       render();
     },
     tknext: () => {
-      day = dkey(addDays(fromKey(day), tk.mode === 'week' ? 7 : 1));
+      setv('day', dkey(addDays(fromKey(day), tk.mode === 'week' ? 7 : 1)));
       render();
     },
     tkpick: () => {
@@ -6866,7 +6811,7 @@ document.addEventListener('click', ev => {
       render();
     },
     tkday: () => {
-      day = b.dataset.d;
+      setv('day', b.dataset.d);
       if (tk.mode === 'week') {
         tk.mode = 'day';
         tk.tab = 'cal';
@@ -6881,11 +6826,11 @@ document.addEventListener('click', ev => {
     teammembers: () => membersDialog(teamOf(b.dataset.id)),
     teamforget: () => forgetTeam(teamOf(b.dataset.id)),
     who: () => {
-      who = who === 'team' ? 'io' : 'team';
+      setv('who', who === 'team' ? 'io' : 'team');
       try {
         localStorage.setItem('aika-chi', who);
       } catch (e) {}
-      VER++;
+      bump();
       whoBadge();
       render();
     },
@@ -7189,15 +7134,15 @@ document.addEventListener('click', ev => {
       render();
     },
     wprev: () => {
-      wk = addDays(wk, -7);
+      setv('wk', addDays(wk, -7));
       render();
     },
     wnext: () => {
-      wk = addDays(wk, 7);
+      setv('wk', addDays(wk, 7));
       render();
     },
     wnow: () => {
-      wk = monday(Date.now());
+      setv('wk', monday(Date.now()));
       render();
     },
     padd: () => editPlan(b.dataset.d),
@@ -7213,7 +7158,7 @@ document.addEventListener('click', ev => {
       render();
     },
     eqnow: () => {
-      day = dkey(Date.now());
+      setv('day', dkey(Date.now()));
       render();
     },
     slotadd: () => editSlot(null),
@@ -7257,7 +7202,7 @@ document.addEventListener('click', ev => {
       render();
     },
     pnow: () => {
-      day = dkey(Date.now());
+      setv('day', dkey(Date.now()));
       render();
     },
     pzoom: () => {
@@ -7294,12 +7239,12 @@ document.addEventListener('click', ev => {
     },
     dfday: () => {
       const k = b.dataset.d;
-      day = k;
+      setv('day', k);
       if (df.per === 'custom' && df.from === k && df.to === k) setDf({ per: 'tutto', from: '', to: '' });
       else setDf({ per: 'custom', from: k, to: k });
     },
     gday: () => {
-      day = b.dataset.d;
+      setv('day', b.dataset.d);
       location.hash = 'tracker';
     },
     mprev: () => {
@@ -7480,7 +7425,7 @@ document.addEventListener('click', ev => {
       try {
         localStorage.setItem('aika-plumb', plumbOn ? '1' : '0');
       } catch (e) {}
-      VER++;
+      bump();
       render();
     },
     tagren: () => renameTag(b.dataset.k),
@@ -7493,7 +7438,7 @@ document.addEventListener('click', ev => {
       render();
     },
     tpnow: () => {
-      day = dkey(Date.now());
+      setv('day', dkey(Date.now()));
       render();
     },
     menu: () => document.body.classList.toggle('navopen'),
@@ -7637,7 +7582,7 @@ document.addEventListener('click', ev => {
           }
           if (!Array.isArray(arr)) return 'Testo non valido';
           const n = vault.importBackup(arr);
-          VER++;
+          bump();
           render();
           status(n + ' elementi importati e salvati come file.');
         }
@@ -7926,7 +7871,7 @@ document.addEventListener('input', ev => {
 document.addEventListener('change', ev => {
   const t = ev.target;
   if (t.id === 'dpick' && t.value) {
-    day = t.value;
+    setv('day', t.value);
     render();
   }
   if (t.id === 'tinta') {
@@ -7934,7 +7879,7 @@ document.addEventListener('change', ev => {
     render();
   }
   if (t.id === 'ppick' && t.value) {
-    day = t.value;
+    setv('day', t.value);
     render();
   }
   if (t.id === 'paddp' && t.value) {
@@ -8019,7 +7964,7 @@ document.addEventListener('change', ev => {
   }
   if (t.id === 'rfrom') {
     rp.from = t.value;
-    if (t.value) day = t.value;
+    if (t.value) setv('day', t.value);
     render();
   }
   if (t.id === 'rto') {
@@ -8147,10 +8092,10 @@ function vWelcome() {
 }
 async function openRoot(root, m) {
   if (vault) await vault.flush();
-  vault = new Vault(root, docs);
+  setv('vault', new Vault(root, docs));
   vault.quickScan = m !== 'folder'; // nella copia locale scrive solo Aika: si rileggono solo i file toccati
   vault.onChange = () => {
-    VER++;
+    bump();
     render();
   };
   vault.onNoteReplaced = (id, n) => nbKeep(id, n);
@@ -8174,18 +8119,18 @@ async function openRoot(root, m) {
   status('Leggo i file…');
   try {
     await vault.load();
-    VER++;
+    bump();
   } catch (e) {
     status('Non riesco a leggere la cartella: ' + e.message);
-    ready = false;
+    setv('ready', false);
     render();
     return;
   }
-  mode = m;
+  setv('mode', m);
   try {
     localStorage.setItem('aika-mode', m);
   } catch (e) {}
-  ready = true;
+  setv('ready', true);
   document.body.classList.add('ready');
   ctxBadge();
   warnBadge();
@@ -8267,7 +8212,7 @@ async function doImport(list) {
   close();
   status('Importo ' + list.length + ' file…');
   await vault.importFiles(stripTop(list));
-  VER++;
+  bump();
   render();
   status(list.length + ' file importati.');
 }
@@ -8749,6 +8694,9 @@ window.addEventListener('pagehide', () => {
   if (vault) vault.flush();
 });
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('/sw.js').catch(() => {});
+// funzioni di main.js a disposizione dei moduli delle viste (src/ui/*)
+Object.assign(ui, { render, put, del });
+
 (async () => {
   let m = null;
   try {
