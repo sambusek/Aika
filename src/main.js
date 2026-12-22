@@ -10,6 +10,7 @@ import { writeMd, fhours, parseEntry } from './format.js';
 import { prismaXlsx, roundH } from './prisma.js';
 import { utRows, utFromWorkbook, utTsv, utXlsx, UT_FASI, UT_ATTIVITA } from './ut.js';
 import { readToggl, summarize } from './toggl.js';
+import { phaseFor, sortPhases } from './phases.js';
 import { DROPBOX_APP_KEY, DROPBOX_FOLDER, DROPBOX_TEAM_KEY } from './config.js';
 
 
@@ -88,7 +89,12 @@ const hidden=()=>new Set(((ctxs()[ctx]||{}).hide||[]).map(low));
 const defs=()=>{const d=sett().defs||{};return {project:d.project||[],entry:d.entry||[]}};
 const fstr=v=>v===true?'sì':v===false?'no':Array.isArray(v)?v.join(', '):String(v??'');
 // valore di un campo per una entry: 'fase' (della entry) o 'progetto.committente', 'progetto.città' (del suo progetto)
-function fval(e,k){if(k.startsWith('progetto.')){const p=docs[e.project];if(!p||p.kind!=='project')return undefined;const n=k.slice(9);return n==='committente'?(p.client||undefined):(p.fields||{})[n]}return (e.fields||{})[k]}
+function fval(e,k){if(k==='fase'&&(e.fields||{}).fase==null){const f=phaseOf(e);return f?f.name:undefined}if(k.startsWith('progetto.')){const p=docs[e.project];if(!p||p.kind!=='project')return undefined;const n=k.slice(9);return n==='committente'?(p.client||undefined):(p.fields||{})[n]}return (e.fields||{})[k]}
+// fasi del progetto: una entry cade nella fase del suo giorno (o in quella scelta a mano, campo `fase`)
+const phasesOf=p=>(p&&p.kind==='project'&&p.phases)||[];
+const eDay=(e,t)=>dkey(t??((e.sessions||[])[0]||[])[0]??e.at);
+const phaseOf=(e,t)=>{const p=docs[e.project],ps=phasesOf(p);return ps.length?phaseFor(ps,eDay(e,t),(e.fields||{}).fase):null};
+const phChip=e=>{const f=e.project&&phaseOf(e);return f?`<span class="phc" title="Fase del progetto">${esc(f.name)}</span>`:''};
 const fmatch=(v,want)=>{if(v==null||v==='')return false;return (Array.isArray(v)?v:[v]).some(x=>low(fstr(x))===low(want))};
 const fieldKeys=()=>[...defs().entry.map(d=>({k:d.name,l:d.name})),{k:'progetto.committente',l:'committente (progetto)'},...defs().project.map(d=>({k:'progetto.'+d.name,l:d.name+' (progetto)'}))];
 const fieldValues=k=>{const s=new Map();list('entry').forEach(e=>{const v=fval(e,k);if(v!=null&&v!=='')(Array.isArray(v)?v:[v]).forEach(x=>s.set(low(fstr(x)),fstr(x)))});return [...s.values()].sort()};
@@ -584,7 +590,7 @@ function ppFill(q){const words=low(q).split(/\s+/).filter(Boolean),cur=ppCur.wra
 function ppMark(center){const os=ppCur.pan.querySelectorAll('.ppo');os.forEach((o,i)=>o.classList.toggle('on',i===ppCur.i));const o=os[ppCur.i];if(o)o.scrollIntoView({block:center?'center':'nearest'})}
 function ppChoose(id){if(!ppCur)return;const w=ppCur.wrap;
   if(id==='+'){const n=$('#ppq').value.trim();if(!n)return;id=uid('p');put({id,kind:'project',name:n,code:'',ambito:'lavoro',color:PAL[list('project').length%PAL.length]});status('Progetto «'+n+'» creato.')}
-  ppClose();if(w.closest('.tktop'))tkDraft.p=id;const live=document.body.contains(w)?w:(w.closest('.tktop')?$('.tktop .pp'):null);ppSet(live,id);const b=live&&live.querySelector('.ppb');b&&b.focus()}
+  ppClose();if(w.closest('.tktop'))tkDraft.p=id;const live=document.body.contains(w)?w:(w.closest('.tktop')?$('.tktop .pp'):null);ppSet(live,id);{const fz=live&&live.closest('.edproj')&&$('#edfase');if(fz)fz.innerHTML=faseSel(id,{at:+fz.dataset.t,fields:{}})}const b=live&&live.querySelector('.ppb');b&&b.focus()}
 function ppClose(){if(ppCur){ppCur.pan.remove();ppCur=null}}
 document.addEventListener('pointerdown',ev=>{if(!ppCur)return;const o=ev.target.closest('.ppo');if(o){ev.preventDefault();ppChoose(o.dataset.pp);return}if(!ev.target.closest('#pppanel,.pp'))ppClose()});
 window.addEventListener('resize',()=>ppPlace());document.addEventListener('scroll',ev=>{if(ppCur&&!ev.target.closest?.('#pppanel'))ppPlace()},true);
@@ -901,7 +907,7 @@ function dFill(inner){if(dExp&&!inner){exFill();if(coarseNarrow()||(exId&&docs[e
   $('#dres').innerHTML=[...by].map(([k,list])=>`<section class="dday"><h3><span class="lk" data-a="dfday" data-d="${k}" title="Solo questo giorno">${esc(fday(fromKey(k),{weekday:'long',day:'numeric',month:'long',year:'numeric'}))}</span></h3>
      ${list.map(e=>`<article class="dent${rdMode?' rdable':''}"${rdMode?` data-a="dread" data-id="${esc(e.id)}"`:''}><div class="small mute dt">${(e.sessions||[]).length||e.planned?spanTxt(e,k).split(', ').join('<br>'):`<span class="ndot" style="--c:${esc(proj(e.project).color)}" title="Appunto senza orario"></span>${hm(e.at)}`}${(e.sessions||[]).length?'<br><b>'+fdur(edur(e))+'</b>':''}${e.planned?'<br>prev. '+fdur(e.planned*H):''}</div>
       <div><div class="ti"${rdMode?'':` data-a="edit" data-id="${esc(e.id)}"`}>${isClose(e)?'<span class="amb">chiusura</span> ':'' }${esc(e.title||(isClose(e)?'':'Senza titolo'))}</div>
-      <div>${authorChip(e)}${e.project?pchip(proj(e.project)):''}${ambChip(e)}${tagChips(e)}</div>${e.note?`<div class="note">${rnote(e.note,e)}</div>`:''}</div></article>`).join('')}</section>`).join('')
+      <div>${authorChip(e)}${e.project?pchip(proj(e.project))+phChip(e):''}${ambChip(e)}${tagChips(e)}</div>${e.note?`<div class="note">${rnote(e.note,e)}</div>`:''}</div></article>`).join('')}</section>`).join('')
     +(es.length>dlimit?`<div class="row" style="margin:16px 0"><button type="button" class="ghost" data-a="dmore">Mostra altre ${Math.min(60,es.length-dlimit)}</button></div>`:'')
     ||`<div class="empty">${dFull?'Nessuna entry con testo in questa selezione. <button type="button" class="ghost sm" data-a="dfull">Mostra tutte</button>':'Nessuna entry con questi filtri.'}</div>`;
   // a lato: percorso del tema scelto, calendario del mese, ricordi
@@ -950,12 +956,12 @@ function vTrackPlan(){const tpwk=monday(fromKey(day));const now=Date.now(),days=
    ${tl.map(r=>{const mx=Math.max(r.pl,r.ac,0.01);return `<div class="prow">${pchip(r.p)}<div class="dual"><div class="bar"><i style="width:${r.ac/mx*100}%;background:${esc(r.p.color)}"></i></div><div class="bar"><i class="p" style="width:${r.pl/mx*100}%"></i></div></div><div class="n">${fdur(r.ac*H)} <span class="mute">/ ${fdur(r.pl*H)}</span></div></div>`}).join('')||'<div class="empty">Niente in questa settimana.</div>'}`}
 
 /* ---------- PROGETTI E TAG ---------- */
-function vProgetti(){const ps=projects(),tot=id=>segs().filter(e=>e.project===id).reduce((s,e)=>s+dur(e),0),st=sett();
+function vProgetti(){{const sp=pSel&&docs[pSel];if(sp&&sp.kind==='project')return vProjPage(sp)}const ps=projects(),tot=id=>segs().filter(e=>e.project===id).reduce((s,e)=>s+dur(e),0),st=sett();
   const tags=new Map();notes().forEach(e=>(e.tags||[]).forEach(t=>{const k=low(t);if(!tags.has(k))tags.set(k,{l:t,n:0});tags.get(k).n++}));
   const inl=[...themeIndex().values()].filter(t=>!tags.has(t.k));
   return `<h1>Progetti e tag</h1><form class="row" data-f="padd" style="margin-bottom:18px"><input class="grow" name="n" placeholder="Nome del progetto o cantiere" required aria-label="Nome"><input name="c" placeholder="Commessa" style="width:140px" aria-label="Commessa"><input name="s" list="ambiti" placeholder="Ambito (lavoro)" style="width:180px" aria-label="Ambito">${teams.some(canAdmin)?`<select name="v" style="width:auto" aria-label="Dove"><option value="">Personale</option>${teams.filter(canAdmin).map(t=>`<option value="${t.id}">Team: ${esc(t.name)}</option>`).join('')}</select>`:''}<button>Aggiungi</button></form>
   <datalist id="ambiti">${knownAmbiti().map(a=>`<option value="${esc(a)}">`).join('')}</datalist>
-  ${ps.map(p=>`<div class="entry" tabindex="0" data-a="projedit" data-id="${esc(p.id)}" style="grid-template-columns:minmax(0,1fr) auto"><div>${pchip(p)} <span class="small mute">· ${esc(ambitoOf({project:p.id,tags:[]}))}</span> ${p.code?`<span class="small mute">· ${esc(p.code)}</span>`:''}${p.client?`<span class="small mute"> · ${esc(p.client)}</span>`:''}${p.archived?' <span class="small mute">· archiviato</span>':''}${p.vault?` <span class="tchip">team ${esc((teamOf(p.vault)||{}).name||'')}</span>`:''}</div><div class="d"><span>${fdur(tot(p.id))}</span><button type="button" class="ghost sm" data-a="dfproj" data-id="${esc(p.id)}" title="Apri nel diario">Diario</button></div></div>`).join('')||'<div class="empty">Nessun progetto. Aggiungine uno qui sopra.</div>'}
+  ${ps.map(p=>`<div class="entry" tabindex="0" data-a="projpage" data-id="${esc(p.id)}" style="grid-template-columns:minmax(0,1fr) auto"><div>${pchip(p)} <span class="small mute">· ${esc(ambitoOf({project:p.id,tags:[]}))}</span> ${p.code?`<span class="small mute">· ${esc(p.code)}</span>`:''}${p.client?`<span class="small mute"> · ${esc(p.client)}</span>`:''}${p.archived?' <span class="small mute">· archiviato</span>':''}${phasesOf(p).length?` <span class="small mute">· ${phasesOf(p).length} fasi</span>`:''}${p.vault?` <span class="tchip">team ${esc((teamOf(p.vault)||{}).name||'')}</span>`:''}</div><div class="d"><span>${fdur(tot(p.id))}</span><button type="button" class="ghost sm" data-a="dfproj" data-id="${esc(p.id)}" title="Apri nel diario">Diario</button></div></div>`).join('')||'<div class="empty">Nessun progetto. Aggiungine uno qui sopra.</div>'}
   <h2>Tag</h2><p class="small mute" style="max-width:68ch;margin-top:-4px">Tocca un tag per vedere il suo percorso nel diario; “Rinomina” lo cambia in tutte le entry (campo tag e #tag nel testo).</p>
   <div>${[...tags].sort((a,b)=>b[1].n-a[1].n).map(([k,v])=>`<span class="tagg"><button type="button" class="tag" data-a="theme" data-k="${esc(k)}">#${esc(v.l)} <span class="mute">&nbsp;${v.n}</span></button><button type="button" class="link sm" data-a="tagren" data-k="${esc(k)}" aria-label="Rinomina ${esc(v.l)}">Rinomina</button></span>`).join('')||'<p class="small mute">Nessun tag ancora.</p>'}</div>
   ${inl.length?`<p class="small mute" style="margin:14px 0 4px">Temi scritti solo nel testo ([[tema]] o #tag)</p><div>${inl.sort((a,b)=>b.es.length-a.es.length).map(t=>`<button type="button" class="tag" data-a="theme" data-k="${esc(t.k)}">${esc(t.l)} <span class="mute">&nbsp;${t.es.length}</span></button>`).join('')}</div>`:''}
@@ -1333,21 +1339,34 @@ function prFix(ns){const has=n=>list('project').some(p=>low(p.name)===low(n)),ou
   if(!ok)out.push(ns[i])}return out}
 const prCfg=()=>{const p=sett().prisma||{};return {person:p.person||'',round:p.round||'ora',rows:(p.rows||[]).map(r=>({...r,projects:prFix([...(r.projects||[])])})),fill:p.fill?{...p.fill}:null}};
 function prHours(y,m){const a=new Date(y,m,1).getTime(),b=new Date(y,m+1,1).getTime(),nd=new Date(y,m+1,0).getDate(),by=new Map();
-  for(const e of list('entry'))if(!isPh(e))for(const [s0,f0] of e.sessions||[]){if(s0<a||s0>=b)continue;const k=low(proj(e.project).name);if(!by.has(k))by.set(k,Array(nd).fill(0));by.get(k)[new Date(s0).getDate()-1]+=((f0||Date.now())-s0)/H}
+  // ore per progetto; le sessioni in una fase vanno sotto «Progetto › Fase» (by.names: nome leggibile di ogni chiave)
+  by.names=new Map();
+  for(const e of list('entry'))if(!isPh(e))for(const [s0,f0] of e.sessions||[]){if(s0<a||s0>=b)continue;const p=proj(e.project),f=phaseOf(e,s0),n=f?p.name+PSEP+f.name:p.name,k=low(n);if(!by.has(k)){by.set(k,Array(nd).fill(0));by.names.set(k,n)}by.get(k)[new Date(s0).getDate()-1]+=((f0||Date.now())-s0)/H}
   return by}
-const prRowH=(r,by,nd)=>{const out=Array(nd).fill(0);(r.projects||[]).forEach(n=>{const a=by.get(low(n));if(a)a.forEach((h,i)=>out[i]+=h)});return out};
+const PSEP=' › ';
+// un progetto in una riga prende anche le ore delle sue fasi, tranne quelle che stanno in un'altra riga (claimed)
+const prRowH=(r,by,nd,claimed=new Set())=>{const out=Array(nd).fill(0),add=a=>a&&a.forEach((h,i)=>out[i]+=h);
+  (r.projects||[]).forEach(n=>{const k=low(n);add(by.get(k));if(!n.includes(PSEP))for(const [kk,a] of by)if(kk.startsWith(k+low(PSEP))&&!claimed.has(kk))add(a)});return out};
+// righe che vengono dalle fasi con una commessa WebTS (pagina del progetto), se una riga scritta a mano non le prende già
+function prAutos(rows){const mine=new Set(rows.flatMap(r=>r.projects.map(low))),out=[];
+  for(const p of list('project'))for(const f of phasesOf(p))if(f.code){const n=p.name+PSEP+f.name;if(!mine.has(low(n)))out.push({commessa:f.code,attivita:f.act||f.name,projects:[n],auto:true,pid:p.id})}
+  return out}
+const prClaimed=(rows,autos)=>new Set([...rows,...autos].flatMap(r=>r.projects.map(low)));
 function prRead(){const f=$('#box');if(!f||!prs)return;const fd=new FormData(f),g=k=>String(fd.get(k)??'').trim();
   prs.ym=g('ym')||prs.ym;const c=prs.cfg;c.person=g('person');c.round=g('round')||'ora';
   c.rows=c.rows.map((r,i)=>({commessa:g('c_'+i),attivita:g('a_'+i),projects:String(fd.get('p_'+i)??'').split('\n').map(x=>x.trim()).filter(Boolean)}));
   prs.off=new Set(c.rows.map((_,i)=>i).filter(i=>!fd.get('inc_'+i)));
+  prs.aoff=new Set((prs.autos||[]).filter((_,i)=>!fd.get('ainc_'+i)).map(r=>low(r.projects[0])));
   c.fill=fd.get('fon')?{commessa:g('fc'),attivita:g('fa'),ore:+g('fo').replace(',','.')||0}:(c.fill&&c.fill.off?c.fill:c.fill?{...c.fill,off:true}:null)}
 function prismaOpen(){if(!prs){const d=new Date(fromKey(day));prs={ym:d.getFullYear()+'-'+pad(d.getMonth()+1),cfg:prCfg(),off:null}}
   const [y,m]=prs.ym.split('-').map(Number),mi=m-1,nd=new Date(y,m,0).getDate(),by=prHours(y,mi),c=prs.cfg;
-  const rh=c.rows.map(r=>prRowH(r,by,nd).reduce((p,q)=>p+q,0));
+  const sum=a=>a.reduce((p,q)=>p+q,0),aAll=prAutos(c.rows),cl=prClaimed(c.rows,aAll);
+  const autos=prs.autos=aAll.filter(r=>sum(prRowH(r,by,nd,cl))>0);if(!prs.aoff)prs.aoff=new Set();
+  const rh=c.rows.map(r=>sum(prRowH(r,by,nd,cl)));
   if(!prs.off)prs.off=new Set(c.rows.map((_,i)=>i).filter(i=>!rh[i]));
-  const used=new Set(c.rows.flatMap(r=>r.projects.map(low)));
-  const loose=[...by].filter(([k,a])=>!used.has(k)&&a.some(Boolean)).map(([k,a])=>({k,n:(list('project').find(p=>low(p.name)===k)||{name:k}).name,h:a.reduce((p,q)=>p+q,0),p:list('project').find(p=>low(p.name)===k)})).sort((p,q)=>(q.p&&low(q.p.client)==='il prisma')-(p.p&&low(p.p.client)==='il prisma')||q.h-p.h);
-  const opts=list('project').filter(p=>p.name&&!p.archived).map(p=>({v:p.name,c:p.color,g:p.client||''}));
+  const used=cl,pOf=k=>list('project').find(p=>low(p.name)===k.split(low(PSEP))[0]);
+  const loose=[...by].filter(([k,a])=>!used.has(k)&&!used.has(k.split(low(PSEP))[0])&&a.some(Boolean)).map(([k,a])=>({k,n:by.names.get(k)||k,h:sum(a),p:pOf(k)})).sort((p,q)=>(q.p&&low(q.p.client)==='il prisma')-(p.p&&low(p.p.client)==='il prisma')||q.h-p.h);
+  const opts=list('project').filter(p=>p.name&&!p.archived).flatMap(p=>[{v:p.name,c:p.color,g:p.client||''},...phasesOf(p).map(f=>({v:p.name+PSEP+f.name,c:p.color,g:p.client||''}))]);
   const fl=c.fill&&!c.fill.off?c.fill:null,fv=c.fill||{commessa:'A$$_0002 - Assenze',attivita:'Z99 A completamento TS',ore:12};
   modal(`<h2>Report Prisma</h2>
    <p class="small mute" style="margin:0">Il foglio Excel del mese come nel WebTS: una riga per commessa, sotto le attività, una colonna per giorno. Per ogni attività scegli i progetti di Aika che vi confluiscono e spunta quelle da mettere nel report. Le righe restano salvate in aika.md.</p>
@@ -1356,6 +1375,7 @@ function prismaOpen(){if(!prs){const d=new Date(fromKey(day));prs={ym:d.getFullY
      <label>Commessa<input name="c_${i}" value="${esc(r.commessa)}" placeholder="C26-0060 - SALESFORCE.COM ITALY…"></label><label>Attività<input name="a_${i}" value="${esc(r.attivita)}" placeholder="C1T150 CONSTRUCTION MANAGEMENT"></label>
      ${chipField('p_'+i,'Progetti di Aika',r.projects,opts,'Cerca un progetto')}</fieldset>`).join('')||'<p class="small mute">Ancora nessuna riga: aggiungine una o parti dai progetti qui sotto.</p>'}</div>
    <div class="row"><button type="button" class="ghost" data-a="prrow">+ Riga</button></div>
+   ${autos.length?`<div class="prauto"><div class="small"><b>Dalle fasi dei progetti</b> <span class="mute">(commessa e attività si cambiano nella pagina del progetto)</span></div>${autos.map((r,i)=>`<label class="cfrow"><input type="checkbox" name="ainc_${i}"${prs.aoff.has(low(r.projects[0]))?'':' checked'}><span class="small"><b>${esc(r.projects[0])}</b> · ${esc(r.commessa)} / ${esc(r.attivita)} · ${fhours(roundH(sum(prRowH(r,by,nd,cl)),'no'))}</span></label>`).join('')}</div>`:''}
    ${loose.length?`<div class="prloose"><div class="small"><b>Ore del mese non assegnate a nessuna riga</b></div>${loose.slice(0,12).map(o=>`<div class="cfrow"><span class="small">${esc(o.n)}${o.p&&o.p.client?` <span class="mute">· ${esc(o.p.client)}</span>`:''} · ${fhours(roundH(o.h,'no'))}</span><button type="button" class="sm" data-a="pradd" data-n="${esc(o.n)}">+ Riga</button></div>`).join('')}</div>`:''}
    <fieldset class="prrow${fl?'':' off'}"><label class="princ"><input type="checkbox" name="fon"${fl?' checked':''}>Riga di completamento (porta ogni giorno feriale, e ogni giorno con ore, a un totale fisso)</label>
      <label>Commessa<input name="fc" value="${esc(fv.commessa)}"></label><label>Attività<input name="fa" value="${esc(fv.attivita)}"></label><label>Ore al giorno<input name="fo" inputmode="decimal" value="${esc(String(fv.ore||12))}"></label></fieldset>
@@ -1363,7 +1383,8 @@ function prismaOpen(){if(!prs){const d=new Date(fromKey(day));prs={ym:d.getFullY
   async()=>{prRead();const c=prs.cfg,[yy,mm]=prs.ym.split('-').map(Number),n2=new Date(yy,mm,0).getDate(),b2=prHours(yy,mm-1);
     const save={person:c.person,round:c.round,rows:c.rows.filter(r=>r.commessa||r.attivita||r.projects.length).map(r=>({commessa:r.commessa,attivita:r.attivita,projects:r.projects})),fill:c.fill&&!c.fill.off?c.fill:null};
     if(JSON.stringify(save)!==JSON.stringify(sett().prisma||{}))put({...sett(),prisma:save});
-    const rows=c.rows.filter((r,i)=>!prs.off.has(i)&&(r.commessa||r.attivita||r.projects.length)).map(r=>({commessa:r.commessa,attivita:r.attivita||r.projects.join(' + '),hours:prRowH(r,b2,n2)}));
+    const a2=prAutos(c.rows),cl2=prClaimed(c.rows,a2);
+    const rows=[...c.rows.filter((r,i)=>!prs.off.has(i)&&(r.commessa||r.attivita||r.projects.length)),...a2.filter(r=>!prs.aoff.has(low(r.projects[0]))&&prRowH(r,b2,n2,cl2).some(Boolean))].map(r=>({commessa:r.commessa,attivita:r.attivita||r.projects.join(' + '),hours:prRowH(r,b2,n2,cl2)}));
     if(!rows.length&&!save.fill)return 'Spunta almeno una riga da mettere nel report (con dei progetti, o con commessa e attività).';
     const blob=new Blob([prismaXlsx({year:yy,month:mm-1,person:c.person,rows,fill:save.fill,round:c.round})],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}),l=document.createElement('a');
     l.href=URL.createObjectURL(blob);l.download=`Report Prisma ${prs.ym}.xlsx`;document.body.appendChild(l);l.click();setTimeout(()=>{URL.revokeObjectURL(l.href);l.remove()},2000);
@@ -1374,7 +1395,7 @@ const UT_MEM='aika-ut-ricordi';
 const utMem=()=>{try{return JSON.parse(localStorage.getItem(UT_MEM))||{}}catch(e){return {}}};
 const utCfg=()=>{const u=sett().ut||{};return {person:u.person||'',client:u.client!=null?u.client:'Il Prisma',round:u.round||'ora',map:{...(u.map||{})},commesse:u.commesse||[],fasi:u.fasi||[],attivita:u.attivita||[]}};
 function utSessions(client){const cl=low(client||''),out=[];for(const e of list('entry')){if(isPh(e))continue;const p=proj(e.project);if(cl&&low(p.client||'')!==cl)continue;
-  for(const [s0,f0] of e.sessions||[])if(f0)out.push({start:s0,end:f0,project:e.project?p.name:'',title:e.title||''})}return out}
+  for(const [s0,f0] of e.sessions||[])if(f0){const f=phaseOf(e,s0);out.push({start:s0,end:f0,project:e.project?p.name:'',title:e.title||'',fase:f?f.name:''})}}return out}
 const utRk=r=>r.d+'|'+low(r.aika)+'|'+low(r.spec);
 function utCompute(){const c=uts.cfg,from=fromKey(uts.from),to=fromKey(uts.to)+864e5;
   const rows=utRows({sessions:utSessions(c.client),from,to,cfg:c,mem:{...utMem()},known:uts.wb?uts.wb.known:new Set(),commesse:c.commesse});
@@ -1620,7 +1641,7 @@ document.addEventListener('keydown',ev=>{const mod=(ev.ctrlKey||ev.metaKey)&&!ev
     if(ev.key==='Escape'){exSetId('');render();return}}},true);
 function rdWhen(e){const ss=e.sessions||[],run=ss.some(x=>!x[1]);return ss.length?`${esc(fday(ss[0][0],{weekday:'long',day:'numeric',month:'long',year:'numeric'}))} · ${esc(spanTxt(e))}${run?' · in corso':' · '+fdur(edur(e))}`:`${esc(fday(e.at,{weekday:'long',day:'numeric',month:'long',year:'numeric'}))} · ${hm(e.at)}`}
 function rdArticle(e,when){return `<article class="rdbody"><div class="small mute">${when||rdWhen(e)}</div><h1>${isClose(e)?'<span class="amb">chiusura</span> ':''}${esc(e.title||(isClose(e)?'':'Senza titolo'))}</h1>
-    <div class="rdchips">${authorChip(e)}${e.project?pchip(proj(e.project)):''}${ambChip(e)}${tagChips(e)}</div>
+    <div class="rdchips">${authorChip(e)}${e.project?pchip(proj(e.project))+phChip(e):''}${ambChip(e)}${tagChips(e)}</div>
     ${e.note?`<div class="note rdnote">${rnote(e.note,e)}</div>`:'<p class="mute">Nessun appunto.</p>'}${citedHtml(e.id)}</article>`}
 function readEntry(id,list){const e=docs[id];if(!e)return;rdCur=id;if(list)rdList=list;else if(!rdList.includes(id))rdList=dIds;const L=rdList,i=L.indexOf(id),n=L.length,pv=i>0?L[i-1]:'',nx=i>=0&&i<n-1?L[i+1]:'';
   const ss=e.sessions||[],run=ss.some(x=>!x[1]);
@@ -1637,6 +1658,10 @@ function readEntry(id,list){const e=docs[id];if(!e)return;rdCur=id;if(list)rdLis
   r.addEventListener('touchend',ev=>{if(x0==null)return;const t=ev.changedTouches[0],dx=t.clientX-x0,dy=t.clientY-y0;x0=null;
     if(Math.abs(dx)>70&&Math.abs(dx)>2*Math.abs(dy)){const to=dx<0?nx:pv;if(to)readEntry(to)}},{passive:true});
   const f=r.querySelector('.edback');f&&f.focus({preventScroll:true})}
+const eDayT=e=>((e.sessions||[])[0]||[])[0]??e.at;
+const faseOn=()=>!defs().entry.some(d=>low(d.name)==='fase');
+function faseSel(pid,e){const ps=phasesOf(proj(pid));if(!ps.length||!faseOn())return '';const ex=(e.fields||{}).fase,cur=ex!=null&&ps.find(f=>low(f.name)===low(ex)),auto=phaseFor(ps,dkey(eDayT(e)));
+  return `<select name="fz" class="edfase" aria-label="Fase del progetto" title="Fase del progetto: automatica secondo la data, oppure scelta a mano"><option value="">${auto?'Fase: '+esc(auto.name)+' (automatica)':'Fase: nessuna (automatica)'}</option>${sortPhases(ps).map(f=>`<option value="${esc(f.name)}"${cur&&cur.name===f.name?' selected':''}>${esc(f.name)}</option>`).join('')}</select>`}
 function editEntry(e,withTime,pre,ph0){const isNew=!e,now=Date.now();
   if(isNew&&pre&&pre.id){e={id:pre.id,kind:'entry',at:pre.at,sessions:[],title:'',project:'',tags:[],note:pre.note||'',fields:{}}}
   else if(isNew){const t=pre?pre.start:view!=='tracker'||day===dkey(now)?now:at(fromKey(day),'09:00');e={id:newId(t),kind:'entry',at:t,sessions:withTime?[pre?[pre.start,pre.end]:[t-H,t]]:[],title:'',project:'',tags:[],note:'',fields:{},...(ph0?{tipo:'segnaposto'}:{})}}
@@ -1650,7 +1675,7 @@ function editEntry(e,withTime,pre,ph0){const isNew=!e,now=Date.now();
     <span class="edsp"></span><button type="button" class="link" data-a="edcancel">Annulla le modifiche</button>${isNew?'':`<button type="button" class="ghost" data-a="edel" data-id="${esc(e.id)}">Elimina</button>`}</div>
    <div class="edmain">
     <input name="t" class="edtitle" value="${esc(e.title)}" placeholder="Titolo" aria-label="Titolo">
-    <div class="edmeta"><input type="hidden" name="ph" id="phv" value="${ph?1:''}"><span class="edproj"${ph?' hidden':''}>${projPick(e.project)}</span><button type="button" class="phtog${ph?' on':''}" data-a="phtog" aria-pressed="${ph}" title="Tempo non lavorativo e senza progetto: si vede nel tracker per capire i buchi, ma non conta nelle ore">Segnaposto</button><span class="phq"${ph?'':' hidden'}>${['Pranzo','Spostamento','Pausa','Personale','Medico'].map(t=>`<button type="button" class="tag" data-a="phq" data-t="${t}">${t}</button>`).join('')}</span><span class="mute">${when}</span>${ambChip(e)}</div>
+    <div class="edmeta"><input type="hidden" name="ph" id="phv" value="${ph?1:''}"><span class="edproj"${ph?' hidden':''}>${projPick(e.project)}<span id="edfase" data-t="${eDayT(e)}">${faseSel(e.project,e)}</span></span><button type="button" class="phtog${ph?' on':''}" data-a="phtog" aria-pressed="${ph}" title="Tempo non lavorativo e senza progetto: si vede nel tracker per capire i buchi, ma non conta nelle ore">Segnaposto</button><span class="phq"${ph?'':' hidden'}>${['Pranzo','Spostamento','Pausa','Personale','Medico'].map(t=>`<button type="button" class="tag" data-a="phq" data-t="${t}">${t}</button>`).join('')}</span><span class="mute">${when}</span>${ambChip(e)}</div>
     ${mdBar()}
     ${(()=>{const l=nbList(e.id),v=l[0];return v&&v.n!==(e.note||'')&&v.n.trim()&&v.n.length>=(e.note||'').length?`<div class="nbdraft"><span class="small"><b>Su questo dispositivo c’è una versione degli appunti più recente</b> (${esc(fday(v.t,{day:'numeric',month:'short'}))}, ${hm(v.t)}) di quella salvata.</span><button type="button" class="sm" data-a="nbrest" data-id="${esc(e.id)}" data-i="0">Ripristina</button></div>`:''})()}<textarea name="n" id="nt" class="ednote" placeholder="Scrivi qui. #tag o [[tema]] per i temi; [[ per collegare un’altra entry; - [ ] per una cosa da fare; **grassetto**, *corsivo*, elenchi con “- ”." aria-label="Appunti" data-id="${esc(e.id)}">${esc(e.note)}</textarea>
     <div id="sklist" class="sklist">${skThumbs(e.note)}</div>${isNew?'':citedHtml(e.id)}${isNew?'':`<div class="nbwrap">${nbList(e.id).some(v=>v.n!==e.note)?`<button type="button" class="link small" data-a="nbopen" data-id="${esc(e.id)}">Versioni su questo dispositivo</button>`:''}${syncFor(e.id)?`<button type="button" class="link small" data-a="dbhist" data-id="${esc(e.id)}">Versioni su Dropbox</button>`:''}<div id="nbbox"></div></div>`}
@@ -1667,7 +1692,7 @@ function editEntry(e,withTime,pre,ph0){const isNew=!e,now=Date.now();
     <div class="row" style="margin-top:6px"><button type="button" class="ghost sm" data-a="sesadd">+ Sessione</button>${!isNew&&!run?`<button type="button" class="ghost sm" data-a="resume" data-id="${esc(e.id)}">▶ Riprendi ora</button>`:''}</div></div>
     <div class="grid2"><label>Ore previste<input name="pl" inputmode="decimal" value="${e.planned?esc(String(e.planned).replace('.',',')):''}" placeholder="es. 3 o 2,5"></label><label>Pianificata fino al<input type="date" name="pu" value="${esc(e.until||'')}"></label></div>
     ${fieldsForm(defs().entry,e.fields,'fe_')}
-    ${(()=>{const other=Object.entries(e.fields||{}).filter(([k])=>!defs().entry.some(d=>d.name===k));return other.length?`<p class="small mute edhint">Altre proprietà: ${other.map(([k,v])=>esc(k)+': '+esc(fstr(v))).join(' · ')}</p>`:''})()}
+    ${(()=>{const other=Object.entries(e.fields||{}).filter(([k])=>!defs().entry.some(d=>d.name===k)&&!(k==='fase'&&faseOn()&&phasesOf(proj(e.project)).some(f=>low(f.name)===low((e.fields||{}).fase))));return other.length?`<p class="small mute edhint">Altre proprietà: ${other.map(([k,v])=>esc(k)+': '+esc(fstr(v))).join(' · ')}</p>`:''})()}
     ${isNew?'':ctxHtml(dkey(e.at),{...e,start:e.at})}
    </details></div>`,
   f=>{let t0=f.d===dkey(e.at)&&f.h===hm(e.at)?e.at:new Date(f.d+'T'+f.h).getTime();if(isNaN(t0))return 'Data o ora non valida';
@@ -1693,6 +1718,10 @@ function editEntry(e,withTime,pre,ph0){const isNew=!e,now=Date.now();
     if(isNew&&docs[e.id])e={...e,id:newId(Date.now())}; // l'id è stato preso nel frattempo (per esempio da una entry arrivata da Dropbox)
     const cur=docs[e.id]||e;
     const ne={...cur,at:t0,title:!isNew&&f.t.trim()===(e.title||'')?cur.title:f.t.trim(),project:isph?'':!isNew&&f.p===(e.project||'')?cur.project:f.p,tags:!isNew&&JSON.stringify(tags)===JSON.stringify(e.tags||[])?cur.tags:tags,note:f.n.replace(/(\n[ \t]*-[ \t]*)+\s*$/,'').replace(/\s+$/,''),sessions:$('#tson').checked?ss:[],fields:readFields(defs().entry,f,'fe_',cur.fields)};
+    {// fase: tocca il campo solo se l'hai cambiata qui, o se cambiando progetto la fase scelta a mano non esiste più
+      const was=(e.fields||{}).fase,wasPh=was!=null&&phasesOf(proj(e.project)).find(x=>low(x.name)===low(was)),init=wasPh?wasPh.name:'',fl={...(ne.fields||{})};
+      if(f.fz!==undefined&&f.fz!==init){if(f.fz)fl.fase=f.fz;else delete fl.fase;ne.fields=fl}
+      else if(wasPh&&ne.project!==e.project&&!phasesOf(proj(ne.project)).some(x=>low(x.name)===low(was))){delete fl.fase;ne.fields=fl}}
     if(isph)ne.tipo='segnaposto';else if(ne.tipo==='segnaposto')delete ne.tipo;
     if(f.a.trim())ne.ambito=f.a.trim();else delete ne.ambito;
     if(ph>0)ne.planned=ph;else delete ne.planned;
@@ -1710,6 +1739,41 @@ function editPlan(date,o){o=o||{};
    <div class="row"><button>Salva</button><button type="button" class="ghost" data-a="close">Annulla</button></div>`,
   f=>{const h=parseFloat(String(f.h).replace(',','.'));if(!(h>0))return 'Indica le ore previste';const a=at(fromKey(f.d),f.o||'09:00');
     const e={id:newId(Date.now()),kind:'entry',at:a,sessions:[],title:f.t.trim(),project:f.p,tags:[],note:'',planned:h};if(f.u&&f.u>f.d)e.until=f.u;put(e)})}
+/* ---------- pagina del progetto: dati, fasi (con commessa e attività del WebTS), ore per fase, ultime entry ---------- */
+let pSel=(()=>{try{return sessionStorage.getItem('aika-psel')||''}catch(e){return ''}})();
+function setPSel(id){pSel=id||'';try{sessionStorage.setItem('aika-psel',pSel)}catch(e){}}
+const fdate=k=>k?fday(fromKey(k),{day:'numeric',month:'short',year:'numeric'}):'';
+const phPeriod=f=>f.from&&f.to?fdate(f.from)+' – '+fdate(f.to):f.from?'dal '+fdate(f.from):f.to?'fino al '+fdate(f.to):'sempre';
+function vProjPage(p){const ss=segs().filter(s=>s.project===p.id),ps=phasesOf(p),sorted=sortPhases(ps),tot=ss.reduce((a,s)=>a+dur(s),0);
+  const m0=new Date();m0.setDate(1);m0.setHours(0,0,0,0);const month=ss.filter(s=>s.start>=m0.getTime()).reduce((a,s)=>a+dur(s),0);
+  const byPh=new Map();let none=0;for(const s of ss){const f=phaseOf(s.e,s.start);if(f)byPh.set(f,(byPh.get(f)||0)+dur(s));else none+=dur(s)}
+  const today=ps.length?phaseFor(ps,dkey(Date.now())):null,recent=notes().filter(e=>e.project===p.id).sort((a,b)=>b.at-a.at).slice(0,15);
+  const meta=[p.client,p.code?'commessa '+p.code:'',ambitoOf({project:p.id,tags:[]}),p.archived?'archiviato':''].filter(Boolean);
+  return `<div class="pgtop"><button type="button" class="ghost sm" data-a="projback">${svgi('<path d="M15 5l-7 7 7 7"/>')} Progetti</button></div>
+  <h1 class="pgtitle"><span class="sw" style="background:${esc(p.color)}"></span>${esc(p.name)}</h1>
+  <p class="small mute pgmeta">${meta.map(esc).join(' · ')}</p>
+  <div class="row"><button type="button" class="ghost" data-a="projedit" data-id="${esc(p.id)}">Modifica il progetto</button><button type="button" class="ghost" data-a="dfproj" data-id="${esc(p.id)}">Apri nel diario</button></div>
+  <div class="pgstats"><div><b>${fdur(tot)}</b><span>in tutto</span></div><div><b>${fdur(month)}</b><span>questo mese</span></div>${ps.length?`<div><b>${today?esc(today.name):'—'}</b><span>fase di oggi</span></div>`:''}</div>
+  <h2>Fasi</h2>
+  <p class="small mute" style="max-width:68ch;margin-top:-4px">Ogni entry del progetto cade nella fase del suo giorno; nell’editor della entry puoi sceglierne un’altra a mano. Commessa e attività del WebTS (facoltative) portano le ore della fase nella sua riga del Report Prisma; il nome della fase finisce nella colonna Fase del Foglio ore UT.</p>
+  <div class="phlist">${sorted.map(f=>{const i=ps.indexOf(f);return `<div class="entry phrow${f===today?' now':''}" tabindex="0" data-a="phedit" data-id="${esc(p.id)}" data-i="${i}"><div><div class="ti">${esc(f.name)}${f===today?' <span class="phc">oggi</span>':''}</div><div class="small mute">${esc(phPeriod(f))}${f.code||f.act?' · WebTS: '+esc([f.code,f.act].filter(Boolean).join(' / ')):''}</div></div><div class="d"><span>${fdur(byPh.get(f)||0)}</span></div></div>`}).join('')||'<p class="small mute">Nessuna fase: le entry del progetto vanno tutte insieme.</p>'}
+  ${ps.length&&none?`<div class="entry phrow off"><div><div class="ti mute">Senza fase</div><div class="small mute">entry in giorni non coperti da nessuna fase</div></div><div class="d"><span>${fdur(none)}</span></div></div>`:''}</div>
+  <div class="row" style="margin-top:8px"><button type="button" data-a="phadd" data-id="${esc(p.id)}">+ Fase</button></div>
+  <h2>Ultime entry</h2>
+  <div class="pgrecent">${recent.map(e=>`<div class="entry" tabindex="0" data-a="edit" data-id="${esc(e.id)}" style="grid-template-columns:minmax(0,1fr) auto"><div><div class="ti">${esc(e.title||'Senza titolo')}</div><div class="small mute">${esc(fday(e.at,{weekday:'short',day:'numeric',month:'short',year:'numeric'}))}${phChip(e)?' · '+phChip(e):''}</div></div><div class="d"><span>${(e.sessions||[]).length?fdur(edur(e)):'appunto'}</span></div></div>`).join('')||'<p class="small mute">Ancora nessuna entry.</p>'}</div>`}
+function editPhase(pid,i){const p=docs[pid];if(!p)return;const ps=phasesOf(p),f=i!=null&&ps[i]?ps[i]:{name:'',from:'',to:'',code:'',act:''},isNew=!(i!=null&&ps[i]);
+  const last=sortPhases(ps).slice(-1)[0],sug=[...new Set([...((sett().ut||{}).fasi||[]),...UT_FASI])];
+  modal(`<h2>${isNew?'Nuova fase':'Fase'} · ${esc(p.name)}</h2>
+   <label>Nome<input name="n" list="phnames" value="${esc(f.name)}" required placeholder="Progettazione, Cantiere…"></label><datalist id="phnames">${sug.map(x=>`<option value="${esc(x)}">`).join('')}</datalist>
+   <div class="grid2"><label>Dal<input type="date" name="a" value="${esc(f.from||(isNew&&last&&last.to?dkey(addDays(fromKey(last.to),1)):''))}"></label><label>Al<input type="date" name="b" value="${esc(f.to)}"></label></div>
+   <p class="small mute" style="margin-top:-4px">Lascia vuoto per non mettere limiti. Se due fasi si sovrappongono vale quella iniziata più di recente.</p>
+   <label>Commessa WebTS<input name="c" value="${esc(f.code)}" placeholder="C26-0060 - SALESFORCE.COM ITALY…"></label>
+   <label>Attività WebTS<input name="t" value="${esc(f.act)}" placeholder="C1T150 CONSTRUCTION MANAGEMENT (se vuota: il nome della fase)"></label>
+   <div class="row" style="justify-content:space-between"><div class="row"><button>Salva</button><button type="button" class="ghost" data-a="close">Annulla</button></div>${isNew?'':`<button type="button" class="ghost" data-a="phdel" data-id="${esc(pid)}" data-i="${i}">Elimina</button>`}</div>`,
+  v=>{const n=v.n.trim();if(!n)return 'Serve un nome';if(ps.some((x,j)=>j!==i&&low(x.name)===low(n)))return 'C’è già una fase con questo nome';if(v.a&&v.b&&v.b<v.a)return 'La fine viene prima dell’inizio';
+    const nf={name:n,from:v.a||'',to:v.b||'',code:v.c.trim(),act:v.t.trim()},nps=isNew?[...ps,nf]:ps.map((x,j)=>j===i?nf:x);
+    if(!isNew&&f.name!==n)list('entry').forEach(e=>{if(e.project===pid&&(e.fields||{}).fase!=null&&low(e.fields.fase)===low(f.name))put({...e,fields:{...e.fields,fase:n}})});
+    put({...docs[pid],phases:nps})})}
 function editProj(p){modal(`<h2>Progetto</h2><label>Nome<input name="n" value="${esc(p.name)}" required></label><label>Commessa<input name="c" value="${esc(p.code||'')}"></label><label>Committente<input name="cl" value="${esc(p.client||'')}"></label>
    ${fieldsForm(defs().project,p.fields,'fp_')}
    <label>Ambito<input name="s" list="ambiti4" value="${esc(p.ambito||'lavoro')}"></label><datalist id="ambiti4">${knownAmbiti().map(a=>`<option value="${esc(a)}">`).join('')}</datalist>
@@ -1748,6 +1812,7 @@ const ALIAS={oggi:'tracker',memoria:'diario',percorsi:'diario',lavori:'progetti'
 const route=()=>{let h=location.hash.slice(1);h=ALIAS[h]||h;document.body.classList.remove('navopen');vAnim();
   if(h.startsWith('diario-')){if(openView(h.slice(7))){view='diario'}else{view='diario';dview='';}}
   else{if(h==='diario'&&dview){dview='';df=DF0()}view=V[h]?h:'tracker'}
+  if(view!=='progetti')setPSel('');
   render();window.scrollTo(0,0)};
 window.addEventListener('hashchange',route);
 
@@ -1830,7 +1895,11 @@ document.addEventListener('click',ev=>{const b=ev.target.closest('[data-a]');if(
    dcsv:()=>{const [a,b2]=range(),blob=new Blob(['\ufeff'+reportCsv()],{type:'text/csv'}),l=document.createElement('a');l.href=URL.createObjectURL(blob);l.download=`Aika report ${dkey(a)}_${dkey(b2-1)}.csv`;document.body.appendChild(l);l.click();setTimeout(()=>{URL.revokeObjectURL(l.href);l.remove()},2000)},
    rtog:()=>{const k=b.dataset.k;if(ropen.has(k))ropen.delete(k);else ropen.add(k);render()},
    rfil:()=>rFilterDialog(b.dataset.k),rclear:()=>{rfil.clients=[];rfil.projects=[];rfil.tags=[];rfil.ambiti=[];rfil.q='';ropen.clear();render()},
-   projedit:()=>editProj(docs[id]),projdel:()=>{const n=list('entry').filter(e=>e.project===id).length;if(n&&b.dataset.sure!=='1'){b.dataset.sure='1';b.textContent=n+' entry restano senza progetto: conferma';return}del(id);close()},
+   projedit:()=>editProj(docs[id]),projpage:()=>{setPSel(id);render();window.scrollTo(0,0)},projback:()=>{setPSel('');render()},
+   phadd:()=>editPhase(id,null),phedit:()=>editPhase(id,+b.dataset.i),phdel:()=>{const p=docs[id],i=+b.dataset.i,f=phasesOf(p)[i];if(!f)return;const n=list('entry').filter(e=>e.project===id&&(e.fields||{}).fase!=null&&low(e.fields.fase)===low(f.name)).length;
+     if(b.dataset.sure!=='1'){b.dataset.sure='1';b.textContent=n?`Elimina (${n} entry scelte a mano tornano automatiche)`:'Conferma';return}
+     list('entry').forEach(e=>{if(e.project===id&&(e.fields||{}).fase!=null&&low(e.fields.fase)===low(f.name)){const fl={...e.fields};delete fl.fase;put({...e,fields:fl})}});
+     close();put({...p,phases:phasesOf(p).filter((_,j)=>j!==i)})},projdel:()=>{const n=list('entry').filter(e=>e.project===id).length;if(n&&b.dataset.sure!=='1'){b.dataset.sure='1';b.textContent=n+' entry restano senza progetto: conferma';return}del(id);close()},
    zip:exportZip,toggl:togglDialog,imp:importDialog,pick:()=>pickFolder(false),move:()=>pickFolder(true),rescan:async()=>{await vault.rescan(true);render();status('File riletti.')},
    'sk-new':()=>{const pv=$('#box [name=p]'),sv=vaultOf(homeOf({kind:'entry',project:pv?pv.value:''}))||vault;let n=1;while(sv.assetPath(`${id} schizzo ${n}.svg`))n++;openSketch({vault:sv,baseName:`${id} schizzo ${n}`,onSaved:name=>insertEmbed(name)})},
    'sk-edit':()=>{const name=b.dataset.file,sv=[vault,...teams.map(t=>t.v)].find(v=>v&&v.assetPath(name));if(!sv){status('File non trovato nel vault: '+name);return}openSketch({vault:sv,file:name,onSaved:n=>{forgetAsset(n);document.querySelectorAll('img.sk').forEach(i=>{if(i.dataset.file===n){i.removeAttribute('src');delete i.dataset.l}});hydrate()}})},

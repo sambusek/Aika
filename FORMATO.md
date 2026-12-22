@@ -67,6 +67,7 @@ Tutti i campi sono facoltativi.
 | `pianificata` | ore previste: `3h`, `2h30`, `90m` o un numero. Una entry con `pianificata` compare nell'agenda; avviandola dal Planner, il tempo reale si registra nella stessa entry. |
 | `fino` | facoltativo, con `pianificata`: ultimo giorno (compreso) di una pianificazione che dura più giorni, come `2026-12-10`. Le ore previste si dividono in parti uguali tra i giorni feriali dell'intervallo (tra tutti i giorni, se cade solo nel fine settimana). |
 | `tipo` | `chiusura` per la chiusura della giornata; `segnaposto` per un blocco di tempo non lavorativo e senza progetto (pranzo, spostamento…): si vede nel tracker per capire i buchi della giornata, ma non conta in totali, report, diario e riepiloghi. |
+| `fase` | facoltativo: fase del progetto scelta a mano; senza, la fase si ricava dalla data (vedi `fasi:` dei progetti in `aika.md`) e non si scrive nel file. |
 | *altri campi* | campi personalizzati, per esempio `fase: cantiere` o `urgente: true` (vedi `campi:` in `aika.md`). Anche le proprietà aggiunte da altri programmi (per esempio `stato` o `aliases`) vengono lette come campi e conservate. |
 
 Il **testo sotto il frontmatter** è Markdown: Aika mostra `**grassetto**`, `*corsivo*`, `~~barrato~~` ed elenchi con `- `, oltre a `[[temi]]`, `#tag` e `![[schizzi]]`. Tutto il resto resta testo semplice, leggibile così com'è (e in Obsidian).
@@ -86,6 +87,13 @@ progetti:
     committente: Goldman Sachs
     città: Milano          # campo personalizzato dei progetti
     colore: "#2f6fde"
+    fasi:                  # facoltative: una entry del progetto cade nella fase del suo giorno
+      - nome: Progettazione
+        al: 2026-03-31     # dal/al facoltativi (inclusi); se due fasi si sovrappongono vale quella iniziata dopo
+        commessa: C26-0060 - SALESFORCE.COM ITALY   # commessa e attività del WebTS (facoltative): Report Prisma
+        attivita: C1T150 PROGETTAZIONE
+      - nome: Cantiere
+        dal: 2026-04-01
   - nome: Casa nuova
     ambito: privato
   - nome: Ullarc
@@ -206,6 +214,8 @@ riepilogo_claude:
 ```
 
 ## Report Prisma (`report_prisma:` in aika.md)
+
+Le fasi di un progetto con una `commessa` diventano da sole righe del Report Prisma (commessa e attività della fase, o il nome della fase se l’attività manca), se nessuna riga scritta a mano le prende già: in una riga si possono indicare anche `Progetto › Fase`, e un progetto indicato da solo prende le ore delle sue fasi che non stanno in altre righe. Nel Foglio ore UT la colonna Fase prende il nome della fase del progetto.
 
 Il pulsante «Report Prisma» nel Report scarica un foglio Excel del mese nello stile del WebTS: una riga per commessa, sotto le sue attività, una colonna per giorno, il totale per riga e per giorno. Ogni riga dice in quale commessa e attività confluiscono le ore di uno o più progetti di Aika (per nome). Le righe con lo stesso testo di `commessa` stanno nello stesso gruppo. Una riga può avere anche solo `progetti`: l'attività diventa il nome dei progetti. Il `completamento` (facoltativo) aggiunge una riga che porta ogni giorno feriale, e ogni giorno con ore, a `ore_giorno`. `arrotonda`: `ora` (predefinito), `mezz` o `no`.
 

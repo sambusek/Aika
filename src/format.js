@@ -63,7 +63,7 @@ export function writeMd(fm, body) {
   YAML.visit(doc, {
     Pair(_, pair) {
       if (!YAML.isScalar(pair.key) || !YAML.isSeq(pair.value)) return;
-      if (FLOW.includes(pair.key.value) || (pair.key.value === 'progetti' && pair.value.items.every(i => YAML.isScalar(i)))) pair.value.flow = true;
+      if ((FLOW.includes(pair.key.value) || pair.key.value === 'progetti') && pair.value.items.every(i => YAML.isScalar(i))) pair.value.flow = true;
       if (pair.key.value === 'sessioni') pair.value.items.forEach(it => { if (YAML.isSeq(it)) it.flow = true; });
     },
   });
@@ -129,7 +129,11 @@ export function renderEntry(e, projectName, extra = {}) {
 // ---------- configurazione (aika.md) ----------
 export const DEFAULT_CONTEXTS = { completo: { hide: [] }, lavoro: { hide: ['privato'] } };
 const CONFIG_BODY = '# Configurazione di Aika\n\nProgetti, regole, contesti, fasce protette e budget delle ore. Puoi modificare questo file anche a mano; qui sotto puoi annotare perché hai fatto certe scelte: Aika non tocca questo testo.\n';
-export const PROJECT_KEYS = ['nome', 'commessa', 'committente', 'colore', 'ambito', 'archiviato'];
+export const PROJECT_KEYS = ['nome', 'commessa', 'committente', 'colore', 'ambito', 'archiviato', 'fasi'];
+const dstr = v => v instanceof Date ? v.toISOString().slice(0, 10) : v != null && v !== '' ? String(v).trim() : '';
+// fasi di un progetto: nome, periodo (dal/al, facoltativi), commessa e attività del WebTS (facoltative)
+export const parsePhases = a => (Array.isArray(a) ? a : []).filter(f => f && f.nome != null && String(f.nome).trim()).map(f => ({ name: String(f.nome).trim(), from: dstr(f.dal), to: dstr(f.al), code: f.commessa != null ? String(f.commessa).trim() : '', act: f.attivita != null ? String(f.attivita).trim() : '' }));
+export const renderPhases = ps => ps && ps.length ? ps.map(f => ({ nome: f.name, dal: f.from || undefined, al: f.to || undefined, commessa: f.code || undefined, attivita: f.act || undefined })) : undefined;
 export const FIELD_TYPES = ['testo', 'numero', 'data', 'scelta', 'sì/no'];
 const parseDefs = l => (Array.isArray(l) ? l : []).map(d => d && d.nome ? { name: String(d.nome).trim(), type: FIELD_TYPES.includes(d.tipo) ? d.tipo : 'testo', options: list(d.opzioni) } : null).filter(Boolean);
 const renderDefs = l => (l || []).map(d => clean({ nome: d.name, tipo: d.type !== 'testo' ? d.type : undefined, opzioni: d.type === 'scelta' ? d.options : undefined }));
@@ -138,7 +142,7 @@ export function parseConfig(fm, body, newId) {
   for (const p of Array.isArray(fm.progetti) ? fm.progetti : []) {
     if (!p || !p.nome) continue;
     const fields = {}; for (const [k, v] of Object.entries(p)) if (!PROJECT_KEYS.includes(k) && v !== null && v !== undefined) fields[k] = v;
-    projects.push({ id: newId('p'), kind: 'project', name: String(p.nome).trim(), code: p.commessa != null ? String(p.commessa) : '', client: p.committente != null ? String(p.committente) : '', color: /^#[0-9a-f]{3,8}$/i.test(p.colore) ? p.colore : '', ambito: p.ambito ? String(p.ambito).trim() : 'lavoro', archived: !!p.archiviato, fields });
+    projects.push({ id: newId('p'), kind: 'project', name: String(p.nome).trim(), code: p.commessa != null ? String(p.commessa) : '', client: p.committente != null ? String(p.committente) : '', color: /^#[0-9a-f]{3,8}$/i.test(p.colore) ? p.colore : '', ambito: p.ambito ? String(p.ambito).trim() : 'lavoro', archived: !!p.archiviato, fields, ...(Array.isArray(p.fasi) && p.fasi.length ? { phases: parsePhases(p.fasi) } : {}) });
   }
   const byName = n => { const p = projects.find(x => x.name.toLowerCase() === String(n || '').toLowerCase()); return p ? p.id : ''; };
   (Array.isArray(fm.fasce_protette) ? fm.fasce_protette : []).forEach(s => {
@@ -193,7 +197,7 @@ export function renderConfig(docs, body, extra = {}) {
   const st = docs.settings || { cap: 35, awake: 17, goals: {}, rules: [], contexts: DEFAULT_CONTEXTS };
   const fm = {
     tipo: 'configurazione',
-    progetti: projects.map(p => ({ nome: p.name, commessa: p.code || undefined, committente: p.client || undefined, ...Object.fromEntries(Object.entries(p.fields || {}).filter(([k]) => !PROJECT_KEYS.includes(k))), colore: p.color || undefined, ambito: p.ambito && p.ambito !== 'lavoro' ? p.ambito : undefined, archiviato: p.archived || undefined })),
+    progetti: projects.map(p => ({ nome: p.name, commessa: p.code || undefined, committente: p.client || undefined, ...Object.fromEntries(Object.entries(p.fields || {}).filter(([k]) => !PROJECT_KEYS.includes(k))), colore: p.color || undefined, ambito: p.ambito && p.ambito !== 'lavoro' ? p.ambito : undefined, archiviato: p.archived || undefined, fasi: renderPhases(p.phases) })),
     campi: (st.defs && (st.defs.project.length || st.defs.entry.length)) ? clean({ progetti: renderDefs(st.defs.project), entry: renderDefs(st.defs.entry) }) : undefined,
     regole: (st.rules || []).map(r => ({ se: clean({ progetto: r.project || undefined, tag: r.tag || undefined, campo: r.field || undefined, valore: r.field ? r.value : undefined }), allora: { ambito: r.ambito } })),
     contesti: Object.fromEntries(Object.entries(st.contexts || DEFAULT_CONTEXTS).map(([k, v]) => [k, clean({ nascondi: v.hide && v.hide.length ? v.hide : undefined, vault: v.vaults && v.vaults.length ? v.vaults : undefined, committenti: v.clients && v.clients.length ? v.clients : undefined, progetti: v.projects && v.projects.length ? v.projects : undefined })])),

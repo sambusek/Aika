@@ -43,3 +43,11 @@ test('foglio ore UT: il file Excel generato si rilegge, e dal foglio della perso
   assert.ok(w.known.has(utKey(12, 15, 'Marsh', 'Tavole arredo')));
   assert.equal(new Date(w.last).getDate(), 15);
 });
+
+test('foglio ore UT: la fase del progetto vince sui ricordi e sugli abbinamenti; fasi diverse fanno righe diverse', () => {
+  const rows = utRows({ sessions: [
+    { start: T(14, 9), end: T(14, 11), project: 'Salesforce', title: 'Riunione interna PCSA', fase: 'Cantiere' },
+    { start: T(14, 14), end: T(14, 15), project: 'Salesforce', title: 'Riunione interna PCSA', fase: 'Snaglist' },
+  ], from: T(1, 0), to: T(31, 0), cfg: { map: { Salesforce: { ut: 'Salesforce', fase: 'Progettazione' } } }, mem: { 'riunione interna pcsa': { p: 'Salesforce', f: 'Preconstruction services', a: 'Riunione' } } });
+  assert.deepEqual(rows.map(r => [r.progetto, r.ore, r.fase]), [['Salesforce', 2, 'Cantiere'], ['Salesforce', 1, 'Snaglist']]);
+});

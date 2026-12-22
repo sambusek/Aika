@@ -468,3 +468,14 @@ test('rilettura rapida: dopo una completa si rileggono solo i file toccati (scri
   await v.rescan(true);
   assert.equal(docs['261201-100000'].title, 'A cambiato', 'la rilettura completa vede tutto');
 });
+
+test('fasi dei progetti in aika.md: nome, periodo, commessa e attività; si riscrivono come elenco a blocchi', async () => {
+  const root = new FakeDir();
+  await put(root, 'aika.md', '---\nprogetti:\n  - nome: Salesforce\n    committente: Il Prisma\n    fasi:\n      - nome: Progettazione\n        al: 2026-03-31\n        commessa: C26-0060\n        attivita: C1T150 PROGETTAZIONE\n      - nome: Cantiere\n        dal: 2026-04-01\n---\n');
+  const docs = {}, v = new Vault(root, docs); await v.load();
+  const p = Object.values(docs).find(o => o.kind === 'project');
+  assert.deepEqual(p.phases, [{ name: 'Progettazione', from: '', to: '2026-03-31', code: 'C26-0060', act: 'C1T150 PROGETTAZIONE' }, { name: 'Cantiere', from: '2026-04-01', to: '', code: '', act: '' }]);
+  assert.equal(p.fields.fasi, undefined);
+  docs[p.id] = { ...p, phases: [...p.phases, { name: 'Snaglist', from: '2026-09-01', to: '', code: '', act: '' }] }; v.save(docs[p.id]); await v.flush();
+  assert.match(await get(root, 'aika.md'), /    fasi:\n      - nome: Progettazione\n        al: 2026-03-31\n        commessa: C26-0060\n        attivita: C1T150 PROGETTAZIONE\n      - nome: Cantiere\n        dal: 2026-04-01\n      - nome: Snaglist\n        dal: 2026-09-01\n/);
+});

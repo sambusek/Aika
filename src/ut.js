@@ -27,16 +27,16 @@ export const guessAttivita = title => { for (const [re, a] of GUESS) if (re.test
 
 export function roundUT(h, how) { return how === 'mezz' ? Math.round(h * 2) / 2 : how === 'no' ? Math.round(h * 100) / 100 : Math.round(h); }
 
-// sessions: [{ start, end, project (nome Aika), title }]; from/to: ms (to escluso)
+// sessions: [{ start, end, project (nome Aika), title, fase (fase del progetto, facoltativa: vince sulle altre scelte) }]; from/to: ms (to escluso)
 // cfg: { round, map: { nomeProgettoAika: { ut, fase, attivita } } }; mem: ricordi per titolo { titolo: { p, f, a } }
 // known: Set di utKey già presenti nel foglio
 export function utRows({ sessions, from, to, cfg = {}, mem = {}, known = new Set(), commesse = [] }) {
   const groups = new Map();
   for (const s of sessions) {
     if (!s.end || s.start < from || s.start >= to) continue;
-    const d = new Date(s.start), k = [d.getFullYear(), d.getMonth(), d.getDate(), low(s.project), low(s.title)].join('|');
+    const d = new Date(s.start), k = [d.getFullYear(), d.getMonth(), d.getDate(), low(s.project), low(s.title), low(s.fase)].join('|');
     let g = groups.get(k);
-    if (!g) groups.set(k, g = { d: new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime(), first: s.start, aika: s.project || '', title: String(s.title || '').trim(), ms: 0 });
+    if (!g) groups.set(k, g = { d: new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime(), first: s.start, aika: s.project || '', title: String(s.title || '').trim(), fase: s.fase || '', ms: 0 });
     g.ms += s.end - s.start; g.first = Math.min(g.first, s.start);
   }
   const map = cfg.map || {}, cl = new Map(commesse.map(c => [low(c), c]));
@@ -44,7 +44,7 @@ export function utRows({ sessions, from, to, cfg = {}, mem = {}, known = new Set
     const m = map[g.aika] || map[low(g.aika)] || {}, r = mem[low(g.title)] || {}, d = new Date(g.d);
     const progetto = r.p || m.ut || cl.get(low(g.aika)) || (commesse.length ? '' : g.aika);
     const ore = roundUT(g.ms / 3600000, cfg.round || 'ora');
-    const row = { mese: d.getMonth() + 1, giorno: d.getDate(), progetto, ore, fase: r.f || m.fase || '', attivita: r.a || guessAttivita(g.title) || m.attivita || '', spec: g.title, aika: g.aika, h: g.ms / 3600000, d: g.d };
+    const row = { mese: d.getMonth() + 1, giorno: d.getDate(), progetto, ore, fase: g.fase || r.f || m.fase || '', attivita: r.a || guessAttivita(g.title) || m.attivita || '', spec: g.title, aika: g.aika, h: g.ms / 3600000, d: g.d };
     row.gia = known.has(utKey(row.mese, row.giorno, row.progetto, row.spec));
     return row;
   });
