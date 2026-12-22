@@ -35,7 +35,7 @@ Stiamo dividendo `src/main.js` in moduli ES. Finché questa sezione c'è valgono
    3. ~~formattazione di `src/main.js`~~ (fatto: Prettier, `.prettierrc.json`, `npm run format`; il pacchetto compilato è risultato identico byte per byte). I file della UI si tengono formattati: `npm run format` prima di ogni commit.
    4. ~~stato condiviso `src/ui/state.js`~~ (fatto: `$`, `docs`, `vault`, `mode`, `ready`, `view`, `day`, `wk`, `ctx`, `who`, `VER`, `list`, `memo`, `sett`, `status`, `NOP`, `proj`; le variabili si leggono importandole e si cambiano **solo** con `setv('nome', valore)` e `bump()` al posto di `VER++` (un import non si può riassegnare); registro `ui` con `render`, `put`, `del`, che i moduli delle viste chiamano come `ui.render()` ecc.)
    5. ~~Impostazioni `src/ui/impostazioni.js`~~ (fatto: `vImpostazioni` e le sue sezioni `dbxLine`, `folderSection`, `nbSection`, `dumpSection`, `cmdSection`, `plumbSection`, `teamSection`; ciò che vive ancora in main.js arriva con `initImpostazioni(deps)`, le variabili che cambiano come getter, lette in cima a ogni funzione con `const { … } = D;`. Le azioni dei pulsanti restano per ora nella mappa `act` di main.js.) **Schema per i passi successivi:** stesso metodo `initX(deps)`.
-   6. Report `src/ui/report.js`
+   6. ~~Report `src/ui/report.js`~~ (fatto: `vReport`, filtri, grafici, tabella, stampa/PDF, `reportMd`/`reportCsv`, stato `rp`/`rpx`/`ropen`/`rfil`, `range`, `reportData`, `group`; dipendenze con `initReport(deps)`. `gby` resta in main.js perché serve anche ai colori del tracker. Report Prisma e Foglio ore UT restano per ora in main.js: si possono spostare in un passo a parte.)
    7. Equilibrio `src/ui/equilibrio.js`
    8. Diario `src/ui/diario.js`
    9. Planner e Track & Plan `src/ui/planner.js`

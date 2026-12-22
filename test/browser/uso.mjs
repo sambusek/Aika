@@ -146,3 +146,15 @@ test('contesto «lavoro»: nasconde le entry private, «completo» le rimostra',
   assert.match(await p.$eval('#view', x => x.innerText), /Idraulico casa nuova/);
   return p;
 });
+
+test('report: ore del periodo, raggruppamento e scaricamento CSV', async () => {
+  const p = await fresh(); await withData(p);
+  await p.goto(URL + '/#report'); await p.waitForTimeout(500);
+  const t = await p.$eval('#view', x => x.innerText);
+  assert.match(t, /Salesforce/); assert.match(t, /Marsh/); assert.match(t, /3h00|3:00/);
+  await p.selectOption('#rby', 'committente').catch(() => {}); await p.waitForTimeout(300);
+  const [dl] = await Promise.all([p.waitForEvent('download', { timeout: 5000 }), p.click('[data-a=dcsv]')]);
+  const csv = await (await import('node:fs/promises')).readFile(await dl.path(), 'utf8');
+  assert.match(csv, /Sopralluogo cantiere/); assert.match(csv, /Tavole arredo/);
+  return p;
+});
