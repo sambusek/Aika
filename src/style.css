@@ -847,3 +847,9 @@ html{-webkit-tap-highlight-color:transparent}
 .tiride.on{border-color:var(--ink);box-shadow:inset 0 0 0 7px transparent}.tiride.on::after{content:"";position:absolute;inset:8px;border-radius:50%;background:var(--sw);border:2px solid var(--bg)}
 .tiride input[type=color]{position:absolute;inset:0;width:100%;height:100%;min-height:0;opacity:0;cursor:pointer;padding:0;border:0}
 .tints .tclear{width:auto;min-height:30px;height:30px;padding:0 10px;border-radius:15px;background:transparent;color:var(--mute);border:1px solid var(--line);font-size:16px}
+/* avviso «Annulla» dopo uno spostamento nel calendario */
+#undot{position:fixed;left:50%;bottom:calc(18px + env(safe-area-inset-bottom));transform:translateX(-50%);z-index:60;display:flex;align-items:center;gap:14px;max-width:calc(100vw - 24px);padding:8px 8px 8px 16px;border-radius:var(--rad);background:var(--ink);color:var(--bg);box-shadow:0 8px 24px rgb(0 0 0/.25);font-size:14.5px}
+#undot[hidden]{display:none}
+#undot span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#undot button{min-height:34px;height:34px;padding:0 14px;background:transparent;color:var(--bg);border:1px solid color-mix(in srgb,var(--bg) 45%,transparent);font-weight:600;flex:none}
+@media (prefers-reduced-motion:no-preference){#undot:not([hidden]){animation:undoin .18s ease-out}@keyframes undoin{from{opacity:0;transform:translate(-50%,8px)}to{opacity:1;transform:translate(-50%,0)}}}

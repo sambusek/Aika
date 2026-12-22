@@ -699,6 +699,11 @@ function tkScrollTo(sc){const ds=tkDays(),now=Date.now(),a=ds[0],b=addDays(ds[ds
 /* trascinare nel calendario: spostare un blocco (anche su un altro giorno), allungarlo o accorciarlo, disegnarne uno nuovo.
    Col mouse si trascina subito; col dito o col pennino si tiene premuto un attimo. */
 let drag=null,dragEnd=0;
+const HOLD=550,DEAD=12; // col dito: pressione lunga per prendere un blocco, poi almeno 12 px di spostamento
+// dopo uno spostamento o un allungamento: avviso in basso con «Annulla» per qualche secondo
+let undoPrev=null,undoT=0;
+function undoToast(msg,prev){undoPrev=prev;let el=$('#undot');if(!el){el=document.createElement('div');el.id='undot';el.setAttribute('role','status');document.body.appendChild(el)}
+  el.innerHTML=`<span>${esc(msg)}</span><button type="button" data-a="undo">Annulla</button>`;el.hidden=false;clearTimeout(undoT);undoT=setTimeout(()=>{el.hidden=true;undoPrev=null},7000)}
 const SNAP=5*60000,snap=(t,s)=>Math.round(t/(s||SNAP))*(s||SNAP);
 const colT=(col,y)=>+col.dataset.t0+(y-col.getBoundingClientRect().top)/PXH*H;
 document.addEventListener('pointerdown',ev=>{
@@ -708,13 +713,16 @@ document.addEventListener('pointerdown',ev=>{
   if(blk){if(blk.classList.contains('plan')||blk.dataset.i==='')return;const e=docs[blk.dataset.id],i=+blk.dataset.i,s=e&&(e.sessions||[])[i];if(!s)return;
     const kind=ev.target.closest('.rs')?'resize':'move';if(kind==='resize'&&!s[1])return;
     drag={kind,id:e.id,i,s0:s[0],s1:s[1],x0:ev.clientX,y0:ev.clientY,el:blk,col,top0:parseFloat(blk.style.top),h0:parseFloat(blk.style.height),touch:ev.pointerType!=='mouse',live:false};
-    if(kind==='resize'){drag.live=true;blk.classList.add('drag');ev.preventDefault()}
-    else if(drag.touch)drag.timer=setTimeout(()=>{if(drag&&!drag.live){drag.live=true;blk.classList.add('drag');buzz(25)}},380);
+    if(!drag.touch){if(kind==='resize'){drag.live=true;blk.classList.add('drag');ev.preventDefault()}}
+    else drag.timer=setTimeout(()=>{if(drag&&!drag.live){drag.live=true;blk.classList.add('drag');buzz(25)}},HOLD);
     return}
   drag={kind:'new',col,x0:ev.clientX,y0:ev.clientY,a:snap(colT(col,ev.clientY),15*60000),touch:ev.pointerType!=='mouse',live:false}});
 document.addEventListener('pointermove',ev=>{const d=drag;if(!d)return;const dx=ev.clientX-d.x0,dy=ev.clientY-d.y0;
   if(!d.live){if(Math.abs(dx)<5&&Math.abs(dy)<5)return;if(d.touch){clearTimeout(d.timer);drag=null;return}d.live=true;if(d.el)d.el.classList.add('drag')}
-  ev.preventDefault();const dt=dy/PXH*H;
+  ev.preventDefault();
+  // col dito, dopo la pressione lunga, serve uno spostamento deciso prima di cambiare qualcosa (un tremolio non sposta)
+  if(d.touch&&!d.moved){if(Math.abs(dx)<DEAD&&Math.abs(dy)<DEAD)return;d.moved=true}
+  const dt=dy/PXH*H;
   if(d.kind==='move'){const cols=[...document.querySelectorAll('.tkcol')],c0=cols.indexOf(d.col);let ci=cols.findIndex(c=>{const r=c.getBoundingClientRect();return ev.clientX>=r.left&&ev.clientX<r.right});if(ci<0)ci=c0+(d.dd||0);
     d.dd=ci-c0;const sh=snap(dt);d.na=addDays(d.s0,d.dd)+sh;d.nb=d.s1?addDays(d.s1,d.dd)+sh:null;
     if(d.el.parentNode!==cols[ci])cols[ci].appendChild(d.el);d.el.style.top=(d.top0+sh/H*PXH)+'px';
@@ -734,11 +742,11 @@ document.addEventListener('pointerup',()=>{const d=drag;if(!d)return;drag=null;c
   if(!d.live){if(d.kind==='new'){dragEnd=Date.now();editEntry(null,true,{start:d.a,end:d.a+30*60000})}return}
   dragEnd=Date.now();
   if(d.kind==='new'){d.g&&d.g.remove();editEntry(null,true,{start:d.lo,end:d.hi});return}
-  const e=docs[d.id];if(!e){render();return}
+  const e=docs[d.id];if(!e||(d.touch&&!d.moved)){render();return}
   const na=d.kind==='move'?d.na:d.s0,nb=d.kind==='move'?d.nb:d.nb;
   if(na==null||(na===d.s0&&nb===d.s1)){render();return}
   const ss=e.sessions.map((s,j)=>j===d.i?[na,s[1]?nb:null]:s);
-  put({...e,sessions:ss,...(d.i===0||Math.floor(e.at/60000)===Math.floor(d.s0/60000)?{at:Math.min(...ss.map(x=>x[0]))}:{})});status(`Spostato: ${hm(na)}–${nb?hm(nb):'in corso'}${dkey(na)!==dkey(d.s0)?' di '+fday(na):''}.`)});
+  put({...e,sessions:ss,...(d.i===0||Math.floor(e.at/60000)===Math.floor(d.s0/60000)?{at:Math.min(...ss.map(x=>x[0]))}:{})});undoToast(`${d.kind==='resize'?'Nuova fine':'Spostato'}: ${hm(na)}–${nb?hm(nb):'in corso'}${dkey(na)!==dkey(d.s0)?' di '+fday(na):''}`,e)});
 document.addEventListener('pointercancel',()=>{if(!drag)return;const d=drag;drag=null;clearTimeout(d.timer);if(d.live){d.g&&d.g.remove();render()}});
 // dopo un trascinamento il clic non apre la entry
 document.addEventListener('click',ev=>{if(Date.now()-dragEnd<350&&ev.target.closest('.tkcol')){ev.stopPropagation();ev.preventDefault()}},true);
@@ -812,12 +820,13 @@ document.addEventListener('pointerdown',ev=>{if(view!=='planner'||ev.button>0||p
   const track=ev.target.closest('.pbody .ptrack');if(!track)return;const bar=ev.target.closest('.pbar'),ds=pRange();
   if(bar){const e=docs[bar.dataset.id];if(!e)return;const kind=ev.target.closest('.prs')?'resize':'move';
     pdrag={kind,e,bar,track,x0:ev.clientX,y0:ev.clientY,d0:pDayAt(track,ev.clientX),l0:bar.style.left,w0:bar.style.width,touch:ev.pointerType!=='mouse',live:kind==='resize'};
-    if(kind==='resize'){bar.classList.add('drag');ev.preventDefault()}else if(pdrag.touch)pdrag.timer=setTimeout(()=>{if(pdrag&&!pdrag.live){pdrag.live=true;bar.classList.add('drag');buzz(25)}},380);
+    if(pdrag.touch){pdrag.live=false;pdrag.timer=setTimeout(()=>{if(pdrag&&!pdrag.live){pdrag.live=true;bar.classList.add('drag');buzz(25)}},HOLD)}else if(kind==='resize'){bar.classList.add('drag');ev.preventDefault()}
     return}
   pdrag={kind:'new',track,pid:track.dataset.p,x0:ev.clientX,y0:ev.clientY,d0:pDayAt(track,ev.clientX),touch:ev.pointerType!=='mouse',live:false}});
 document.addEventListener('pointermove',ev=>{const d=pdrag;if(!d)return;
   if(!d.live){if(Math.abs(ev.clientX-d.x0)<5&&Math.abs(ev.clientY-d.y0)<5)return;if(d.touch){clearTimeout(d.timer);pdrag=null;return}d.live=true;d.bar&&d.bar.classList.add('drag')}
-  ev.preventDefault();const ds=pRange(),D=ds.length,di=pDayAt(d.track,ev.clientX);d.dd=di-d.d0;
+  ev.preventDefault();if(d.touch&&!d.moved){if(Math.abs(ev.clientX-d.x0)<DEAD&&Math.abs(ev.clientY-d.y0)<DEAD)return;d.moved=true}
+  const ds=pRange(),D=ds.length,di=pDayAt(d.track,ev.clientX);d.dd=di-d.d0;
   if(d.kind==='move'){d.bar.style.left=`calc(${d.l0} + ${d.dd*100/D}%)`;d.bar.querySelector('.pt').textContent=(d.e.title||proj(d.e.project).name)+' → '+fday(addDays(fromKey(dkey(d.e.at)),d.dd),{day:'numeric',month:'short'})}
   else if(d.kind==='resize'){const s=dkey(d.e.at),u=d.e.until&&d.e.until>=s?d.e.until:s,nu=dkey(addDays(fromKey(u),d.dd));d.nu=nu<s?s:nu;
     const i0=Math.max(0,dayIdx(ds,s)),i1=Math.min(D-1,dayIdx(ds,d.nu));d.bar.style.width=`calc(${(i1-i0+1)*100/D}% - 4px)`;d.bar.querySelector('.pt').textContent=(d.e.title||proj(d.e.project).name)+' → '+fday(fromKey(d.nu),{day:'numeric',month:'short'})}
@@ -830,8 +839,8 @@ document.addEventListener('pointerup',()=>{const d=pdrag;if(!d)return;pdrag=null
   const e=docs[d.e.id];if(!e||!d.dd){render();return}
   if(d.kind==='move'){const at2=addDays(e.at,d.dd),ne={...e,at:at2};if(e.until)ne.until=dkey(addDays(fromKey(e.until),d.dd));
     if((e.sessions||[]).length&&!window.confirm('Questa entry ha già del tempo registrato: sposto solo la pianificazione (il tempo registrato resta dov’è)?')){render();return}
-    put(ne);status('Pianificazione spostata al '+fday(at2,{day:'numeric',month:'long'})+'.')}
-  else{const ne={...e};if(d.nu===dkey(e.at))delete ne.until;else ne.until=d.nu;put(ne);status('Fino al '+fday(fromKey(d.nu),{day:'numeric',month:'long'})+'.')}});
+    put(ne);undoToast('Pianificazione spostata al '+fday(at2,{day:'numeric',month:'long'}),e)}
+  else{const ne={...e};if(d.nu===dkey(e.at))delete ne.until;else ne.until=d.nu;put(ne);undoToast('Fino al '+fday(fromKey(d.nu),{day:'numeric',month:'long'}),e)}});
 document.addEventListener('pointercancel',()=>{if(!pdrag)return;const d=pdrag;pdrag=null;clearTimeout(d.timer);if(d.live){d.g&&d.g.remove();render()}});
 document.addEventListener('click',ev=>{if(Date.now()-dragEnd<350&&ev.target.closest('.pbody')){ev.stopPropagation();ev.preventDefault()}},true);
 
@@ -1848,7 +1857,8 @@ document.addEventListener('click',ev=>{const b=ev.target.closest('[data-a]');if(
    exclose:()=>{exSetId('');render()},
    ribbon:()=>{const r=!document.body.classList.contains('ribbon');document.body.classList.toggle('ribbon',r);lsSet('aika-nav',r?'ribbon':'full')},
    qopen:()=>palOpen('q'),popen:()=>palOpen('p'),palgo:()=>palRun(+b.dataset.i),dbhist:()=>dbHist(b.dataset.id),dbprops:()=>{const row=b.closest('.nbv'),en=row&&row._en,id=b.dataset.id,cur=docs[id];if(!en||!cur)return;const t=$('#nt');
-     const keep=t?t.value:cur.note;close();put({...cur,at:en.at,title:en.title,project:en.project,sessions:en.sessions,tags:en.tags,...(en.ambito?{ambito:en.ambito}:{}),note:keep});editEntry(docs[id]);status('Titolo, progetto e orari ripristinati dalla versione su Dropbox; gli appunti sono quelli di adesso.')},dbrev:()=>dbRev(b.dataset.id,b.dataset.rev,b.closest('.nbv')),dbrest:()=>{const row=b.closest('.nbv'),t=$('#nt');if(!row||!t)return;const id=t.dataset.id;if(t.value.trim())nbKeep(id,t.value,true);t.value=row.dataset.note||'';t.dispatchEvent(new Event('input',{bubbles:true}));$('#nbbox').innerHTML='';status('Appunti ripristinati dalla versione su Dropbox.')},nbrest:()=>{const now=($('#nt')||{}).value||'',v=nbList(b.dataset.id).filter(x=>x.n!==now)[+b.dataset.i],t=$('#nt');if(!v||!t)return;if(now.trim())nbKeep(b.dataset.id,now,true);t.value=v.n;t.dispatchEvent(new Event('input',{bubbles:true}));$('#nbbox').innerHTML='';status('Appunti ripristinati nell’editor: torna indietro per salvarli.')},cfopen:()=>cfOpen(b.dataset.p),cfkeep:async()=>{const f=$('#box'),p=f.dataset.cf;close();await cfDone(p,b.dataset.v==='b'?f.dataset.cfb||null:null)},cclean:async()=>{const r=await vault.cleanConflicts();render();status(r.removed?`Eliminate ${r.removed} copie uguali all’originale${r.left?`; ne restano ${r.left} con differenze da controllare`:''}.`:'Nessuna copia è uguale all’originale: vanno controllate a mano.')},ppopen:()=>{const w=b.closest('.pp');if(ppCur&&ppCur.wrap===w)ppClose();else ppOpen(w)},rpop:()=>{if(rpop)rCommit();rpop=!rpop;render();if(rpop)setTimeout(()=>{const i=$('#rstart');i&&i.focus()},0)},rback:()=>{const r=running();if(r){const base=rDraftTime()??r.start;rDraft=null;setRunStart(base-(+b.dataset.v)*60000)}render()},md:()=>{const t=b.closest('form,label,div').querySelector('textarea')||$('#nt');if(t)mdApply(t,b.dataset.v)},skin:()=>{setSkin(b.dataset.v);render()},buzztest:()=>{if(!('vibrate' in navigator)){status('Questo browser non permette alle app web di far vibrare il telefono.');return}
+     const keep=t?t.value:cur.note;close();put({...cur,at:en.at,title:en.title,project:en.project,sessions:en.sessions,tags:en.tags,...(en.ambito?{ambito:en.ambito}:{}),note:keep});editEntry(docs[id]);status('Titolo, progetto e orari ripristinati dalla versione su Dropbox; gli appunti sono quelli di adesso.')},dbrev:()=>dbRev(b.dataset.id,b.dataset.rev,b.closest('.nbv')),dbrest:()=>{const row=b.closest('.nbv'),t=$('#nt');if(!row||!t)return;const id=t.dataset.id;if(t.value.trim())nbKeep(id,t.value,true);t.value=row.dataset.note||'';t.dispatchEvent(new Event('input',{bubbles:true}));$('#nbbox').innerHTML='';status('Appunti ripristinati dalla versione su Dropbox.')},nbrest:()=>{const now=($('#nt')||{}).value||'',v=nbList(b.dataset.id).filter(x=>x.n!==now)[+b.dataset.i],t=$('#nt');if(!v||!t)return;if(now.trim())nbKeep(b.dataset.id,now,true);t.value=v.n;t.dispatchEvent(new Event('input',{bubbles:true}));$('#nbbox').innerHTML='';status('Appunti ripristinati nell’editor: torna indietro per salvarli.')},cfopen:()=>cfOpen(b.dataset.p),cfkeep:async()=>{const f=$('#box'),p=f.dataset.cf;close();await cfDone(p,b.dataset.v==='b'?f.dataset.cfb||null:null)},cclean:async()=>{const r=await vault.cleanConflicts();render();status(r.removed?`Eliminate ${r.removed} copie uguali all’originale${r.left?`; ne restano ${r.left} con differenze da controllare`:''}.`:'Nessuna copia è uguale all’originale: vanno controllate a mano.')},ppopen:()=>{const w=b.closest('.pp');if(ppCur&&ppCur.wrap===w)ppClose();else ppOpen(w)},rpop:()=>{if(rpop)rCommit();rpop=!rpop;render();if(rpop)setTimeout(()=>{const i=$('#rstart');i&&i.focus()},0)},rback:()=>{const r=running();if(r){const base=rDraftTime()??r.start;rDraft=null;setRunStart(base-(+b.dataset.v)*60000)}render()},md:()=>{const t=b.closest('form,label,div').querySelector('textarea')||$('#nt');if(t)mdApply(t,b.dataset.v)},skin:()=>{setSkin(b.dataset.v);render()},undo:()=>{const p=undoPrev;undoPrev=null;const el=$('#undot');if(el)el.hidden=true;clearTimeout(undoT);if(p&&docs[p.id]){put(p);status('Modifica annullata.')}},
+   buzztest:()=>{if(!('vibrate' in navigator)){status('Questo browser non permette alle app web di far vibrare il telefono.');return}
      let ok=false;try{ok=navigator.vibrate([60,90,60])}catch(e){}
      status(ok?'Vibrazione chiesta al telefono. Se non l’hai sentita: in Android, Impostazioni › Suoni e vibrazione › Intensità vibrazione, alza «Feedback al tocco»; e controlla che non sia attivo «Non disturbare» o il risparmio energetico.':'Il telefono ha rifiutato la vibrazione (succede finché non tocchi la pagina, o se Chrome la blocca).')},
    tinta:()=>{const v=b.dataset.v;setTinta(v!=='none'&&low(tinta)===v?'none':v,true);render()},
