@@ -53,6 +53,9 @@ export let dIds = [],
     }
   })();
 
+// fine dell'ultimo trascinamento nel tracker o nel planner (il clic che segue non apre la entry)
+export let dragEnd = 0;
+
 // versione dei dati: ogni modifica a docs fa bump(), le cache (list, memo) si rifanno alla versione nuova
 export let VER = 0;
 export const bump = () => VER++;
@@ -96,6 +99,9 @@ export function setv(k, v) {
       break;
     case 'exId':
       exId = v;
+      break;
+    case 'dragEnd':
+      dragEnd = v;
       break;
     default:
       throw new Error('setv: stato sconosciuto ' + k);

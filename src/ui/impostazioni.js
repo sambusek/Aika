@@ -5,13 +5,13 @@ import { esc, low, hm, fday, fromKey } from '../util.js';
 import { vault, mode, ctx, sett, list } from './state.js';
 import { DROPBOX_FOLDER } from '../config.js';
 
-let D = {};
+let _D = {};
 export function initImpostazioni(deps) {
-  D = deps;
+  _D = deps;
 }
 
 function nbSection() {
-  const { nbAll } = D;
+  const { nbAll } = _D;
   const all = nbAll(),
     n = Object.keys(all).length;
   if (!n) return '';
@@ -19,7 +19,7 @@ function nbSection() {
 }
 
 function cmdSection() {
-  const { CMDF } = D;
+  const { CMDF } = _D;
   return `<h2>File di comando</h2><p class="small mute" style="max-width:68ch;margin-top:0">Puoi dare ordini ad Aika scrivendo nel file <code>${CMDF}</code> del vault, da Obsidian, da un altro editor o chiedendolo a Claude (tramite Dropbox). Ogni riga <code>- [ ] avvia Salesforce: riunione</code>, <code>- [ ] ferma</code> o <code>- [ ] nota testo</code> viene eseguita alla prima apertura o sincronizzazione e poi spuntata con l'ora. Attenzione: chiunque possa scrivere nella cartella del vault può usare questi comandi.</p>
   <div class="row"><button type="button" class="ghost" data-a="cmdcreate">Crea comandi.md</button><button type="button" class="ghost" data-a="cmdrun">Esegui adesso</button></div>`;
 }
@@ -40,7 +40,7 @@ function plumbSection() {
 }
 
 function dumpSection() {
-  const { sync } = D;
+  const { sync } = _D;
   if (!sync) return '';
   const ds = sync.dumps();
   return `<h2>Archivio settimanale</h2><p class="small mute" style="max-width:68ch;margin-top:0">Ogni settimana Aika mette su Dropbox una fotografia del vault (cartella nascosta <code>.aika-dump</code>). Puoi vedere com'era il vault in quella settimana, ritrovare entry cancellate o versioni precedenti e ripristinarle.</p>
@@ -48,7 +48,7 @@ function dumpSection() {
 }
 
 function teamSection() {
-  const { sync, dbxFull, teamKey, me, dbxBase, teams, ROLE_L } = D;
+  const { sync, dbxFull, teamKey, me, dbxBase, teams, ROLE_L } = _D;
   if (mode !== 'dropbox') return `<p class="small mute">I vault di team funzionano con Dropbox: collega prima Dropbox.</p>`;
   if (!dbxFull())
     return `<p class="small mute" style="max-width:70ch;margin-top:0">Un vault di team è una cartella Dropbox condivisa con i colleghi. Serve l’accesso all’intero Dropbox (l’app attuale vede solo la sua cartella): crea l’app «Aika team» su dropbox.com/developers (accesso <b>Full Dropbox</b>) e incolla qui la sua App key. Il tuo vault personale resta dov’è.</p>
@@ -64,7 +64,7 @@ function teamSection() {
 }
 
 export function vImpostazioni() {
-  const { SUMMARY, knownAmbiti, SKINS, skin, TINTE, tinta, tinted, hapticOn } = D;
+  const { SUMMARY, knownAmbiti, SKINS, skin, TINTE, tinta, tinted, hapticOn } = _D;
   return `<h1>Impostazioni</h1>
   ${vault && vault.conflicts.length ? `<div class="echo" style="grid-template-columns:1fr"><div><b>${vault.conflicts.length} ${vault.conflicts.length === 1 ? 'copia' : 'copie'} in conflitto nel vault</b><p class="small" style="margin:4px 0">Il servizio di sincronizzazione ha trovato modifiche contemporanee da due dispositivi. Aika ignora queste copie finché non scegli: tocca «Confronta» per vedere le differenze con l’originale e tenere la versione giusta, o un po’ dell’una e un po’ dell’altra.</p>${vault.conflicts.map(p => `<div class="cfrow"><span class="small mute">${esc(p)}</span><button type="button" class="sm" data-a="cfopen" data-p="${esc(p)}">Confronta</button></div>`).join('')}<div class="row" style="margin-top:8px"><button type="button" class="ghost sm" data-a="cclean">Elimina le copie vuote o uguali all’originale</button></div></div></div>` : ''}
   <h2>Vault</h2><p class="small" style="max-width:68ch">${mode === 'dropbox' ? `Il vault è in <b>${DROPBOX_FOLDER}</b>; questo dispositivo ne tiene una copia per lavorare anche senza rete. ${dbxLine()}` : mode === 'folder' ? `I dati sono file di testo nella cartella <b>${esc((vault && vault.root.name) || '')}</b>: puoi aprirla anche con Obsidian o con qualsiasi editor.` : 'I dati sono file di testo nell’archivio interno di questo browser. Per sincronizzarli tra dispositivi o aprirli con Obsidian, spostali in una cartella.'} Ogni entry è un file <code>AAMMGG-HHMMSS.md</code>; progetti, regole, contesti e viste salvate sono in <code>aika.md</code>.</p>
@@ -97,7 +97,7 @@ export function vImpostazioni() {
 }
 
 function dbxLine() {
-  const { sync } = D;
+  const { sync } = _D;
   if (!sync) return '';
   const s = sync,
     smp =

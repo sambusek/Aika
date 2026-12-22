@@ -193,3 +193,17 @@ test('diario: lettura con passaggio alla entry successiva, «Solo con testo», v
   assert.match(await p.evaluate(() => location.hash), /diario-oggi/);
   return p;
 });
+
+test('planner e Track & Plan: la pianificazione compare come barra, lo zoom cambia, Track & Plan la mostra', async () => {
+  const p = await fresh(); await withData(p);
+  const id = idAt(16);
+  await writeFiles(p, { [id + '.md']: `---\ninizio: ${iso(today(16))}\ntitolo: Computo varianti\nprogetto: Marsh\npianificata: 3h\n---\n` });
+  await p.reload(); await p.waitForTimeout(800);
+  await p.goto(URL + '/#planner'); await p.waitForTimeout(500);
+  assert.ok(await p.$('.pbar'), 'barra della pianificazione'); assert.match(await p.$eval('#view', x => x.innerText), /Computo varianti/);
+  await p.click('[data-a=pzoom][data-z=month], [data-a=pzoom]:nth-of-type(2)'); await p.waitForTimeout(400);
+  assert.ok(await p.$('.pbar'), 'barra anche con lo zoom cambiato');
+  await p.goto(URL + '/#trackplan'); await p.waitForTimeout(500);
+  assert.match(await p.$eval('#view', x => x.innerText), /Marsh/);
+  return p;
+});

@@ -3,9 +3,9 @@
 import { esc, low, hm, fday, fromKey, dkey, addDays, fdur, H, pad } from '../util.js';
 import { $, docs, day, setv, proj, sett, DF0, df, dview, dlimit, exId } from './state.js';
 
-let D = {};
+let _D = {};
 export function initDiario(deps) {
-  D = deps;
+  _D = deps;
 }
 
 export const slug = s =>
@@ -36,7 +36,7 @@ function dRange() {
 const dActive = () =>
   !!(df.q || df.projects.length || df.themes.length || df.ambito || df.per !== 'tutto' || df.solo || (df.fields || []).length);
 export function dFiltered() {
-  const { ambitoOf, dFull, fmatch, fval, isClose, notes, thOf } = D;
+  const { ambitoOf, dFull, fmatch, fval, isClose, notes, thOf } = _D;
   const [a, b] = dRange(),
     s = low(df.q);
   return notes()
@@ -65,7 +65,7 @@ export function dFiltered() {
     .sort((x, y) => y.start - x.start);
 }
 export function vDiario() {
-  const { coarseNarrow, dExp, dFull, fieldKeys, hidden, knownAmbiti, plumbOn, projects, rdMode, svgi, themeIndex } = D;
+  const { coarseNarrow, dExp, dFull, fieldKeys, hidden, knownAmbiti, plumbOn, projects, rdMode, svgi, themeIndex } = _D;
   const sv = views().find(v => slug(v.name) === dview);
   const themes = [...themeIndex().values()].sort((a, b) => b.es.length - a.es.length);
   const chip = (lbl, a, v) =>
@@ -109,7 +109,7 @@ export function vDiario() {
    ${dExp && !coarseNarrow() ? `<div class="dexp"><nav class="extree" id="extree" aria-label="Esplora"></nav><div class="expane" id="expane">${exId && docs[exId] ? '' : '<div id="dres"></div>'}</div></div>` : dExp ? `<nav class="extree" id="extree" aria-label="Esplora"></nav>` : `<div class="dgrid"><div id="dres"></div><aside id="daside"></aside></div>`}`;
 }
 export function dFillList() {
-  const {} = D;
+  const {} = _D;
   const x = exId;
   setv('exId', '');
   try {
@@ -141,7 +141,7 @@ export function dFill(inner) {
     tagChips,
     thOf,
     themeIndex
-  } = D;
+  } = _D;
   if (dExp && !inner) {
     exFill();
     if (coarseNarrow() || (exId && docs[exId])) return;
@@ -242,7 +242,7 @@ export function dFill(inner) {
   if (da) da.innerHTML = side;
 }
 export function setDf(ch) {
-  const { render } = D;
+  const { render } = _D;
   Object.assign(df, ch);
   setv('dlimit', 60);
   render();
@@ -255,7 +255,7 @@ export function openView(name) {
   return true;
 }
 export function saveView() {
-  const { modal, put } = D;
+  const { modal, put } = _D;
   modal(
     `<h2>Salva vista</h2><label>Nome<input name="n" required placeholder="es. Corso Venezia · decisioni"></label><p class="small mute">La vista salva i filtri attuali e compare nel menu sotto Diario. Si sincronizza con gli altri dispositivi (è in aika.md).</p><div class="row"><button>Salva</button><button type="button" class="ghost" data-a="close">Annulla</button></div>`,
     f => {

@@ -1,12 +1,12 @@
 // Aika — vista Report: riepilogo come in Toggl (filtri, ore per giorno, distribuzione, dettaglio), stampa/PDF,
 // esportazioni Markdown e CSV. Stato del report: rp (periodo), rpx (raggruppamenti), rfil (filtri).
-// Ciò che vive ancora in main.js arriva da initReport(deps), letto in cima a ogni funzione con const { … } = D.
+// Ciò che vive ancora in main.js arriva da initReport(deps), letto in cima a ogni funzione con const { … } = _D.
 import { esc, low, hm, fday, fromKey, dkey, addDays, monday, fdur, H, isoWeek, clock } from '../util.js';
 import { day, ctx, NOP, proj, list } from './state.js';
 
-let D = {};
+let _D = {};
 export function initReport(deps) {
-  D = deps;
+  _D = deps;
 }
 export let rp = { per: 'week', off: 0, proj: '', from: '', to: '' };
 /* ---------- REPORT: riepilogo come in Toggl (filtri, ore per giorno, distribuzione, dettaglio) ---------- */
@@ -52,7 +52,7 @@ export function range() {
   return [a, Math.max(b, a + 864e5)];
 }
 export const rMatch = x => {
-  const { ambitoOf } = D;
+  const { ambitoOf } = _D;
   const e = x.e || x,
     p = proj(x.project);
   if (rfil.projects.length && !rfil.projects.includes(x.project || '')) return false;
@@ -73,7 +73,7 @@ export const rMatch = x => {
   return true;
 };
 export function reportData() {
-  const { inSpan, isClose, notes, plans, segs, thOf } = D;
+  const { inSpan, isClose, notes, plans, segs, thOf } = _D;
   const [a, b] = range(),
     now = Date.now();
   const es = segs()
@@ -93,7 +93,7 @@ export function reportData() {
   return { a, b, es, ps, ns, T, P, th, elapsed: a > now ? Math.round((b - a) / 864e5) : elapsed };
 }
 export const group = (list, by, val) => {
-  const { gby } = D;
+  const { gby } = _D;
   const m = new Map();
   list.forEach(x => {
     const g = gby(x, by);
@@ -111,7 +111,7 @@ const hdec = ms => {
 
 // ore per giorno (o per settimana / mese se il periodo è lungo), con il pianificato come contorno
 function rBars(d) {
-  const { MESI, inSpan } = D;
+  const { MESI, inSpan } = _D;
   const nd = Math.round((d.b - d.a) / 864e5),
     unit = nd <= 31 ? 'd' : nd <= 190 ? 'w' : 'm',
     bk = [];
@@ -211,7 +211,7 @@ function rDonut(d) {
 }
 
 function rTable(d) {
-  const { gby, svgi } = D;
+  const { gby, svgi } = _D;
   const gs = group(d.es, rpx.by, x => x.ms),
     T = d.T || 1,
     pl = new Map();
@@ -242,7 +242,7 @@ function rTable(d) {
 }
 
 function rChips() {
-  const { I_FOLD, svgi } = D;
+  const { I_FOLD, svgi } = _D;
   const n = k => rfil[k].length,
     c = (k, l, ic) =>
       `<button type="button" class="rchip${n(k) ? ' on' : ''}" data-a="rfil" data-k="${k}">${svgi(ic)}${l}${n(k) ? ` · ${n(k)}` : ''}</button>`;
@@ -251,7 +251,7 @@ function rChips() {
    ${['clients', 'projects', 'tags', 'ambiti'].some(n) || rfil.q ? '<button type="button" class="link" data-a="rclear">Togli i filtri</button>' : ''}</div>`;
 }
 export function rFilterDialog(k) {
-  const { NOC, dur, knownAmbiti, modal, render, segs } = D;
+  const { NOC, dur, knownAmbiti, modal, render, segs } = _D;
   const [a, b] = range(),
     now = Date.now(),
     inR = segs().filter(x => x.start < b && (x.end || now) > a);
@@ -290,7 +290,7 @@ export function rFilterDialog(k) {
 // esportazione PDF: la pagina del report in versione da stampa (il browser la salva come PDF)
 let rprint = null;
 export function rPdfDialog() {
-  const { modal, render } = D;
+  const { modal, render } = _D;
   const [a, b] = range(),
     o = rprint || {};
   modal(
@@ -354,7 +354,7 @@ function rEntries(d) {
     .join('')}<tr class="ptot"><td colspan="4">Totale</td><td class="r">${clock(d.T)}</td></tr></tbody></table></div>`;
 }
 export function vReport() {
-  const { I_CAL, edur, pchip, rnote, svgi } = D;
+  const { I_CAL, edur, pchip, rnote, svgi } = _D;
   const d = reportData();
   if (rprint && document.body.classList.contains('printing')) {
     const keep = new Set(ropen);

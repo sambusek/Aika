@@ -1,15 +1,15 @@
 // Aika — vista Equilibrio: ore della settimana rispetto al tetto e agli obiettivi, fasce protette, budget per ambito.
-// Ciò che vive ancora in main.js arriva da initEquilibrio(deps), letto in cima a ogni funzione con const { … } = D.
+// Ciò che vive ancora in main.js arriva da initEquilibrio(deps), letto in cima a ogni funzione con const { … } = _D.
 import { esc, fday, fromKey, dkey, addDays, monday, fdur, H, PAL, uid, ov } from '../util.js';
 import { docs, day, proj, list, status, sett } from './state.js';
 
-let D = {};
+let _D = {};
 export function initEquilibrio(deps) {
-  D = deps;
+  _D = deps;
 }
 
 function wstats(w) {
-  const { segs, slotIv, sph } = D;
+  const { segs, slotIv, sph } = _D;
   const b = addDays(w, 7),
     now = Date.now(),
     es = segs().filter(e => e.start < b && (e.end || now) > w);
@@ -50,7 +50,7 @@ const brow = (lbl, act, goal, type, col) => {
   return `<div class="prow">${lbl}<div class="bar" style="height:12px"><i style="width:${pc}%;background:${type !== 'min' && over ? '#e03131' : col}"></i></div><div class="n">${fdur(act * H)} <span class="mute">/ ${fdur(goal * H)}</span><br><span class="small mute">${type === 'min' ? 'minimo' : 'tetto'} · ${txt}</span></div></div>`;
 };
 export function vEquilibrio() {
-  const { WD, pchip, projSphere, projVisible, segs, slotIv, slots, sph } = D;
+  const { WD, pchip, projSphere, projVisible, segs, slotIv, slots, sph } = _D;
   const eqwk = monday(fromKey(day));
   const st = sett(),
     w = wstats(eqwk),
@@ -122,7 +122,7 @@ export function vEquilibrio() {
    <h2>Segnali delle ultime settimane</h2><div class="scroll"><table class="tbl"><thead><tr><th>Settimana</th><th class="r">Lavoro</th><th class="r">Altro</th><th class="r">Sere</th><th class="r">Weekend</th><th class="r">Fasce rispettate</th></tr></thead><tbody>${hist}</tbody></table></div>`;
 }
 export function editSlot(s) {
-  const { modal, put } = D;
+  const { modal, put } = _D;
   const isNew = !s;
   s = s || { id: uid('sl'), kind: 'slot', name: '', days: [0, 1, 2, 3, 4], from: '20:00', to: '07:00' };
   modal(
@@ -140,7 +140,7 @@ export function editSlot(s) {
   );
 }
 export function editBudget() {
-  const { ambitoOf, modal, pchip, projects, put } = D;
+  const { ambitoOf, modal, pchip, projects, put } = _D;
   const st = sett(),
     ps = projects().filter(p => !p.archived);
   modal(
@@ -167,7 +167,7 @@ export function editBudget() {
   );
 }
 export async function preset() {
-  const { put } = D;
+  const { put } = _D;
   for (const [n, d, f, t] of [
     ['Mattina per me', [0, 1, 2, 3, 4], '06:00', '08:00'],
     ['Pausa pranzo', [0, 1, 2, 3, 4], '13:00', '14:00'],
