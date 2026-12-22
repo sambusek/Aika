@@ -49,18 +49,21 @@ export class DropboxAuth {
   async begin(redirect) {
     const verifier = b64url(crypto.getRandomValues(new Uint8Array(48)));
     const challenge = b64url(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier)));
-    sessionStorage.setItem('aika-pkce', verifier);
+    const state = b64url(crypto.getRandomValues(new Uint8Array(16)));
+    sessionStorage.setItem('aika-pkce', verifier); sessionStorage.setItem('aika-oauth-state', state);
     const u = new URL('https://www.dropbox.com/oauth2/authorize');
-    Object.entries({ client_id: this.appKey, response_type: 'code', code_challenge: challenge, code_challenge_method: 'S256', redirect_uri: redirect, token_access_type: 'offline' }).forEach(([k, v]) => u.searchParams.set(k, v));
+    Object.entries({ client_id: this.appKey, response_type: 'code', state, code_challenge: challenge, code_challenge_method: 'S256', redirect_uri: redirect, token_access_type: 'offline' }).forEach(([k, v]) => u.searchParams.set(k, v));
     location.href = u.toString();
   }
-  async finish(code, redirect) {
-    const verifier = sessionStorage.getItem('aika-pkce');
+  async finish(code, redirect, state) {
+    const verifier = sessionStorage.getItem('aika-pkce'), want = sessionStorage.getItem('aika-oauth-state');
     if (!verifier) throw new Error('Sessione di accesso scaduta: riprova a collegare Dropbox.');
+    // il ritorno da Dropbox deve essere quello avviato da qui (state), non un link arrivato da fuori
+    if (want && state !== want) throw new Error('Accesso a Dropbox non valido: riprova a collegare Dropbox da Aika.');
     const r = await fetch('https://api.dropboxapi.com/oauth2/token', { method: 'POST', body: new URLSearchParams({ grant_type: 'authorization_code', code, client_id: this.appKey, code_verifier: verifier, redirect_uri: redirect }) });
     const j = await r.json();
     if (!r.ok) throw new Error(j.error_description || 'Accesso a Dropbox non riuscito');
-    sessionStorage.removeItem('aika-pkce');
+    sessionStorage.removeItem('aika-pkce'); sessionStorage.removeItem('aika-oauth-state');
     this.tokens = { access: j.access_token, refresh: j.refresh_token, exp: Date.now() + (j.expires_in || 14400) * 1000, account: j.account_id };
   }
   async access(force) {

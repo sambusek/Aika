@@ -529,7 +529,6 @@ function rnote0(t,e){const keep=[];let out='',ul=false,first=true,i=-1;const ro=
 const tagChips=e=>(e.tags||[]).length?' '+e.tags.map(t=>`<a class="lk" data-a="theme" data-k="${esc(low(t))}">#${esc(t)}</a>`).join(' '):'';
 const ambChip=e=>{const a=ambitoOf(e);return a==='lavoro'?'':` <span class="amb">${esc(a)}</span>`};
 const pchip=p=>`<span class="chip"><span class="sw" style="background:${esc(p.color)}"></span>${esc(p.name)}</span>`;
-const popts=(sel,all)=>[NOP,...list('project').filter(p=>(all||!p.archived||p.id===sel)&&(projVisible(p)||p.id===sel)).sort((a,b)=>a.name.localeCompare(b.name))].map(p=>`<option value="${esc(p.id)}"${p.id===sel?' selected':''}>${esc(p.name)}</option>`).join('');
 
 /* ---------- TRACKER: calendario settimanale o giornaliero, come in Toggl Track ---------- */
 const isLoose=e=>!(e.sessions||[]).length&&!e.planned&&!isClose(e);
@@ -2156,7 +2155,7 @@ if('serviceWorker' in navigator&&location.protocol==='https:')navigator.serviceW
   try{saved=await idbGet('aika-dir')||null}catch(e){}
   const qs=new URLSearchParams(location.search);
   if(qs.get('code')||qs.get('error')){history.replaceState(null,'',location.pathname+location.hash);
-    if(qs.get('code')){try{await dbxAuth().finish(qs.get('code'),redirectUri());await openDropbox();return}catch(e){status(e.message)}}
+    if(qs.get('code')){try{await dbxAuth().finish(qs.get('code'),redirectUri(),qs.get('state'));await openDropbox();return}catch(e){status(e.message)}}
     else status('Collegamento a Dropbox annullato.');}
   try{
     if(m==='dropbox'&&dbxAuth().connected){await openDropbox();return}
