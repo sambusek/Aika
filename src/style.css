@@ -2,7 +2,7 @@
 /* VOICE: calmo, tecnico, da ufficio tecnico: poche parole, numeri esatti.
    IDEA: il giornale dei lavori di cantiere — pagine rigate, voci datate, firme a margine.
    PICTURE: il cronometro in corso, grande, su una lastra gialla di segnaletica; altrove le righe stesse del registro.
-   COLOUR and TYPE: bianco, nero, piani in grigio calcestruzzo, giallo sicurezza solo sul timer attivo; Hanken Grotesk.
+   COLOUR and TYPE: bianco, nero, piani in grigio calcestruzzo, giallo sicurezza solo sul timer attivo; Inter (come Obsidian), incluso nell’app: niente font esterni.
    LAYOUT: barra a schede in alto, colonna di lavoro larga; su telefono tutto in una colonna. */
 :root{--ctl:40px;--rad:8px;color-scheme:light dark;--bg:light-dark(#fff,#1a1a19);--ink:light-dark(#111,#ecece8);--mute:light-dark(#62625b,#a6a69f);--plane:light-dark(#ececE8,#262624);--line:light-dark(#d8d8d4,#3a3a37);--acc:#ffe600;--accInk:#111}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
@@ -18,7 +18,8 @@
 /* pastello: tutta la tavolozza deriva da una tinta scelta col color picker (--tint) */
 :root[data-theme=pastello]{color-scheme:light;--chart:color-mix(in srgb,var(--tint) 55%,#3a2a4a);--bg:color-mix(in srgb,var(--tint) 28%,#ededed);--side:color-mix(in srgb,var(--tint) 36%,#e2e2e2);--field:color-mix(in srgb,var(--tint) 9%,#fbfbfb);--ink:color-mix(in srgb,var(--tint) 12%,#202020);--mute:color-mix(in srgb,var(--tint) 22%,#565656);--plane:color-mix(in srgb,var(--tint) 18%,#f4f4f4);--line:color-mix(in srgb,var(--tint) 38%,#c9c9c9);--acc:var(--tint);--accInk:#1f1b24;--tbmix:38%;--tbbase:color-mix(in srgb,var(--tint) 5%,#fff);--pjmix:58%;--pjbase:var(--ink);--stmix:55%}
 *{box-sizing:border-box;min-width:0}
-body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Hanken Grotesk",system-ui,sans-serif;overflow-x:clip}
+:root{--font:"Inter Variable","Inter",ui-sans-serif,-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;--mono:ui-monospace,SFMono-Regular,"Cascadia Mono","Roboto Mono",Menlo,Consolas,monospace}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 var(--font);overflow-x:clip;-webkit-font-smoothing:antialiased}
 main{max-width:1240px;margin:0 auto;padding:24px max(3vw,16px) 96px}
 h1{font-size:clamp(30px,4.4vw,44px);line-height:1.05;margin:0 0 18px;font-weight:700;text-wrap:balance}
 h2{font-size:22px;line-height:1.2;margin:32px 0 10px}
@@ -144,7 +145,7 @@ body.ctxon .side{box-shadow:inset -3px 0 0 #1864ab}body.ctxon .mtop{box-shadow:i
 .entry .d{display:flex;align-items:center;gap:6px;justify-content:flex-end}
 .entry .res{min-height:34px;padding:0 10px}
 .ses{gap:6px;margin:4px 0}.ses input{min-height:40px}
-code{font-size:.92em;background:var(--plane);padding:0 4px;border-radius:3px}
+code{font-family:var(--mono);font-size:.88em;background:var(--plane);padding:0 4px;border-radius:3px}
 
 /* ---------- menu laterale ---------- */
 .app{display:grid;grid-template-columns:236px minmax(0,1fr);min-height:100vh}
@@ -701,7 +702,7 @@ body.aligning #syncnote{display:none!important}
 .uttab tr.off td:not(:first-child){opacity:.5}.uttab tr.gia .utd{color:var(--mute)}.utd{white-space:nowrap;padding-top:10px!important}.utaika{margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:180px}
 
 /* ---------- grafite: comandi piatti, «fantasma» ---------- */
-:root[data-theme=grafite] body{font-family:-apple-system,"Segoe UI",system-ui,"Hanken Grotesk",sans-serif}
+
 :root[data-theme=grafite] button,:root[data-theme=grafite] .btn{background:var(--plane);border-color:transparent;color:var(--ink)}
 :root[data-theme=grafite] button:hover{background:#363636}
 :root[data-theme=grafite] button.ghost,:root[data-theme=grafite] button.link{background:transparent;border-color:transparent}
@@ -737,7 +738,7 @@ body.aligning #syncnote{display:none!important}
   .sbar .ctxb.on{color:#4dabf7}.sbar .warnb{color:#f59f00}.sbar .warnb .ic{width:14px;height:14px}
   .sbrun:empty{display:none}.sbrun .sbt{max-width:220px;overflow:hidden;text-overflow:ellipsis}.sbrun b{font-variant-numeric:tabular-nums;color:var(--ink);font-weight:600}
   .sbdot{width:7px;height:7px;border-radius:50%;background:#e8505b;flex:none}
-  .sbcmd{font-family:ui-monospace,monospace;opacity:.8}
+  .sbcmd{font-family:var(--mono);opacity:.8}
   #syncnote{left:auto;right:12px;bottom:36px;margin:0}
   main{padding-bottom:64px}
 }

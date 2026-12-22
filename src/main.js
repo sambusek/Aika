@@ -1,4 +1,6 @@
 // Aika — tempo, lavori e appunti come file di testo.
+import '@fontsource-variable/inter/index.css';
+import '@fontsource-variable/inter/wght-italic.css';
 import './style.css';
 import { Vault, normMd, parseMd } from './vault.js';
 import { openSketch, assetUrl, forgetAsset } from './sketch.js';
