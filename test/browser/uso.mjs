@@ -171,3 +171,25 @@ test('equilibrio: ore della settimana, nuova fascia protetta salvata in aika.md,
   assert.match(await p.$eval('#box', x => x.innerText), /Assegna le ore della settimana/);
   return p;
 });
+
+test('diario: lettura con passaggio alla entry successiva, «Solo con testo», vista salvata', async () => {
+  const p = await fresh(); await withData(p);
+  await p.goto(URL + '/#diario'); await p.waitForTimeout(500);
+  await p.click('[data-a=dmode][data-v=r]').catch(() => {}); await p.waitForTimeout(300);
+  await p.click('[data-a=dread]'); await p.waitForTimeout(400);
+  const t1 = await p.$eval('#ov.on', x => x.innerText);
+  await p.click('#ov.on [data-a=rdnav]:not([disabled])'); await p.waitForTimeout(400);
+  const t2 = await p.$eval('#ov.on', x => x.innerText);
+  assert.notEqual(t1, t2, 'passa a un’altra entry');
+  assert.ok(/Sopralluogo cantiere/.test(t1 + t2) && /Tavole arredo/.test(t1 + t2));
+  await p.keyboard.press('Escape'); await p.waitForTimeout(300);
+  await p.click('[data-a=dfull]'); await p.waitForTimeout(400);
+  const t = await p.$eval('#dres', x => x.innerText);
+  assert.match(t, /Sopralluogo cantiere/); assert.doesNotMatch(t, /Tavole arredo/, 'solo le entry con appunti: ' + t.replace(/\n/g, ' | ').slice(0, 300));
+  await p.click('[data-a=dfull]'); await p.waitForTimeout(300);
+  await p.click('[data-a=dfday]'); await p.waitForTimeout(400);
+  await p.click('[data-a=dfsave]'); await p.fill('#box [name=n]', 'Oggi'); await p.click('#box button:not([type])'); await p.waitForTimeout(600);
+  assert.match(await readFile(p, 'aika.md'), /viste:[\s\S]*Oggi/);
+  assert.match(await p.evaluate(() => location.hash), /diario-oggi/);
+  return p;
+});

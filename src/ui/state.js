@@ -38,6 +38,21 @@ export let who = (() => {
   }
 })();
 
+// filtri del diario, vista salvata aperta e quante entry mostrare
+export const DF0 = () => ({ q: '', projects: [], themes: [], ambito: '', per: 'tutto', from: '', to: '', solo: '', fields: [] });
+export let df = DF0(),
+  dview = '',
+  dlimit = 60;
+// entry mostrate nel diario (per scorrere in lettura) e entry aperta in Esplora
+export let dIds = [],
+  exId = (() => {
+    try {
+      return sessionStorage.getItem('aika-exid') || '';
+    } catch (e) {
+      return '';
+    }
+  })();
+
 // versione dei dati: ogni modifica a docs fa bump(), le cache (list, memo) si rifanno alla versione nuova
 export let VER = 0;
 export const bump = () => VER++;
@@ -66,6 +81,21 @@ export function setv(k, v) {
       break;
     case 'who':
       who = v;
+      break;
+    case 'df':
+      df = v;
+      break;
+    case 'dview':
+      dview = v;
+      break;
+    case 'dlimit':
+      dlimit = v;
+      break;
+    case 'dIds':
+      dIds = v;
+      break;
+    case 'exId':
+      exId = v;
       break;
     default:
       throw new Error('setv: stato sconosciuto ' + k);

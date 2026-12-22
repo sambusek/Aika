@@ -28,8 +28,8 @@ rest=L[:st]+sum(stay,[])+L[en:]
 R='\n'.join(rest)
 used_out=[n for n in names if re.search(r'(?<![\w$.\'"#-])'+re.escape(n)+r'(?![\w$\'"-])',R)]
 # also names declared in multi-decl lines (e.g. `let a = 1,\n  b = 2;`) used outside: detect via lint later
-UT="esc, low, hm, fday, fromKey, dkey, addDays, monday, fdur, H, pad, isoWeek, clock, PAL, dtf, at, idTime, dayIdx, uid, plDate, noacc, PLWD"
-ST="$, docs, vault, mode, ready, view, day, wk, ctx, who, VER, bump, setv, NOP, proj, list, status, sett, memo, ui"
+UT="esc, low, hm, fday, fromKey, dkey, addDays, monday, fdur, H, pad, isoWeek, clock, PAL, dtf, at, idTime, dayIdx, uid, plDate, noacc, PLWD, ov"
+ST="$, docs, vault, mode, ready, view, day, wk, ctx, who, VER, bump, setv, NOP, proj, list, status, sett, memo, ui, DF0, df, dview, dlimit"
 body=movetxt
 for n in used_out: body=re.sub(r'(?m)^(async function|function|const|let) '+re.escape(n)+r'\b',r'export \1 '+n,body,count=1)
 mod=header+f"import {{ {UT} }} from '../util.js';\nimport {{ {ST} }} from './state.js';\n\nlet D = {{}};\nexport function {init}(deps) {{\n  D = deps;\n}}\n\n"+body+'\n'
@@ -52,6 +52,18 @@ open(modfile,'w').write('\n'.join(ML))
 # main: remove moved code, import exports, init deps
 imp=f"import {{ {init}, {', '.join(used_out)} }} from './ui/{modfile.split('/')[-1]}';"
 R=R.replace("import { DROPBOX_APP_KEY,",imp+"\nimport { DROPBOX_APP_KEY,",1)
+# le variabili riassegnabili di main.js (let, anche nelle dichiarazioni multiple) passano come getter
+lets=set()
+for mm in re.finditer(r'(?m)^let ([\s\S]*?);\n',R):
+    body=mm.group(1);depth=0
+    lets.add(re.match(r'\s*([A-Za-z_$][\w$]*)',body).group(1))
+    for k,ch in enumerate(body):
+        if ch in '([{': depth+=1
+        elif ch in ')]}': depth-=1
+        elif ch==',' and depth==0:
+            m2=re.match(r'\s*([A-Za-z_$][\w$]*)\s*(=|,|$)',body[k+1:])
+            if m2: lets.add(m2.group(1))
+getters|=lets
 dl=', '.join((f'get {d}() {{ return {d}; }}' if d in getters else d) for d in sorted(alld))
 R=R.replace("initImpostazioni({",f"// dipendenze della vista {cfg['label']}\n{init}({{ {dl} }});\ninitImpostazioni({{",1)
 open(p,'w').write(R)
