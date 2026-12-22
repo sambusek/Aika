@@ -13,32 +13,17 @@ import { prismaXlsx, roundH } from './prisma.js';
 import { utRows, utFromWorkbook, utTsv, utXlsx, UT_FASI, UT_ATTIVITA } from './ut.js';
 import { readToggl, summarize } from './toggl.js';
 import { phaseFor, sortPhases } from './phases.js';
+import { H, PAL, addDays, at, clock, dayIdx, dkey, esc, fday, fdur, fromKey, hm, idTime, isoWeek, low, monday, pad, uid } from './util.js';
 import { DROPBOX_APP_KEY, DROPBOX_FOLDER, DROPBOX_TEAM_KEY } from './config.js';
 
 
 
 const $=s=>document.querySelector(s);
-const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const uid=p=>p+'_'+Date.now().toString(36)+Math.random().toString(36).slice(2,7);
-const pad=n=>String(n).padStart(2,'0');
-const dkey=t=>{const d=new Date(t);return d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate())};
-const hm=t=>{const d=new Date(t);return pad(d.getHours())+':'+pad(d.getMinutes())};
-const fromKey=k=>{const [y,m,d]=k.split('-').map(Number);return new Date(y,m-1,d).getTime()};
-const addDays=(t,n)=>{const d=new Date(t);d.setDate(d.getDate()+n);return d.getTime()};
-const monday=t=>{const d=new Date(t);d.setHours(0,0,0,0);d.setDate(d.getDate()-((d.getDay()+6)%7));return d.getTime()};
-const fdur=ms=>{const m=Math.max(0,Math.round(ms/60000));return Math.floor(m/60)+'h'+pad(m%60)};
-// formattatori di data riusati: toLocaleDateString ne crea uno nuovo a ogni chiamata ed è lento sul telefono
-const DTF=new Map(),dtf=o=>{const k=JSON.stringify(o);let f=DTF.get(k);if(!f)DTF.set(k,f=new Intl.DateTimeFormat('it-IT',o));return f};
-const FDAY0={weekday:'short',day:'numeric',month:'short'};
-const fday=(t,o)=>dtf(o||FDAY0).format(new Date(t));
 // entrata morbida della vista quando si cambia sezione (non a ogni ridisegno)
 let vAnimT=0;function vAnim(){const b=document.body;b.classList.remove('vchg');void b.offsetWidth;b.classList.add('vchg');clearTimeout(vAnimT);vAnimT=setTimeout(()=>b.classList.remove('vchg'),320)}
 // vibrazione breve al tocco (solo telefoni che la supportano; si spegne in Impostazioni → Aspetto)
 let hapticOn=(()=>{try{return localStorage.getItem('aika-haptic')!=='0'}catch(e){return true}})();
 const buzz=p=>{if(!hapticOn)return;try{if(matchMedia('(pointer:coarse)').matches&&navigator.vibrate)navigator.vibrate(p)}catch(e){}};
-const PAL=['#2f6fde','#d9480f','#2b8a3e','#ae3ec9','#0c8599','#c92a2a','#5c940d','#1864ab','#e67700','#495057'];
-const H=36e5;
-const at=(t,s,plus)=>{const d=new Date(t),[h,m]=String(s||'0:0').split(':').map(Number);return new Date(d.getFullYear(),d.getMonth(),d.getDate()+(plus||0),h||0,m||0).getTime()};
 
 const docs={};let vault=null,mode='',ready=false,view='tracker',day=(()=>{try{const v=sessionStorage.getItem('aika-day');if(/^\d{4}-\d\d-\d\d$/.test(v||''))return v}catch(e){}return dkey(Date.now())})(),wk=monday(Date.now()),theme='',q='',rp={per:'week',off:0,proj:'',from:'',to:''};
 // elenchi per tipo, ricalcolati solo quando cambiano i dati (VER): prima ogni chiamata scorreva tutte le migliaia di oggetti
@@ -85,7 +70,6 @@ try{matchMedia('(prefers-color-scheme: dark)').addEventListener('change',()=>set
 
 /* ---------- ambiti, regole e contesti ---------- */
 let ctx=(()=>{try{return localStorage.getItem('aika-contesto')||'completo'}catch(e){return 'completo'}})();
-const low=s=>String(s||'').trim().toLowerCase();
 const ctxs=()=>{const c=sett().contexts||{};return Object.keys(c).length?c:{completo:{hide:[]}}};
 const hidden=()=>new Set(((ctxs()[ctx]||{}).hide||[]).map(low));
 // ambito di una entry: scritto a mano > prima regola che vale > ambito del progetto > lavoro
@@ -249,7 +233,6 @@ function nbOrphans(){const all=nbAll(),seen=(()=>{try{return JSON.parse(localSto
   return Object.entries(all).filter(([id,l])=>{const v=l[l.length-1];return v&&v.d&&v.nw&&v.t>lim&&v.n.trim()&&!docs[id]&&seen[id]!==v.t}).map(([id,l])=>({id,v:l[l.length-1]}))}
 function nbForget(id){nbSet(id,null)}
 function nbDismiss(id){try{const s=JSON.parse(localStorage.getItem(NB_SEEN))||{},l=nbGet(id);if(l&&l.length)s[id]=l[l.length-1].t;localStorage.setItem(NB_SEEN,JSON.stringify(s))}catch(e){}}
-const idTime=id=>{const m=String(id).match(/^(\d\d)(\d\d)(\d\d)-(\d\d)(\d\d)(\d\d)/);return m?new Date(2000+ +m[1],m[2]-1,+m[3],+m[4],+m[5],+m[6]).getTime():Date.now()};
 function nbRecover(id){const v=nbGet(id).slice(-1)[0];if(!v)return;
   if(/^chiusura-/.test(id)){closeDay(id.slice(9),v.n);return}
   if(docs[id]){editEntry(docs[id]);return}
@@ -535,7 +518,6 @@ const isLoose=e=>!(e.sessions||[]).length&&!e.planned&&!isClose(e);
 let tk=(()=>{let o={};try{o=JSON.parse(localStorage.getItem('aika-tracker'))||{}}catch(e){}return {mode:o.mode||(window.innerWidth<760?'day':'week'),tab:o.tab||'cal',color:o.color||'progetto'}})();
 const saveTk=()=>{try{localStorage.setItem('aika-tracker',JSON.stringify(tk))}catch(e){}};
 const PXH=60; // pixel per ora: un pixel al minuto
-const clock=ms=>{const s=Math.max(0,Math.floor(ms/1000));return Math.floor(s/3600)+':'+pad(Math.floor(s/60)%60)+':'+pad(s%60)};
 const ftot=ms=>{const m=Math.max(0,Math.floor(ms/60000));return Math.floor(m/60)+'h '+pad(m%60)+'min'};
 const tkDays=()=>{const w=tk.mode==='week',a=w?monday(fromKey(day)):fromKey(day);return [...Array(w?7:1)].map((_,i)=>addDays(a,i))};
 const tkKey=()=>tk.mode+':'+dkey(tkDays()[0]);
@@ -762,7 +744,6 @@ function pRange(){const d=new Date(fromKey(day));let a,n;
   else{a=monday(new Date(d.getFullYear(),0,1).getTime());n=Math.round((monday(new Date(d.getFullYear(),11,31).getTime())+7*864e5-a)/864e5)}
   const ds=[];for(let i=0,t=a;i<n;i++,t=addDays(t,1))ds.push(t);return ds}
 const pShift=s=>shiftPer(pz.zoom,s);
-const dayIdx=(ds,k)=>Math.round((fromKey(k)-ds[0])/864e5);
 const MESI=['gen','feb','mar','apr','mag','giu','lug','ago','set','ott','nov','dic'];
 
 function vPlanner(){const ds=pRange(),D=ds.length,a=ds[0],b=addDays(ds[D-1],1),now=Date.now(),td=dkey(now),zw=ZOOMS.find(z=>z[0]===pz.zoom)[2];
@@ -1273,7 +1254,6 @@ function vReport(){const d=reportData();
    <div class="rcard"><div class="rch"><h2>Sintesi degli appunti</h2></div>
    ${d.th.size?`<div style="margin-bottom:8px">${[...d.th].sort((a,b)=>b[1].n-a[1].n).map(([k,v])=>`<button type="button" class="tag" data-a="theme" data-k="${esc(k)}">${esc(v.l)} <span class="mute">&nbsp;${v.n}</span></button>`).join('')}</div>`:''}
    ${group(d.ns,'progetto',()=>1).map(o=>`<h3 style="margin:18px 0 4px">${pchip(o.g.k?proj(o.g.k):NOP)}</h3>${o.items.sort((x,y)=>x.start-y.start).map(e=>`<div class="step"><div class="small"><b>${esc(fday(e.start))}</b>${(e.sessions||[]).length?' · '+fdur(edur(e)):''}</div><div><div style="font-weight:500;cursor:pointer" data-a="edit" data-id="${esc(e.id)}">${esc(e.title||'Senza titolo')}</div><div class="note clip">${rnote(e.note,e)}</div></div></div>`).join('')}`).join('')||'<div class="empty">Nessun appunto nel periodo.</div>'}</div>`}
-const isoWeek=t=>{const d=new Date(t);d.setHours(0,0,0,0);d.setDate(d.getDate()+3-(d.getDay()+6)%7);const w1=new Date(d.getFullYear(),0,4);return 1+Math.round(((d-w1)/864e5-3+(w1.getDay()+6)%7)/7)};
 function reportMd(){const d=reportData(),gs=group(d.es,rpx.by,x=>x.ms);let s=`# Report ${fday(d.a,{day:'numeric',month:'long',year:'numeric'})} – ${fday(d.b-1,{day:'numeric',month:'long',year:'numeric'})}\n\nOre ${fdur(d.T)}${d.P?` · previste ${fdur(d.P)}`:''}${ctx!=='completo'?` · contesto: ${ctx}`:''}\n\n## Per ${((DIMS.find(x=>x[0]===rpx.by)||[])[1]||'').toLowerCase()}\n`;
   gs.forEach(o=>{s+=`- ${o.g.label}: ${fdur(o.v)} (${(o.v/(d.T||1)*100).toFixed(1).replace('.',',')}%)\n`;if(rpx.sub&&rpx.sub!==rpx.by)group(o.items,rpx.sub,x=>x.ms).forEach(q=>s+=`  - ${q.g.label}: ${fdur(q.v)}\n`)});
   if(d.th.size)s+=`\n## Temi\n${[...d.th.values()].map(v=>`${v.l} (${v.n})`).join(', ')}\n`;
