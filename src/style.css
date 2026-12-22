@@ -294,7 +294,7 @@ body.wide main{max-width:none}
   .tkdh{gap:6px;padding:8px}.tkdh .n{font-size:20px;min-width:32px;height:32px}
   .tkscroll{max-height:calc(100dvh - 200px)}
 }
-.seg.skins{display:flex;flex-wrap:wrap;gap:6px;border:0;overflow:visible}.seg.skins button{border:1px solid var(--line);border-radius:8px}.seg.skins button+button{border-left:1px solid var(--line)}
+.seg.skins{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;border:0;overflow:visible;width:min(520px,100%)}.seg.skins button{padding:0 4px;white-space:nowrap;justify-content:center;font-size:15px;display:flex;align-items:center}.seg.skins i{flex:none;margin-right:6px}.seg.skins button{border:1px solid var(--line);border-radius:8px}.seg.skins button+button{border-left:1px solid var(--line)}
 .tints{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:12px}
 .tints button{width:34px;height:34px;min-height:34px;padding:0;border-radius:50%;border:2px solid var(--line);background:var(--sw)}.tints button.on{border-color:var(--ink);box-shadow:0 0 0 2px var(--bg) inset}
 .tints label{display:flex;flex-direction:row;align-items:center;gap:8px;color:var(--ink);font-size:15px;margin-left:6px}.tints input[type=color]{width:46px;min-height:34px;height:34px;padding:2px;cursor:pointer}
@@ -826,7 +826,6 @@ html{-webkit-tap-highlight-color:transparent}
 .sdot.red{background:#e03131;box-shadow:0 0 0 3px color-mix(in srgb,#e03131 22%,transparent)}
 @media (prefers-reduced-motion:no-preference){@keyframes sdotPulse{50%{opacity:.45}}.sdot.amber{animation:sdotPulse 1.4s ease-in-out infinite}}
 .sbar .syncb.dotb{min-height:0;min-width:0;padding:3px 8px}.sbar .sdot{width:8px;height:8px;box-shadow:none}
-.tints .tnone{width:auto;height:30px;padding:0 12px;border-radius:15px;background:var(--plane);color:var(--ink);font-size:13px;box-shadow:none}.tints .tnone.on{outline:2px solid var(--ink);outline-offset:2px}
 /* fasi dei progetti e pagina del progetto */
 .phc{display:inline-block;font-size:11.5px;font-weight:600;padding:1px 7px;border-radius:9px;background:color-mix(in srgb,var(--ink) 8%,transparent);color:var(--ink);margin:0 4px;white-space:nowrap;vertical-align:1px}
 .edfase{width:auto;max-width:100%;min-height:32px;height:32px;padding:0 8px;margin-left:6px;font-size:13px}
@@ -839,3 +838,7 @@ html{-webkit-tap-highlight-color:transparent}
 .phrow{grid-template-columns:minmax(0,1fr) auto}.phrow.now{border-color:color-mix(in srgb,var(--ink) 40%,var(--line))}.phrow.off{opacity:.7;cursor:default}
 .prauto{background:var(--plane);border-radius:var(--rad);padding:8px 10px;display:flex;flex-direction:column;gap:4px}.prauto .cfrow{display:flex;gap:8px;align-items:center}
 .prauto .cfrow{justify-content:flex-start;text-align:left;color:var(--ink)}.prauto input[type=checkbox]{width:18px;min-height:18px;flex:none}
+.tiride{position:relative;width:34px;height:34px;border-radius:50%;flex:none;cursor:pointer;border:2px solid var(--line);background:conic-gradient(#ff6b6b,#ffd166,#9be37a,#5ec8e5,#8b7cf6,#f07ac8,#ff6b6b);margin:0!important}
+.tiride.on{border-color:var(--ink);box-shadow:inset 0 0 0 7px transparent}.tiride.on::after{content:"";position:absolute;inset:8px;border-radius:50%;background:var(--sw);border:2px solid var(--bg)}
+.tiride input[type=color]{position:absolute;inset:0;width:100%;height:100%;min-height:0;opacity:0;cursor:pointer;padding:0;border:0}
+.tints .tclear{width:auto;min-height:30px;height:30px;padding:0 10px;border-radius:15px;background:transparent;color:var(--mute);border:1px solid var(--line);font-size:16px}
