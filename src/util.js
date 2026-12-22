@@ -20,3 +20,12 @@ export const idTime=id=>{const m=String(id).match(/^(\d\d)(\d\d)(\d\d)-(\d\d)(\d
 export const clock=ms=>{const s=Math.max(0,Math.floor(ms/1000));return Math.floor(s/3600)+':'+pad(Math.floor(s/60)%60)+':'+pad(s%60)};
 export const dayIdx=(ds,k)=>Math.round((fromKey(k)-ds[0])/864e5);
 export const isoWeek=t=>{const d=new Date(t);d.setHours(0,0,0,0);d.setDate(d.getDate()+3-(d.getDay()+6)%7);const w1=new Date(d.getFullYear(),0,4);return 1+Math.round(((d-w1)/864e5-3+(w1.getDay()+6)%7)/7)};
+// giorni e date scritti negli appunti («domani», «venerdì», «12/1»): il giorno a cui si riferiscono, o null
+export const PLWD=["domenica","lunedi","martedi","mercoledi","giovedi","venerdi","sabato"];
+export const noacc=x=>x.normalize('NFD').replace(/[̀-ͯ]/g,'');
+export function plDate(w,ref){const r=new Date(ref||Date.now());r.setHours(0,0,0,0);const l=noacc(w.toLowerCase());
+  if(l==='oggi')return r;if(l==='domani')return addDays(r,1);if(l==='dopodomani')return addDays(r,2);
+  const i=PLWD.indexOf(l);if(i>=0){let d=(i-r.getDay()+7)%7||7;return addDays(r,d)}
+  const m=l.match(/^(\d{1,2})[\/.](\d{1,2})(?:[\/.](\d{2,4}))?$/);if(!m)return null;
+  let y=m[3]?+m[3]:r.getFullYear();if(y<100)y+=2000;const d=new Date(y,+m[2]-1,+m[1]);if(d.getMonth()!==+m[2]-1)return null;
+  if(!m[3]&&d<addDays(r,-60))d.setFullYear(y+1);return d}

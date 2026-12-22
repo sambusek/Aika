@@ -13,7 +13,7 @@ import { prismaXlsx, roundH } from './prisma.js';
 import { utRows, utFromWorkbook, utTsv, utXlsx, UT_FASI, UT_ATTIVITA } from './ut.js';
 import { readToggl, summarize } from './toggl.js';
 import { phaseFor, sortPhases } from './phases.js';
-import { H, PAL, addDays, at, clock, dayIdx, dkey, esc, fday, fdur, fromKey, hm, idTime, isoWeek, low, monday, pad, uid } from './util.js';
+import { PLWD, noacc, plDate, H, PAL, addDays, at, clock, dayIdx, dkey, esc, fday, fdur, fromKey, hm, idTime, isoWeek, low, monday, pad, uid } from './util.js';
 import { DROPBOX_APP_KEY, DROPBOX_FOLDER, DROPBOX_TEAM_KEY } from './config.js';
 
 
@@ -458,14 +458,6 @@ function mdInline(x,keep){
    Il file non cambia: i collegamenti nascono solo nella vista. Si accende e spegne per dispositivo (aika-plumb). ---------- */
 let dFull=(()=>{try{return localStorage.getItem('aika-dfull')==='1'}catch(e){return false}})();
 let plumbOn=(()=>{try{return localStorage.getItem('aika-plumb')==='1'}catch(e){return false}})();
-const PLWD=["domenica","lunedi","martedi","mercoledi","giovedi","venerdi","sabato"];
-const noacc=x=>x.normalize('NFD').replace(/[̀-ͯ]/g,'');
-function plDate(w,ref){const r=new Date(ref||Date.now());r.setHours(0,0,0,0);const l=noacc(w.toLowerCase());
-  if(l==='oggi')return r;if(l==='domani')return addDays(r,1);if(l==='dopodomani')return addDays(r,2);
-  const i=PLWD.indexOf(l);if(i>=0){let d=(i-r.getDay()+7)%7||7;return addDays(r,d)}
-  const m=l.match(/^(\d{1,2})[\/.](\d{1,2})(?:[\/.](\d{2,4}))?$/);if(!m)return null;
-  let y=m[3]?+m[3]:r.getFullYear();if(y<100)y+=2000;const d=new Date(y,+m[2]-1,+m[1]);if(d.getMonth()!==+m[2]-1)return null;
-  if(!m[3]&&d<addDays(r,-60))d.setFullYear(y+1);return d}
 let plRe=null,plKey='';
 const plRules=()=>(sett().plumb||[]).filter(r=>!r.bad);
 function plRegex(){const ps=list('project').filter(p=>p.name&&p.name.length>=3).sort((a,b)=>b.name.length-a.name.length),k=VER+':'+ps.length+':'+JSON.stringify(plRules());
