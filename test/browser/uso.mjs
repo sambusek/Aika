@@ -158,3 +158,16 @@ test('report: ore del periodo, raggruppamento e scaricamento CSV', async () => {
   assert.match(csv, /Sopralluogo cantiere/); assert.match(csv, /Tavole arredo/);
   return p;
 });
+
+test('equilibrio: ore della settimana, nuova fascia protetta salvata in aika.md, budget', async () => {
+  const p = await fresh(); await withData(p);
+  await p.goto(URL + '/#equilibrio'); await p.waitForTimeout(500);
+  assert.match(await p.$eval('#view', x => x.innerText), /Fasce protette/);
+  await p.click('[data-a=slotadd]'); await p.fill('#box [name=n]', 'Pranzo'); await p.fill('#box [name=f]', '13:00'); await p.fill('#box [name=t]', '14:00');
+  await p.click('#box button:not([type])'); await p.waitForTimeout(500);
+  assert.match(await p.$eval('#view', x => x.innerText), /Pranzo/);
+  assert.match(await readFile(p, 'aika.md'), /Pranzo/);
+  await p.click('[data-a=budget]'); await p.waitForTimeout(300);
+  assert.match(await p.$eval('#box', x => x.innerText), /Assegna le ore della settimana/);
+  return p;
+});
