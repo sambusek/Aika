@@ -73,10 +73,7 @@ function applySkin(){const r=document.documentElement,dark=skin==='dark'||(skin=
   if(tinted()){r.style.setProperty('--tint',tinta);r.dataset.theme=dark?'notte':'pastello'}else if(skin==='auto')delete r.dataset.theme;else r.dataset.theme=skin;barColor()}
 function setTinta(c,save){tinta=c||'none';if(save){try{localStorage.setItem('aika-tinta',tinta)}catch(e){}}applySkin()}
 try{localStorage.removeItem('aika-stile');delete document.documentElement.dataset.stile}catch(e){}
-// blocchi del calendario «di vetro» (predefinito) oppure pieni: data-glass su <html>
-let glassOn=(()=>{try{return localStorage.getItem('aika-vetro')!=='0'}catch(e){return true}})();
-function applyGlass(){const r=document.documentElement;if(glassOn)r.dataset.glass='';else delete r.dataset.glass}
-applyGlass();
+try{localStorage.removeItem('aika-vetro');delete document.documentElement.dataset.glass}catch(e){}
 function setSkin(v){skin=['auto','light','dark'].includes(v)?v:'auto';try{localStorage.setItem('aika-skin',skin)}catch(e){}applySkin()}
 try{matchMedia('(prefers-color-scheme: dark)').addEventListener('change',()=>{if(skin==='auto')applySkin()})}catch(e){}
 // colore della barra del browser / della finestra dell'app installata: lo stesso fondo della pagina, anche alla prima apertura
@@ -1036,8 +1033,7 @@ function vImpostazioni(){return `<h1>Impostazioni</h1>
   ${(sett().summary||{}).on?`<p class="small mute">Esempi di richieste a Claude: «Leggi ${SUMMARY} nella cartella aikatime di Dropbox e dimmi quante ore ho dato a Salesforce a novembre, per tipo di attività»; «riassumi gli appunti su #VMC degli ultimi tre mesi».</p>`:''}
   <h2>Aspetto su questo dispositivo</h2><div class="seg skins" role="group" aria-label="Aspetto">${SKINS.map(([v,l])=>`<button type="button" class="${skin===v?'on':''}" data-a="skin" data-v="${v}"><i class="sk-${v}"></i>${l}</button>`).join('')}</div>
   <div class="tints" role="group" aria-label="Tonalità di colore"><span class="small mute">Tonalità</span>${TINTE.map(([c,n])=>`<button type="button" class="${low(tinta)===c?'on':''}" style="--sw:${c}" data-a="tinta" data-v="${c}" title="${n}${low(tinta)===c?' (tocca di nuovo per toglierla)':''}" aria-label="${n}" aria-pressed="${low(tinta)===c}"></button>`).join('')}${(()=>{const own=tinted()&&!TINTE.some(([c])=>c===low(tinta));return `<label class="tiride${own?' on':''}" title="Altra tonalità${own?' (scelta: '+esc(tinta)+')':''}"${own?` style="--sw:${esc(tinta)}"`:''}><input type="color" id="tinta" value="${esc(tinted()?tinta:'#c3a6ee')}" aria-label="Altra tonalità"></label>${own?`<button type="button" class="tclear" data-a="tinta" data-v="none" title="Togli la tonalità" aria-label="Togli la tonalità">×</button>`:''}`})()}</div>
-  <label class="swt" style="margin-top:14px"><input type="checkbox" id="vetro"${glassOn?' checked':''}> <span><b>Blocchi del calendario come vetro colorato</b><br><span class="small mute">Tessere semitrasparenti e satinate nel tracker; spento: blocchi pieni.</span></span></label>
-  <label class="swt" style="margin-top:8px"><input type="checkbox" id="haptic"${hapticOn?' checked':''}> <span><b>Vibrazione breve al tocco</b><br><span class="small mute">Sul telefono: avvio e stop del tempo, cose da fare, trascinamento.</span></span></label>
+  <label class="swt" style="margin-top:14px"><input type="checkbox" id="haptic"${hapticOn?' checked':''}> <span><b>Vibrazione breve al tocco</b><br><span class="small mute">Sul telefono: avvio e stop del tempo, cose da fare, trascinamento.</span></span></label>
   <div class="row" style="margin-top:8px"><button type="button" class="ghost sm" data-a="buzztest">Prova la vibrazione</button></div>
   <h2>Contesto su questo dispositivo</h2><p class="small">Attivo: <b>${esc(ctx)}</b>. <button type="button" class="link" data-a="ctx">Cambia</button></p>`}
 
@@ -1946,7 +1942,6 @@ document.addEventListener('submit',async ev=>{ev.preventDefault();const f=ev.tar
   if(f.dataset.f==='padd'){const n=o.n.trim();if(list('project').some(p=>low(p.name)===low(n)&&(p.vault||'')===(o.v||''))){status('Esiste già un progetto con questo nome.');return}put({id:uid('p'),kind:'project',name:n,code:(o.c||'').trim(),ambito:(o.s||'').trim()||'lavoro',color:PAL[list('project').length%PAL.length],...(o.v?{vault:o.v}:{})})}});
 let rqT=0;document.addEventListener('input',ev=>{if(ev.target.id==='rq'){clearTimeout(rqT);const v=ev.target.value;rqT=setTimeout(()=>{rfil.q=v.trim();ropen.clear();const el=$('#rq'),pos=el&&el.selectionStart;$('#view').innerHTML=V[view]();const n=$('#rq');if(n){n.focus();try{n.setSelectionRange(pos,pos)}catch(e){}}},250);return}
   if(ev.target.id==='rfq'){const q=low(ev.target.value);document.querySelectorAll('.rfi').forEach(l=>l.hidden=!!q&&!l.dataset.l.includes(q));return}
-  if(ev.target.id==='vetro'){glassOn=ev.target.checked;try{localStorage.setItem('aika-vetro',glassOn?'1':'0')}catch(e){}applyGlass();return}
   if(ev.target.id==='haptic'){hapticOn=ev.target.checked;try{localStorage.setItem('aika-haptic',hapticOn?'1':'0')}catch(e){}if(hapticOn)buzz(30);return}
   if(ev.target.id==='prym'){prRead();prs.off=null;prismaOpen();return}
   if(['ufrom','uto','uper','ucli','uround'].includes(ev.target.id)&&uts){utRead();if(ev.target.id!=='uround')uts.ed={};utOpen();return}
