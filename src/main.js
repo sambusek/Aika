@@ -1,8 +1,6 @@
 // Aika — tempo, lavori e appunti come file di testo.
 import '@fontsource-variable/inter/index.css';
 import '@fontsource-variable/inter/wght-italic.css';
-import '@fontsource/pixelify-sans/latin-400.css';
-import '@fontsource/pixelify-sans/latin-700.css';
 import './style.css';
 import { Vault, normMd, parseMd } from './vault.js';
 import { openSketch, assetUrl, forgetAsset } from './sketch.js';
@@ -74,11 +72,7 @@ const tinted=()=>tinta&&tinta!=='none';
 function applySkin(){const r=document.documentElement,dark=skin==='dark'||(skin==='auto'&&matchMedia('(prefers-color-scheme: dark)').matches);
   if(tinted()){r.style.setProperty('--tint',tinta);r.dataset.theme=dark?'notte':'pastello'}else if(skin==='auto')delete r.dataset.theme;else r.dataset.theme=skin;barColor()}
 function setTinta(c,save){tinta=c||'none';if(save){try{localStorage.setItem('aika-tinta',tinta)}catch(e){}}applySkin()}
-// stile: «morbido» (normale) o «secco» (niente arrotondamenti, ombre, sfumature, animazioni): data-stile su <html>
-let stile=(()=>{try{return localStorage.getItem('aika-stile')==='secco'?'secco':'morbido'}catch(e){return 'morbido'}})();
-function applyStile(){const r=document.documentElement;if(stile==='secco')r.dataset.stile='secco';else delete r.dataset.stile}
-function setStile(v){stile=v==='secco'?'secco':'morbido';try{localStorage.setItem('aika-stile',stile)}catch(e){}applyStile()}
-applyStile();
+try{localStorage.removeItem('aika-stile');delete document.documentElement.dataset.stile}catch(e){}
 function setSkin(v){skin=['auto','light','dark'].includes(v)?v:'auto';try{localStorage.setItem('aika-skin',skin)}catch(e){}applySkin()}
 try{matchMedia('(prefers-color-scheme: dark)').addEventListener('change',()=>{if(skin==='auto')applySkin()})}catch(e){}
 // colore della barra del browser / della finestra dell'app installata: lo stesso fondo della pagina, anche alla prima apertura
@@ -1038,8 +1032,6 @@ function vImpostazioni(){return `<h1>Impostazioni</h1>
   ${(sett().summary||{}).on?`<p class="small mute">Esempi di richieste a Claude: «Leggi ${SUMMARY} nella cartella aikatime di Dropbox e dimmi quante ore ho dato a Salesforce a novembre, per tipo di attività»; «riassumi gli appunti su #VMC degli ultimi tre mesi».</p>`:''}
   <h2>Aspetto su questo dispositivo</h2><div class="seg skins" role="group" aria-label="Aspetto">${SKINS.map(([v,l])=>`<button type="button" class="${skin===v?'on':''}" data-a="skin" data-v="${v}"><i class="sk-${v}"></i>${l}</button>`).join('')}</div>
   <div class="tints" role="group" aria-label="Tonalità di colore"><span class="small mute">Tonalità</span><button type="button" class="tnone${tinted()?'':' on'}" data-a="tinta" data-v="none" title="Nessuna" aria-label="Nessuna tonalità">Nessuna</button>${TINTE.map(([c,n])=>`<button type="button" class="${low(tinta)===c?'on':''}" style="--sw:${c}" data-a="tinta" data-v="${c}" title="${n}" aria-label="${n}"></button>`).join('')}<label>Altra<input type="color" id="tinta" value="${esc(tinted()?tinta:'#c3a6ee')}"></label></div>
-  <div class="seg stiles" role="group" aria-label="Stile" style="margin-top:12px">${[['morbido','Morbido'],['secco','Secco']].map(([v,l])=>`<button type="button" class="${stile===v?'on':''}" data-a="stile" data-v="${v}">${l}</button>`).join('')}</div>
-  <p class="small mute" style="margin:4px 0 0">Secco: sapore da vecchio computer, con angoli vivi, linee nette, ombre piene e titoli a pixel; niente sfumature né animazioni.</p>
   <label class="small" style="display:flex;gap:10px;align-items:center;margin-top:14px;color:var(--ink)"><input type="checkbox" id="haptic"${hapticOn?' checked':''} style="width:18px;height:18px;min-height:0">Vibrazione breve al tocco (avvio e stop del tempo, cose da fare, trascinamento) sul telefono</label>
   <h2>Contesto su questo dispositivo</h2><p class="small">Attivo: <b>${esc(ctx)}</b>. <button type="button" class="link" data-a="ctx">Cambia</button></p>`}
 
@@ -1619,7 +1611,6 @@ function palCommands(){const r=running(),C=[];
   C.push({l:(dFull?'Mostra tutte le entry':'Solo entry con testo')+' nel diario',k:'appunti filtro',run:()=>{close();fire('dfull')}});
   C.push({l:'Cambia contesto…',k:'vista namespace',run:()=>{close();fire('ctx')}});
   SKINS.forEach(([k,l])=>C.push({l:'Aspetto: '+l,k:'tema colori skin',run:()=>{close();setSkin(k);render()}}));
-  C.push({l:stile==='secco'?'Stile: morbido':'Stile: secco',k:'stile secco morbido piatto ombre',run:()=>{close();setStile(stile==='secco'?'morbido':'secco');render()}});
   C.push({l:document.body.classList.contains('ribbon')?'Menu laterale esteso':'Menu laterale a icone',k:'ribbon barra',run:()=>{close();fire('ribbon')}});
   if(sync)C.push({l:'Sincronizza ora con Dropbox',k:'sync aggiorna',run:()=>{close();fire('dbxSync')}});
   return C}
@@ -1855,7 +1846,7 @@ document.addEventListener('click',ev=>{const b=ev.target.closest('[data-a]');if(
    exclose:()=>{exSetId('');render()},
    ribbon:()=>{const r=!document.body.classList.contains('ribbon');document.body.classList.toggle('ribbon',r);lsSet('aika-nav',r?'ribbon':'full')},
    qopen:()=>palOpen('q'),popen:()=>palOpen('p'),palgo:()=>palRun(+b.dataset.i),dbhist:()=>dbHist(b.dataset.id),dbprops:()=>{const row=b.closest('.nbv'),en=row&&row._en,id=b.dataset.id,cur=docs[id];if(!en||!cur)return;const t=$('#nt');
-     const keep=t?t.value:cur.note;close();put({...cur,at:en.at,title:en.title,project:en.project,sessions:en.sessions,tags:en.tags,...(en.ambito?{ambito:en.ambito}:{}),note:keep});editEntry(docs[id]);status('Titolo, progetto e orari ripristinati dalla versione su Dropbox; gli appunti sono quelli di adesso.')},dbrev:()=>dbRev(b.dataset.id,b.dataset.rev,b.closest('.nbv')),dbrest:()=>{const row=b.closest('.nbv'),t=$('#nt');if(!row||!t)return;const id=t.dataset.id;if(t.value.trim())nbKeep(id,t.value,true);t.value=row.dataset.note||'';t.dispatchEvent(new Event('input',{bubbles:true}));$('#nbbox').innerHTML='';status('Appunti ripristinati dalla versione su Dropbox.')},nbrest:()=>{const now=($('#nt')||{}).value||'',v=nbList(b.dataset.id).filter(x=>x.n!==now)[+b.dataset.i],t=$('#nt');if(!v||!t)return;if(now.trim())nbKeep(b.dataset.id,now,true);t.value=v.n;t.dispatchEvent(new Event('input',{bubbles:true}));$('#nbbox').innerHTML='';status('Appunti ripristinati nell’editor: torna indietro per salvarli.')},cfopen:()=>cfOpen(b.dataset.p),cfkeep:async()=>{const f=$('#box'),p=f.dataset.cf;close();await cfDone(p,b.dataset.v==='b'?f.dataset.cfb||null:null)},cclean:async()=>{const r=await vault.cleanConflicts();render();status(r.removed?`Eliminate ${r.removed} copie uguali all’originale${r.left?`; ne restano ${r.left} con differenze da controllare`:''}.`:'Nessuna copia è uguale all’originale: vanno controllate a mano.')},ppopen:()=>{const w=b.closest('.pp');if(ppCur&&ppCur.wrap===w)ppClose();else ppOpen(w)},rpop:()=>{if(rpop)rCommit();rpop=!rpop;render();if(rpop)setTimeout(()=>{const i=$('#rstart');i&&i.focus()},0)},rback:()=>{const r=running();if(r){const base=rDraftTime()??r.start;rDraft=null;setRunStart(base-(+b.dataset.v)*60000)}render()},md:()=>{const t=b.closest('form,label,div').querySelector('textarea')||$('#nt');if(t)mdApply(t,b.dataset.v)},skin:()=>{setSkin(b.dataset.v);render()},stile:()=>{setStile(b.dataset.v);render()},tinta:()=>{setTinta(b.dataset.v,true);render()},
+     const keep=t?t.value:cur.note;close();put({...cur,at:en.at,title:en.title,project:en.project,sessions:en.sessions,tags:en.tags,...(en.ambito?{ambito:en.ambito}:{}),note:keep});editEntry(docs[id]);status('Titolo, progetto e orari ripristinati dalla versione su Dropbox; gli appunti sono quelli di adesso.')},dbrev:()=>dbRev(b.dataset.id,b.dataset.rev,b.closest('.nbv')),dbrest:()=>{const row=b.closest('.nbv'),t=$('#nt');if(!row||!t)return;const id=t.dataset.id;if(t.value.trim())nbKeep(id,t.value,true);t.value=row.dataset.note||'';t.dispatchEvent(new Event('input',{bubbles:true}));$('#nbbox').innerHTML='';status('Appunti ripristinati dalla versione su Dropbox.')},nbrest:()=>{const now=($('#nt')||{}).value||'',v=nbList(b.dataset.id).filter(x=>x.n!==now)[+b.dataset.i],t=$('#nt');if(!v||!t)return;if(now.trim())nbKeep(b.dataset.id,now,true);t.value=v.n;t.dispatchEvent(new Event('input',{bubbles:true}));$('#nbbox').innerHTML='';status('Appunti ripristinati nell’editor: torna indietro per salvarli.')},cfopen:()=>cfOpen(b.dataset.p),cfkeep:async()=>{const f=$('#box'),p=f.dataset.cf;close();await cfDone(p,b.dataset.v==='b'?f.dataset.cfb||null:null)},cclean:async()=>{const r=await vault.cleanConflicts();render();status(r.removed?`Eliminate ${r.removed} copie uguali all’originale${r.left?`; ne restano ${r.left} con differenze da controllare`:''}.`:'Nessuna copia è uguale all’originale: vanno controllate a mano.')},ppopen:()=>{const w=b.closest('.pp');if(ppCur&&ppCur.wrap===w)ppClose();else ppOpen(w)},rpop:()=>{if(rpop)rCommit();rpop=!rpop;render();if(rpop)setTimeout(()=>{const i=$('#rstart');i&&i.focus()},0)},rback:()=>{const r=running();if(r){const base=rDraftTime()??r.start;rDraft=null;setRunStart(base-(+b.dataset.v)*60000)}render()},md:()=>{const t=b.closest('form,label,div').querySelector('textarea')||$('#nt');if(t)mdApply(t,b.dataset.v)},skin:()=>{setSkin(b.dataset.v);render()},tinta:()=>{setTinta(b.dataset.v,true);render()},
    wprev:()=>{wk=addDays(wk,-7);render()},wnext:()=>{wk=addDays(wk,7);render()},wnow:()=>{wk=monday(Date.now());render()},
    padd:()=>editPlan(b.dataset.d),
    pstart:async()=>{if(await startTimer({id,go:1}))location.hash='tracker'},
