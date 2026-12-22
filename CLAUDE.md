@@ -32,7 +32,7 @@ Stiamo dividendo `src/main.js` in moduli ES. Finché questa sezione c'è valgono
 2. **Un modulo per turno**, in quest'ordine (dal più isolato al più intrecciato):
    1. ~~prove nel browser sull'uso quotidiano~~ (fatto: `test/browser/uso.mjs`, anche trascinamento, schizzo, periodo condiviso, contesto)
    2. ~~funzioni pure in `src/util.js`~~ (fatto: testo, date, durate, `plDate`)
-   3. formattazione di `src/main.js` (solo leggibilità, zero spostamenti) — commit dedicato
+   3. ~~formattazione di `src/main.js`~~ (fatto: Prettier, `.prettierrc.json`, `npm run format`; il pacchetto compilato è risultato identico byte per byte). I file della UI si tengono formattati: `npm run format` prima di ogni commit.
    4. stato condiviso `src/ui/state.js` (docs, giorno di riferimento, contesto, `put`/`del`, registro di callback come `render`)
    5. Impostazioni `src/ui/impostazioni.js`
    6. Report `src/ui/report.js`
