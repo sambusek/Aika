@@ -23,3 +23,24 @@
 - Foglio ore UT (ufficio tecnico): `utOpen()` nel Report («Foglio ore UT»), logica pura e lettura/scrittura .xlsx in `src/ut.js` (`utRows`, `utFromWorkbook`, `readXlsx`, `utTsv`, `utXlsx`, test in `test/ut.test.js`): righe per giorno+progetto+titolo (Persona, Mese, Giorno, Progetto, Ore, Fase, Attività, Specifiche), filtro per committente, file Excel facoltativo per saltare le righe già scritte, prendere gli elenchi da COMM e imparare le scelte per titolo; abbinamenti e elenchi in `settings.ut` → `report_ut:` in aika.md, ricordi per titolo in `aika-ut-ricordi` e ultimo giorno copiato in `aika-ut-ultimo` (localStorage).
 - Riepilogo per Claude: `summaryCsv()` / `scheduleSummary()` in main.js scrivono `aika-riepilogo.csv` (file ricavato, `sync.derived`: niente copie in conflitto); impostazione `settings.summary` → `riepilogo_claude:` in aika.md.
 - Vault di team: `teams[]` in main.js, ognuno con il suo Vault (docs propri), copia locale `Aika-team-<id>` e DropboxSync con `dropboxApi(auth, base)`. Gli oggetti del team sono copiati in `docs` con `o.vault`; `Vault.own()` fa ignorare al vault personale gli oggetti degli altri vault. `put()`/`del()` instradano per vault (`homeOf`) e controllano i ruoli (`canEdit`, `canAdmin`); le entry di team hanno `author` e la sigla nel nome del file (`Vault.suffix`). Serve l'app Dropbox con accesso completo (`aika-dbx-full`, chiave in Impostazioni o `DROPBOX_TEAM_KEY`); `who` ('io'|'team') filtra le viste. Contesti come namespace: `contexts[k]` = {hide, vaults, clients, projects} (in aika.md `nascondi`, `vault`, `committenti`, `progetti`); `nsProj()` dentro `visible()`/`projVisible()`. Campi a pillole `chipField(name,label,vals,opts)` con menu cercabile (`chipPanel`, opzioni {v,c,g}: valore, colore, gruppo); il testo scritto a mano si convalida contro i valori esistenti (`chipNorm`: maiuscole, accenti e spazi non contano) e diventa una pillola con la spunta; valore nel campo nascosto `name` separato da a capo (`\n`: i nomi possono contenere virgole). Nell'interfaccia niente riferimenti espliciti a Plan 9. 
+
+## Riorganizzazione dell'interfaccia in moduli (REGOLE VINCOLANTI, sezione temporanea: togliere a lavoro finito)
+
+Stiamo dividendo `src/main.js` in moduli ES. Finché questa sezione c'è valgono queste regole.
+
+1. **Zero modifiche alla logica.** Spostare, non riscrivere: niente ottimizzazioni, semplificazioni o rinomine di variabili e funzioni; markup HTML, classi, `id`, eventi DOM e CSS restano identici. Le uniche modifiche ammesse al codice spostato: `import`/`export` e passaggio esplicito delle dipendenze (stato o callback). Bug o miglioramenti notati durante lo spostamento non si correggono: si elencano in fondo alla risposta.
+2. **Un modulo per turno**, in quest'ordine (dal più isolato al più intrecciato):
+   1. ~~prove nel browser sull'uso quotidiano~~ (fatto: `test/browser/uso.mjs`, anche trascinamento, schizzo, periodo condiviso, contesto)
+   2. ~~funzioni pure in `src/util.js`~~ (fatto: testo, date, durate, `plDate`)
+   3. formattazione di `src/main.js` (solo leggibilità, zero spostamenti) — commit dedicato
+   4. stato condiviso `src/ui/state.js` (docs, giorno di riferimento, contesto, `put`/`del`, registro di callback come `render`)
+   5. Impostazioni `src/ui/impostazioni.js`
+   6. Report `src/ui/report.js`
+   7. Equilibrio `src/ui/equilibrio.js`
+   8. Diario `src/ui/diario.js`
+   9. Planner e Track & Plan `src/ui/planner.js`
+   10. Editor e schizzi `src/ui/editor.js`
+   11. Tracker `src/ui/tracker.js`
+3. **Niente import circolari.** Le viste importano da `src/util.js` e `src/ui/state.js`, mai l'una dall'altra; ciò che deve chiamare tutte (ridisegno, cambio vista o periodo) passa dal registro di callback in `state.js`.
+4. **Verifica prima di chiudere ogni passo:** `npm run build` (nessun simbolo mancante), `npm test`, `npm run test:browser` (tutte verdi); nel file d'origine non devono restare duplicati o resti della parte spostata. Poi riepilogo (file toccati, righe spostate circa, dipendenze condivise emerse, bug notati), commit `refactor(ui): …`, pubblicazione.
+5. **Fermarsi dopo ogni passo** e attendere che Mauro provi l'app pubblicata prima di passare al successivo; se qualcosa non va si torna indietro di quel solo passo.

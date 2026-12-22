@@ -97,3 +97,52 @@ test('impostazioni: tema e tonalità cambiano l’aspetto e restano dopo una ric
   assert.equal(await p.evaluate(() => document.documentElement.dataset.theme), 'notte');
   return p;
 });
+
+test('tracker: col mouse un blocco si trascina e cambia orario nel file; «Annulla» lo rimette', async () => {
+  const p = await fresh(); await withData(p);
+  await p.evaluate(() => localStorage.setItem('aika-tracker', JSON.stringify({ mode: 'day', tab: 'cal' }))); await p.reload(); await p.waitForTimeout(800);
+  const b = await p.evaluate(() => { const t = [...document.querySelectorAll('.tb')].find(x => x.textContent.includes('Tavole arredo')); t.scrollIntoView({ block: 'center' }); const r = t.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + 12 }; });
+  const pxh = await p.evaluate(() => { const t = [...document.querySelectorAll('.tb')].find(x => x.textContent.includes('Tavole arredo')); return parseFloat(t.style.height); }); // un'ora
+  await p.mouse.move(b.x, b.y); await p.mouse.down(); for (let i = 1; i <= 8; i++) await p.mouse.move(b.x, b.y + pxh * i / 8); await p.mouse.up(); await p.waitForTimeout(700);
+  assert.match((await entryFiles(p))[idAt(13) + '.md'], new RegExp(`sessioni:\\n  - \\[${iso(today(14)).slice(0, 13)}`), 'spostato di un’ora');
+  await p.click('#undot [data-a=undo]'); await p.waitForTimeout(600);
+  assert.match((await entryFiles(p))[idAt(13) + '.md'], new RegExp(`sessioni:\\n  - \\[${iso(today(13)).slice(0, 13)}`), 'rimesso a posto');
+  return p;
+});
+
+test('entry con uno schizzo: l’immagine si vede nell’editor', async () => {
+  const p = await fresh();
+  const svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 60"><path d="M10 50 L90 10" stroke="#000" fill="none"/></svg>';
+  await writeFiles(p, { 'aika.md': CFG, [idAt(13) + '.md']: closed('Rilievo bagno', 13, 14, 'Marsh', 'Schema scarichi\n\n![[' + idAt(13) + ' schizzo 1.svg]]\n'), [idAt(13) + ' schizzo 1.svg']: svg });
+  await p.reload(); await p.waitForTimeout(800);
+  await p.evaluate(() => [...document.querySelectorAll('.tb')].find(x => x.textContent.includes('Rilievo bagno')).click()); await p.waitForSelector('#nt'); await p.waitForTimeout(600);
+  const img = await p.$('#box img.sk, #sklist img.sk'); assert.ok(img, 'miniatura dello schizzo');
+  assert.ok(await img.evaluate(x => x.complete && x.naturalWidth > 0), 'immagine caricata');
+  return p;
+});
+
+test('periodo condiviso: spostarsi di un giorno nel tracker vale anche per le altre viste', async () => {
+  const p = await fresh(); await withData(p);
+  await p.evaluate(() => localStorage.setItem('aika-tracker', JSON.stringify({ mode: 'day', tab: 'cal' }))); await p.reload(); await p.waitForTimeout(800);
+  await p.click('[data-a=tknext]'); await p.waitForTimeout(300);
+  const want = new Date(); want.setDate(want.getDate() + 1); const wk = want.getFullYear() + '-' + String(want.getMonth() + 1).padStart(2, '0') + '-' + String(want.getDate()).padStart(2, '0');
+  assert.equal(await p.evaluate(() => sessionStorage.getItem('aika-day')), wk);
+  await p.goto(URL + '/#diario'); await p.waitForTimeout(300); await p.goto(URL + '/#tracker'); await p.waitForTimeout(400);
+  assert.equal(await p.evaluate(() => sessionStorage.getItem('aika-day')), wk, 'il giorno resta cambiando vista');
+  assert.doesNotMatch(await p.$eval('#view', x => x.innerText), /Tavole arredo/, 'il giorno dopo non ha le entry di oggi');
+  return p;
+});
+
+test('contesto «lavoro»: nasconde le entry private, «completo» le rimostra', async () => {
+  const p = await fresh();
+  await writeFiles(p, { 'aika.md': CFG.replace('---\n', '---\n').replace('  - nome: Marsh\n', '  - nome: Casa\n    ambito: privato\n  - nome: Marsh\n'), [idAt(9) + '.md']: closed('Sopralluogo cantiere', 9, 11, 'Salesforce'), [idAt(13) + '.md']: closed('Idraulico casa nuova', 13, 14, 'Casa') });
+  await p.reload(); await p.waitForTimeout(800);
+  await p.goto(URL + '/#diario'); await p.waitForTimeout(400);
+  assert.match(await p.$eval('#view', x => x.innerText), /Idraulico casa nuova/);
+  await fire(p, 'ctxset', { k: 'lavoro' }); await p.waitForTimeout(400);
+  const t = await p.$eval('#view', x => x.innerText);
+  assert.doesNotMatch(t, /Idraulico casa nuova/); assert.match(t, /Sopralluogo cantiere/);
+  await fire(p, 'ctxset', { k: 'completo' }); await p.waitForTimeout(400);
+  assert.match(await p.$eval('#view', x => x.innerText), /Idraulico casa nuova/);
+  return p;
+});
