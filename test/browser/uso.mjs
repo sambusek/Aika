@@ -207,3 +207,20 @@ test('planner e Track & Plan: la pianificazione compare come barra, lo zoom camb
   assert.match(await p.$eval('#view', x => x.innerText), /Marsh/);
   return p;
 });
+
+test('editor: nuova pianificazione dal planner e fase scelta a mano scritta nel file', async () => {
+  const p = await fresh(); await withData(p);
+  await p.goto(URL + '/#planner'); await p.waitForTimeout(400);
+  const d = await p.evaluate(() => { const x = new Date(); x.setDate(x.getDate() + 1); return x.getFullYear() + '-' + String(x.getMonth() + 1).padStart(2, '0') + '-' + String(x.getDate()).padStart(2, '0'); });
+  await fire(p, 'padd', { d }); await p.waitForSelector('#box [name=t]');
+  await p.fill('#box [name=t]', 'Rilievo piano terra'); await p.fill('#box [name=h]', '4');
+  await p.click('#box button:not([type])'); await p.waitForTimeout(600);
+  const pl = Object.values(await entryFiles(p)).find(t => t.includes('Rilievo piano terra'));
+  assert.ok(pl, 'file della pianificazione'); assert.match(pl, /pianificata: 4h/);
+  await p.goto(URL + '/#tracker'); await p.waitForTimeout(400);
+  await p.evaluate(() => [...document.querySelectorAll('.tb')].find(x => x.textContent.includes('Sopralluogo cantiere')).click()); await p.waitForSelector('#nt');
+  assert.ok(await p.$('#edfase select[name=fz]'), 'selettore della fase');
+  await p.selectOption('[name=fz]', 'Cantiere'); await p.click('.edback'); await p.waitForTimeout(700);
+  assert.match((await entryFiles(p))[idAt(9) + '.md'], /fase: Cantiere/);
+  return p;
+});
