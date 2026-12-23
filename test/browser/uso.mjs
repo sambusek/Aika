@@ -258,3 +258,31 @@ test('tracker: «Riprendi» dall’elenco riavvia un lavoro e l’orario di iniz
   assert.equal(await p.$('.tktop.on'), null);
   return p;
 });
+
+test('Esplora: raggruppa per progetto, apre i rami, ← → tra le entry e lettura con «Diario»', async () => {
+  const p = await fresh();
+  // tre entry di oggi (il diario mostra il periodo corrente), a ore diverse
+  const t0 = new Date(); t0.setHours(0, 0, 0, 0);
+  const e = (h, t, pr) => { const a = iso(+t0 + h * 36e5), b = iso(+t0 + (h + 1) * 36e5), n = a.slice(2, 10).replace(/-/g, '') + '-' + a.slice(11).replace(/:/g, '');
+    return [n + '.md', `---\ninizio: ${a}\nsessioni:\n  - [${a}, ${b}]\ntitolo: ${t}\nprogetto: ${pr}\n---\nAppunti ${t}\n`]; };
+  await writeFiles(p, Object.fromEntries([e(1, 'Prima voce', 'Marsh'), e(2, 'Seconda voce', 'Marsh'), e(3, 'Terza voce', 'Salesforce')]));
+  await p.evaluate(() => localStorage.setItem('aika-dexp', '1'));
+  await p.reload(); await p.waitForTimeout(800); await p.goto(URL + '/#diario'); await p.waitForTimeout(600);
+  await p.waitForSelector('#extree');
+  await p.click('[data-a=exg][data-v=progetto]'); await p.waitForTimeout(300);
+  assert.equal(await p.evaluate(() => localStorage.getItem('aika-exg')), 'progetto');
+  // i rami chiusi si aprono uno alla volta: committente, poi i progetti
+  for (let k = 0; k < 6; k++) { const t = await p.$('#extree [data-a=extog][aria-expanded=false]'); if (!t) break; await t.click(); await p.waitForTimeout(200); }
+  const tree = await p.$eval('#extree', x => x.innerText);
+  assert.match(tree, /Marsh/); assert.match(tree, /Salesforce/); assert.match(tree, /Seconda voce/);
+  const leaf = await p.$('#extree [data-a=exopen]'); assert.ok(leaf, 'una entry nell\'albero');
+  await leaf.click(); await p.waitForSelector('#expane .rdbody');
+  const h0 = await p.$eval('#expane h1', x => x.textContent);
+  await p.keyboard.press('ArrowRight'); await p.waitForTimeout(300);
+  let h1 = await p.$eval('#expane h1', x => x.textContent);
+  if (h1 === h0) { await p.keyboard.press('ArrowLeft'); await p.waitForTimeout(300); h1 = await p.$eval('#expane h1', x => x.textContent); }
+  assert.notEqual(h1, h0, 'le frecce passano a un\'altra entry');
+  await p.click('[data-a=exg][data-v=data]'); await p.waitForTimeout(300);
+  assert.equal(await p.evaluate(() => localStorage.getItem('aika-exg')), 'data');
+  return p;
+});

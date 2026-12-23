@@ -68,6 +68,16 @@ export let rpop = false,
 export let prs = null,
   uts = null;
 
+// lettura del diario: modalità Lettura/Modifica (aika-dmode) ed entry aperta in sola lettura
+export let rdMode = (() => {
+    try {
+      return localStorage.getItem('aika-dmode') !== 'm';
+    } catch (e) {
+      return true;
+    }
+  })(),
+  rdCur = null;
+
 // versione dei dati: ogni modifica a docs fa bump(), le cache (list, memo) si rifanno alla versione nuova
 export let VER = 0;
 export const bump = () => VER++;
@@ -132,6 +142,12 @@ export function setv(k, v) {
       break;
     case 'uts':
       uts = v;
+      break;
+    case 'rdMode':
+      rdMode = v;
+      break;
+    case 'rdCur':
+      rdCur = v;
       break;
     default:
       throw new Error('setv: stato sconosciuto ' + k);
