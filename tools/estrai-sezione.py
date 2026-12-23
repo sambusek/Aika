@@ -33,7 +33,7 @@ R='\n'.join(rest)
 used_out=[n for n in names if re.search(r'(?<![\w$.\'"#-])'+re.escape(n)+r'(?![\w$\'"-])',R)]
 # also names declared in multi-decl lines (e.g. `let a = 1,\n  b = 2;`) used outside: detect via lint later
 UT="esc, low, hm, fday, fromKey, dkey, addDays, monday, fdur, H, pad, isoWeek, clock, PAL, dtf, at, idTime, dayIdx, uid, plDate, noacc, PLWD, ov"
-ST="$, docs, vault, mode, ready, view, day, wk, ctx, who, VER, bump, setv, NOP, proj, list, status, sett, memo, ui, DF0, df, dview, dlimit, dIds, exId, dragEnd, edState, rpop, rDraft, tkDraft"
+ST="$, docs, vault, mode, ready, view, day, wk, ctx, who, VER, bump, setv, NOP, proj, list, status, sett, memo, ui, DF0, df, dview, dlimit, dIds, exId, dragEnd, edState, rpop, rDraft, tkDraft, prs, uts"
 body=movetxt
 for n in used_out: body=re.sub(r'(?m)^(async function|function|const|let) '+re.escape(n)+r'\b',r'export \1 '+n,body,count=1)
 mod=header+f"import {{ {UT} }} from '../util.js';\nimport {{ {ST} }} from './state.js';\n\nlet _D = {{}};\nexport function {init}(deps) {{\n  _D = deps;\n}}\n\n"+body+'\n'

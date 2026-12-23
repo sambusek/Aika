@@ -64,6 +64,10 @@ export let rpop = false,
   rDraft = null,
   tkDraft = { t: '', p: '' };
 
+// pannelli Report Prisma (mese, configurazione in modifica, righe escluse) e Foglio ore UT (periodo, file letto, modifiche)
+export let prs = null,
+  uts = null;
+
 // versione dei dati: ogni modifica a docs fa bump(), le cache (list, memo) si rifanno alla versione nuova
 export let VER = 0;
 export const bump = () => VER++;
@@ -122,6 +126,12 @@ export function setv(k, v) {
       break;
     case 'tkDraft':
       tkDraft = v;
+      break;
+    case 'prs':
+      prs = v;
+      break;
+    case 'uts':
+      uts = v;
       break;
     default:
       throw new Error('setv: stato sconosciuto ' + k);
