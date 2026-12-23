@@ -224,3 +224,37 @@ test('editor: nuova pianificazione dal planner e fase scelta a mano scritta nel 
   assert.match((await entryFiles(p))[idAt(9) + '.md'], /fase: Cantiere/);
   return p;
 });
+
+test('tracker col dito: un tocco veloce non sposta, la pressione lunga sì; «Annulla» rimette', async () => {
+  const p = await fresh(); await withData(p);
+  await p.evaluate(() => localStorage.setItem('aika-tracker', JSON.stringify({ mode: 'day', tab: 'cal' }))); await p.reload(); await p.waitForTimeout(800);
+  const top = () => p.evaluate(() => [...document.querySelectorAll('.tb')].find(x => x.textContent.includes('Tavole arredo')).style.top);
+  const gesture = (sel, dy, hold) => p.evaluate(async ([sel, dy, hold]) => {
+    const el = [...document.querySelectorAll('.tb')].find(x => x.textContent.includes('Tavole arredo')); const t = sel ? el.querySelector(sel) : el; t.scrollIntoView({ block: 'center' });
+    const r = t.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2;
+    const ev = (type, yy) => t.dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true, pointerType: 'touch', clientX: x, clientY: yy, isPrimary: true, pointerId: 7 }));
+    ev('pointerdown', y); await new Promise(r => setTimeout(r, hold)); for (let i = 1; i <= 6; i++) { ev('pointermove', y + dy * i / 6); await new Promise(r => setTimeout(r, 16)); } ev('pointerup', y + dy); await new Promise(r => setTimeout(r, 500));
+  }, [sel, dy, hold]);
+  const t0 = await top();
+  await gesture(null, 60, 50); assert.equal(await top(), t0, 'tocco e trascino subito: non si sposta');
+  await gesture('.rs', 60, 10); assert.equal(await top(), t0, 'maniglia toccata subito: non si allunga');
+  await gesture(null, 5, 700); assert.equal(await top(), t0, 'pressione lunga e tremolio: non si sposta');
+  await gesture(null, 60, 700); assert.notEqual(await top(), t0, 'pressione lunga e spostamento: si sposta');
+  await p.click('#undot [data-a=undo]'); await p.waitForTimeout(500); assert.equal(await top(), t0, 'Annulla');
+  return p;
+});
+
+test('tracker: «Riprendi» dall’elenco riavvia un lavoro e l’orario di inizio del tempo in corso si corregge', async () => {
+  const p = await fresh(); await withData(p);
+  await p.evaluate(() => localStorage.setItem('aika-tracker', JSON.stringify({ mode: 'day', tab: 'list' }))); await p.reload(); await p.waitForTimeout(800);
+  await p.click(`[data-a=resume][data-id="${idAt(13)}"]`); await p.waitForTimeout(700);
+  assert.ok(await p.$('.tktop.on'), 'tempo ripreso'); assert.match(await p.$eval('.tktop', x => x.innerText), /Tavole arredo/);
+  await p.click('#elapsed'); await p.waitForSelector('#rstart');
+  const t5 = new Date(Date.now() - 7 * 60000), hhmm = String(t5.getHours()).padStart(2, '0') + ':' + String(t5.getMinutes()).padStart(2, '0');
+  await p.fill('#rstart', hhmm); await p.click('[data-a=rok]'); await p.waitForTimeout(700);
+  const all = Object.values(await entryFiles(p)).join('\n');
+  assert.ok(all.includes('T' + hhmm + ':00]') || all.includes('T' + hhmm + ':00\n') || new RegExp('- \\[[^,\\]]*T' + hhmm + ':00\\]').test(all), 'inizio corretto a ' + hhmm + ' nel file');
+  await p.click('.tktop .playb.stop'); await p.waitForTimeout(500);
+  assert.equal(await p.$('.tktop.on'), null);
+  return p;
+});
