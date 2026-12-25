@@ -329,3 +329,19 @@ test('avvio rapido: una entry cambiata nella copia locale senza passare da Aika 
   await p.waitForFunction(() => /Cambiato di nascosto/.test(document.querySelector('#view').innerText), null, { timeout: 12000 });
   return p;
 });
+
+test('settimana sul telefono: linee orarie, intestazione e colonna delle ore arrivano fino a domenica', async () => {
+  const p = await fresh({ viewport: { width: 360, height: 772 }, hasTouch: true, isMobile: true }); await withData(p);
+  await p.goto(URL + '/#tracker'); await p.waitForTimeout(500);
+  await p.click('[data-a=tkmodeset]:has-text("Settimana")'); await p.waitForTimeout(400);
+  const m = await p.evaluate(() => {
+    const sc = document.querySelector('#tkscroll'); sc.scrollLeft = sc.scrollWidth;
+    const r = s => document.querySelector(s).getBoundingClientRect(), last = [...document.querySelectorAll('.tkcol')].pop().getBoundingClientRect();
+    return { scorre: sc.scrollWidth > sc.clientWidth, fine: last.right, corpo: r('.tkbody').right, testa: r('.tkhead').right, sin: r('#tkscroll').left, ore: r('.tkrail').left, angolo: r('.tkcorner').left };
+  });
+  assert.ok(m.scorre, 'la settimana scorre di lato');
+  for (const k of ['corpo', 'testa']) assert.ok(Math.abs(m[k] - m.fine) < 2, k + ' largo quanto le colonne: ' + JSON.stringify(m));
+  for (const k of ['ore', 'angolo']) assert.ok(Math.abs(m[k] - m.sin) < 3, k + ' fermo a sinistra: ' + JSON.stringify(m));
+  if (process.env.AIKA_FOTO) await p.screenshot({ path: process.env.AIKA_FOTO });
+  return p;
+});

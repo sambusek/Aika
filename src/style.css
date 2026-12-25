@@ -230,6 +230,8 @@ body.wide main{max-width:none}
 .tkstrip span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.tkstrip i{font-style:normal;color:var(--mute);font-weight:500}
 .tkstrip button:focus-visible{outline:3px solid #2f6fde}
 .tkscroll{overflow:auto;max-height:max(440px,calc(100dvh - 250px));border:1px solid var(--line);border-radius:8px;overscroll-behavior:contain}
+/* larga quanto tutte le colonne, anche quando scorre di lato: altrimenti linee orarie e parti fisse si fermano al bordo dello schermo */
+.tkgrid{min-width:calc(56px + var(--n) * 118px)}
 .tkhead,.tkbody{display:grid;grid-template-columns:56px repeat(var(--n),minmax(118px,1fr))}
 .tkhead{position:sticky;top:0;z-index:6;background:var(--bg);border-bottom:1px solid var(--line)}
 .tkcorner{position:sticky;left:0;background:var(--bg);z-index:1}
@@ -267,6 +269,7 @@ body.wide main{max-width:none}
   .tkproj{grid-column:1;min-width:0}.tkproj select{max-width:none;width:100%}
   .tkside{flex-direction:row;grid-column:1;grid-row:3}
   .tktot{order:3}.tkright{margin-left:0;width:100%}
+  .tkgrid{min-width:calc(46px + var(--n) * 104px)}
   .tkhead,.tkbody{grid-template-columns:46px repeat(var(--n),minmax(104px,1fr))}
   .tkdh{gap:6px;padding:8px}.tkdh .n{font-size:20px;min-width:32px;height:32px}
   .tkscroll{max-height:calc(100dvh - 200px)}
