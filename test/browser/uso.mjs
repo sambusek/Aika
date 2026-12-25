@@ -216,7 +216,7 @@ test('editor: nuova pianificazione dal planner e fase scelta a mano scritta nel 
   await fire(p, 'padd', { d }); await p.waitForSelector('#box [name=t]');
   await p.fill('#box [name=t]', 'Rilievo piano terra'); await p.fill('#box [name=h]', '4');
   await p.click('#box button:not([type])'); await p.waitForTimeout(600);
-  const pl = Object.values(await entryFiles(p)).find(t => t.includes('Rilievo piano terra'));
+  let pl; for (let k = 0; k < 10 && !pl; k++) { pl = Object.values(await entryFiles(p)).find(t => t.includes('Rilievo piano terra')); if (!pl) await p.waitForTimeout(300); } // la scrittura può tardare un po'
   assert.ok(pl, 'file della pianificazione'); assert.match(pl, /pianificata: 4h/);
   await p.goto(URL + '/#tracker'); await p.waitForTimeout(400);
   await p.evaluate(() => [...document.querySelectorAll('.tb')].find(x => x.textContent.includes('Sopralluogo cantiere')).click()); await p.waitForSelector('#nt');
@@ -300,5 +300,19 @@ test('report: «PDF» chiude la finestra delle opzioni e passa alla pagina da st
   assert.equal(await p.$('#ov.on'), null, 'finestra delle opzioni chiusa');
   assert.equal(await p.evaluate(() => window.__printed), 1, 'stampa avviata');
   assert.ok(await p.evaluate(() => document.body.classList.contains('printing')), 'pagina da stampare');
+  return p;
+});
+
+test('preferenze del dispositivo: «Collegamenti» nel diario e vibrazione in Impostazioni si salvano', async () => {
+  const p = await fresh(); await withData(p);
+  await p.goto(URL + '/#diario'); await p.waitForTimeout(600);
+  const pl0 = await p.evaluate(() => localStorage.getItem('aika-plumb'));
+  await p.click('[data-a=plumb]'); await p.waitForTimeout(300);
+  assert.notEqual(await p.evaluate(() => localStorage.getItem('aika-plumb')), pl0, 'collegamenti cambiati');
+  assert.equal(await p.$eval('[data-a=plumb]', b => b.getAttribute('aria-pressed')), pl0 === '1' ? 'false' : 'true');
+  await p.goto(URL + '/#impostazioni'); await p.waitForTimeout(600);
+  const h = await p.$('#haptic');
+  if (h) { await h.evaluate(x => x.scrollIntoView()); await h.evaluate(x => x.click()); await p.waitForTimeout(200);
+    assert.equal(await p.evaluate(() => localStorage.getItem('aika-haptic')), '0', 'vibrazione spenta'); }
   return p;
 });

@@ -99,6 +99,34 @@ export const lsGet = (k, d) => {
 // Esplora aperto nel diario (aika-dexp)
 export let dExp = lsGet('aika-dexp', '') === '1';
 
+// preferenze di questo dispositivo: vibrazione (aika-haptic), «Solo con testo» nel diario (aika-dfull), collegamenti nel testo (aika-plumb), raggruppamento dell'Esplora (aika-exg)
+export let hapticOn = (() => {
+  try {
+    return localStorage.getItem('aika-haptic') !== '0';
+  } catch (e) {
+    return true;
+  }
+})();
+export let dFull = (() => {
+  try {
+    return localStorage.getItem('aika-dfull') === '1';
+  } catch (e) {
+    return false;
+  }
+})();
+export let plumbOn = (() => {
+  try {
+    return localStorage.getItem('aika-plumb') === '1';
+  } catch (e) {
+    return false;
+  }
+})();
+export let exGroup = lsGet('aika-exg', 'data');
+
+// ultimo riepilogo per Claude scritto; stato da rimettere con «Annulla» dopo uno spostamento
+export let sumLast = '',
+  undoPrev = null;
+
 // versione dei dati: ogni modifica a docs fa bump(), le cache (list, memo) si rifanno alla versione nuova
 export let VER = 0;
 export const bump = () => VER++;
@@ -175,6 +203,24 @@ export function setv(k, v) {
       break;
     case 'dExp':
       dExp = v;
+      break;
+    case 'hapticOn':
+      hapticOn = v;
+      break;
+    case 'dFull':
+      dFull = v;
+      break;
+    case 'plumbOn':
+      plumbOn = v;
+      break;
+    case 'exGroup':
+      exGroup = v;
+      break;
+    case 'sumLast':
+      sumLast = v;
+      break;
+    case 'undoPrev':
+      undoPrev = v;
       break;
     default:
       throw new Error('setv: stato sconosciuto ' + k);
