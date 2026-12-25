@@ -48,7 +48,7 @@ function dumpSection() {
 }
 
 function teamSection() {
-  const { sync, dbxFull, teamKey, me, dbxBase, teams, ROLE_L } = _D;
+  const { dbxFull, teamKey, me, dbxBase, teams, ROLE_L } = _D;
   if (mode !== 'dropbox') return `<p class="small mute">I vault di team funzionano con Dropbox: collega prima Dropbox.</p>`;
   if (!dbxFull())
     return `<p class="small mute" style="max-width:70ch;margin-top:0">Un vault di team è una cartella Dropbox condivisa con i colleghi. Serve l’accesso all’intero Dropbox (l’app attuale vede solo la sua cartella): crea l’app «Aika team» su dropbox.com/developers (accesso <b>Full Dropbox</b>) e incolla qui la sua App key. Il tuo vault personale resta dov’è.</p>

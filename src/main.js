@@ -13,30 +13,7 @@ import { prismaXlsx, roundH } from './prisma.js';
 import { utRows, utFromWorkbook, utTsv, utXlsx, UT_FASI, UT_ATTIVITA } from './ut.js';
 import { readToggl, summarize } from './toggl.js';
 import { phaseFor, sortPhases } from './phases.js';
-import {
-  ov,
-  PLWD,
-  noacc,
-  plDate,
-  H,
-  PAL,
-  addDays,
-  at,
-  clock,
-  dayIdx,
-  dkey,
-  esc,
-  fday,
-  fdur,
-  fromKey,
-  hm,
-  idTime,
-  isoWeek,
-  low,
-  monday,
-  pad,
-  uid
-} from './util.js';
+import { plDate, H, PAL, addDays, at, clock, dkey, esc, fday, fdur, fromKey, hm, idTime, low, monday, pad, uid } from './util.js';
 import {
   $,
   docs,
@@ -45,7 +22,6 @@ import {
   ready,
   view,
   day,
-  wk,
   ctx,
   who,
   VER,
@@ -54,28 +30,16 @@ import {
   DF0,
   df,
   dview,
-  dlimit,
-  dIds,
-  exId,
-  dragEnd,
   edState,
-  rpop,
-  rDraft,
   tkDraft,
-  prs,
-  uts,
   rdMode,
-  rdCur,
-  pal,
   dExp,
-  lsGet,
   lsSet,
   hapticOn,
   dFull,
   plumbOn,
   exGroup,
   sumLast,
-  undoPrev,
   NOP,
   proj,
   list,
@@ -87,7 +51,7 @@ import {
 import { vImpostazioni, initImpostazioni } from './ui/impostazioni.js';
 import { initReport, rp, rpx, ropen, rfil, saveRpx, range, rFilterDialog, rPdfDialog, vReport, reportMd, reportCsv } from './ui/report.js';
 import { initEquilibrio, vEquilibrio, editSlot, editBudget, preset } from './ui/equilibrio.js';
-import { initDiario, slug, views, PER, dFiltered, vDiario, dFillList, dFill, setDf, openView, saveView } from './ui/diario.js';
+import { initDiario, slug, views, dFiltered, vDiario, dFillList, dFill, setDf, openView, saveView } from './ui/diario.js';
 import { initPlanner, pz, savePz, pRange, pShift, MESI, vPlanner, pScrollTo, pdrag } from './ui/planner.js';
 import { initTrackPlan, vTrackPlan } from './ui/trackplan.js';
 import { initEditor, faseSel, editEntry, editPlan } from './ui/editor.js';
@@ -132,9 +96,6 @@ const buzz = p => {
     if (matchMedia('(pointer:coarse)').matches && navigator.vibrate) navigator.vibrate(p);
   } catch (e) {}
 };
-
-let theme = '',
-  q = '';
 
 /* ---------- riepilogo per Claude: un CSV con tutte le voci, rigenerato dopo le modifiche ---------- */
 const SUMMARY = 'aika-riepilogo.csv';
@@ -477,8 +438,6 @@ const segs = memo(() => {
     }
   return out.sort((x, y) => x.start - y.start);
 });
-// entries() = sessioni di tempo (nome storico usato dalle viste)
-const entries = segs;
 // una pianificazione su più giorni (fino:) si divide in parti uguali tra i giorni feriali dell'intervallo
 const planDays = e => {
   const a = fromKey(dkey(e.at)),
@@ -2124,8 +2083,7 @@ function vProgetti() {
   <div class="row" style="margin-top:10px"><button type="button" class="ghost" data-a="ctxadd">+ Contesto</button></div>`;
 }
 function editDef(sc, i) {
-  const st = sett(),
-    ds = defs(),
+  const ds = defs(),
     d = i != null ? ds[sc][i] : { name: '', type: 'testo', options: [] },
     RES =
       sc === 'entry'
@@ -2277,7 +2235,6 @@ const NAV = [
 function renderNav() {
   const n = $('#nav');
   if (!n) return;
-  const h = location.hash.slice(1);
   n.innerHTML =
     NAV.map(
       ([k, l]) =>

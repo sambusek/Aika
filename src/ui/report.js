@@ -34,8 +34,7 @@ export const saveRpx = () => {
   } catch (e) {}
 };
 export function range() {
-  const now = Date.now(),
-    d = new Date(now);
+  const now = Date.now();
   const g = new Date(fromKey(day));
   if (rp.per === 'week') {
     const a = monday(fromKey(day));

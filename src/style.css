@@ -397,7 +397,7 @@ ul.md{margin:2px 0;padding-left:1.3em}ul.md li{margin:1px 0}
 .rbars .bv{fill:var(--chart)}.rbars .pl{fill:color-mix(in srgb,var(--chart) 18%,transparent);stroke:color-mix(in srgb,var(--chart) 55%,transparent);stroke-dasharray:3 3}
 .rdonut{width:min(280px,100%);height:auto;display:block;margin:0 auto}.rdonut .sl{stroke:var(--bg);stroke-width:2}.rdonut .pc{fill:var(--ink);font-size:12px;font-weight:600}
 .rdonut .tot{fill:var(--ink);font-size:24px;font-weight:700;font-variant-numeric:tabular-nums}.rdonut .ax{fill:var(--mute);font-size:10px;letter-spacing:.08em}
-.rleg{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:13px;margin-top:8px}.rleg span{display:flex;align-items:center;gap:6px}.rleg i{width:10px;height:10px;border-radius:50%;flex:none}
+.rleg{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:13px;margin-top:8px}.rleg span{display:flex;align-items:center;gap:6px}.rleg i{width:10px;height:10px;border-radius:50%;flex:none}.rleg b{white-space:nowrap}
 .rtable{display:grid}
 .rtr{display:grid;grid-template-columns:minmax(0,1fr) 110px minmax(150px,220px);gap:12px;align-items:center;padding:10px 4px;border-top:1px solid var(--line);font-variant-numeric:tabular-nums}
 .rtable:has(.rth span:nth-child(4)) .rtr{grid-template-columns:minmax(0,1fr) 110px minmax(150px,220px) 90px}
@@ -426,7 +426,8 @@ ul.md{margin:2px 0;padding-left:1.3em}ul.md li{margin:1px 0}
   .side,.mtop,.scrim,#status,.ov,.syncb,.ctxb{display:none!important}
   .app{display:block}main{max-width:none;padding:0}
   .rcard{break-inside:avoid;border-color:#d6d6d2;padding:10px 12px;margin-bottom:10px}.pentries,.rcard:has(.rtable){break-inside:auto}.rch{break-after:avoid}
-  .rgrid{grid-template-columns:1.6fr 1fr;gap:10px}
+  .rgrid{grid-template-columns:1fr;gap:10px}.rgrid .rbars{max-height:230px;margin:0 auto}
+  .rgrid .rcard:has(.rdonut){display:grid;grid-template-columns:210px 1fr;column-gap:28px;align-items:center}.rgrid .rcard:has(.rdonut) .rch{grid-column:1/-1}.rgrid .rcard:has(.rdonut) .rleg{flex-direction:column;align-items:flex-start;margin:0}
   .rtr{padding:5px 2px;break-inside:avoid}.rtr .chev{display:none}.rtr.lvl1{padding-left:18px;font-size:11px}
   .rkpis{margin:0 0 10px}.rkpis b{font-size:18px}.rkpis>div{padding:8px 12px}
   .step{padding:6px 0;break-inside:avoid}.note.clip{display:block;-webkit-line-clamp:unset}

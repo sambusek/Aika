@@ -197,8 +197,7 @@ document.addEventListener('pointerdown', ev => {
   if (view !== 'planner' || ev.button > 0 || pdrag) return;
   const track = ev.target.closest('.pbody .ptrack');
   if (!track) return;
-  const bar = ev.target.closest('.pbar'),
-    ds = pRange();
+  const bar = ev.target.closest('.pbar');
   if (bar) {
     const e = docs[bar.dataset.id];
     if (!e) return;
