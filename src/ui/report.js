@@ -290,7 +290,7 @@ export function rFilterDialog(k) {
 // esportazione PDF: la pagina del report in versione da stampa (il browser la salva come PDF)
 let rprint = null;
 export function rPdfDialog() {
-  const { modal, render } = _D;
+  const { close, modal, render } = _D;
   const [a, b] = range(),
     o = rprint || {};
   modal(

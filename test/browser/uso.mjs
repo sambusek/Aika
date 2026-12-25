@@ -81,6 +81,7 @@ test('palette dei comandi (Ctrl+P) e cambio rapido (Ctrl+O)', async () => {
   const p = await fresh(); await withData(p);
   await p.keyboard.press('Control+p'); await p.waitForTimeout(300); await p.keyboard.type('diario'); await p.keyboard.press('Enter'); await p.waitForTimeout(500);
   assert.match(await p.evaluate(() => location.hash), /diario/);
+  assert.equal(await p.$('#ov.on'), null, 'la palette si chiude dopo il comando');
   await p.keyboard.press('Control+o'); await p.waitForTimeout(300); await p.keyboard.type('Tavole'); await p.keyboard.press('Enter'); await p.waitForTimeout(600);
   const opened = await p.evaluate(() => [document.querySelector('#nt'), document.querySelector('#expane h1'), document.querySelector('#ov.on h1, #ov.on h2')].filter(Boolean).map(x => x.value ?? x.textContent).join(' | '));
   assert.match(opened, /Tavole arredo/, 'entry aperta: ' + opened);
@@ -245,9 +246,12 @@ test('tracker col dito: un tocco veloce non sposta, la pressione lunga sì; «An
 });
 
 test('tracker: «Riprendi» dall’elenco riavvia un lavoro e l’orario di inizio del tempo in corso si corregge', async () => {
-  const p = await fresh(); await withData(p);
+  // un lavoro finito un'ora e mezza fa (non nel futuro: l'inizio corretto deve venire dopo le sessioni già chiuse)
+  const p = await fresh(), a0 = Math.floor((Date.now() - 150 * 60000) / 6e4) * 6e4, a1 = a0 + 60 * 60000, pp = n => String(n).padStart(2, '0'), d0 = new Date(a0);
+  const rid = `${String(d0.getFullYear()).slice(2)}${pp(d0.getMonth() + 1)}${pp(d0.getDate())}-${pp(d0.getHours())}${pp(d0.getMinutes())}00`;
+  await writeFiles(p, { 'aika.md': CFG, [rid + '.md']: `---\ninizio: ${iso(a0)}\nsessioni:\n  - [${iso(a0)}, ${iso(a1)}]\ntitolo: Tavole arredo\nprogetto: Marsh\n---\n` });
   await p.evaluate(() => localStorage.setItem('aika-tracker', JSON.stringify({ mode: 'day', tab: 'list' }))); await p.reload(); await p.waitForTimeout(800);
-  await p.click(`[data-a=resume][data-id="${idAt(13)}"]`); await p.waitForTimeout(700);
+  await p.click(`[data-a=resume][data-id="${rid}"]`); await p.waitForTimeout(700);
   assert.ok(await p.$('.tktop.on'), 'tempo ripreso'); assert.match(await p.$eval('.tktop', x => x.innerText), /Tavole arredo/);
   await p.click('#elapsed'); await p.waitForSelector('#rstart');
   const t5 = new Date(Date.now() - 7 * 60000), hhmm = String(t5.getHours()).padStart(2, '0') + ':' + String(t5.getMinutes()).padStart(2, '0');
@@ -284,5 +288,17 @@ test('Esplora: raggruppa per progetto, apre i rami, ← → tra le entry e lettu
   assert.notEqual(h1, h0, 'le frecce passano a un\'altra entry');
   await p.click('[data-a=exg][data-v=data]'); await p.waitForTimeout(300);
   assert.equal(await p.evaluate(() => localStorage.getItem('aika-exg')), 'data');
+  return p;
+});
+
+test('report: «PDF» chiude la finestra delle opzioni e passa alla pagina da stampare', async () => {
+  const p = await fresh(); await withData(p);
+  await p.goto(URL + '/#report'); await p.waitForTimeout(600);
+  await p.evaluate(() => { window.__printed = 0; window.print = () => { window.__printed++; }; });
+  await fire(p, 'rpdf'); await p.waitForSelector('#ov.on input[name=t]');
+  await p.click('#ov.on .row button:not([type])'); await p.waitForTimeout(500);
+  assert.equal(await p.$('#ov.on'), null, 'finestra delle opzioni chiusa');
+  assert.equal(await p.evaluate(() => window.__printed), 1, 'stampa avviata');
+  assert.ok(await p.evaluate(() => document.body.classList.contains('printing')), 'pagina da stampare');
   return p;
 });

@@ -1,6 +1,39 @@
 {
   "root": true,
-  "env": { "browser": true, "es2022": true },
-  "parserOptions": { "ecmaVersion": 2022, "sourceType": "module" },
-  "rules": { "no-undef": "error", "no-const-assign": "error", "no-import-assign": "error" }
+  "env": {
+    "browser": true,
+    "es2022": true
+  },
+  "parserOptions": {
+    "ecmaVersion": 2022,
+    "sourceType": "module"
+  },
+  "rules": {
+    "no-undef": "error",
+    "no-const-assign": "error",
+    "no-import-assign": "error",
+    "no-restricted-globals": [
+      "error",
+      "close",
+      "open",
+      "stop",
+      "find",
+      "print",
+      "name",
+      "length",
+      "event",
+      "status",
+      "parent",
+      "top",
+      "self",
+      "origin",
+      "focus",
+      "blur",
+      "scroll",
+      "screen",
+      "external",
+      "frames",
+      "opener"
+    ]
+  }
 }

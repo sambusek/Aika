@@ -78,6 +78,27 @@ export let rdMode = (() => {
   })(),
   rdCur = null;
 
+// palette aperta: {kind, items, sel}
+export let pal = null;
+
+// localStorage senza errori (navigazione privata, spazio pieno)
+export const lsGet = (k, d) => {
+    try {
+      const v = localStorage.getItem(k);
+      return v == null ? d : v;
+    } catch (e) {
+      return d;
+    }
+  },
+  lsSet = (k, v) => {
+    try {
+      localStorage.setItem(k, v);
+    } catch (e) {}
+  };
+
+// Esplora aperto nel diario (aika-dexp)
+export let dExp = lsGet('aika-dexp', '') === '1';
+
 // versione dei dati: ogni modifica a docs fa bump(), le cache (list, memo) si rifanno alla versione nuova
 export let VER = 0;
 export const bump = () => VER++;
@@ -148,6 +169,12 @@ export function setv(k, v) {
       break;
     case 'rdCur':
       rdCur = v;
+      break;
+    case 'pal':
+      pal = v;
+      break;
+    case 'dExp':
+      dExp = v;
       break;
     default:
       throw new Error('setv: stato sconosciuto ' + k);
