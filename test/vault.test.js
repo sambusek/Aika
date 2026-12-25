@@ -479,3 +479,27 @@ test('fasi dei progetti in aika.md: nome, periodo, commessa e attività; si risc
   docs[p.id] = { ...p, phases: [...p.phases, { name: 'Snaglist', from: '2026-09-01', to: '', code: '', act: '' }] }; v.save(docs[p.id]); await v.flush();
   assert.match(await get(root, 'aika.md'), /    fasi:\n      - nome: Progettazione\n        al: 2026-03-31\n        commessa: C26-0060\n        attivita: C1T150 PROGETTAZIONE\n      - nome: Cantiere\n        dal: 2026-04-01\n      - nome: Snaglist\n        dal: 2026-09-01\n/);
 });
+
+test('cache delle entry: senza cambiamenti non si riscrive, un file cambiato da fuori si rilegge', async () => {
+  const root = new FakeDir();
+  const md = (t, title) => `---\ninizio: ${t}\nsessioni:\n  - [${t}, ${t.slice(0, 11)}23:00:00]\ntitolo: ${title}\n---\n`;
+  await put(root, '2026/2026-12/261201-090000.md', md('2026-12-01T09:00:00', 'Primo'));
+  await put(root, '2026/2026-11/261102-090000.md', md('2026-11-02T09:00:00', 'Secondo'));
+  await put(root, '261203-090000.md', md('2026-12-03T09:00:00', 'Terzo'));
+  const d1 = {}; await new Vault(root, d1).load();
+  assert.deepEqual(['261201-090000', '261102-090000', '261203-090000'].map(id => d1[id] && d1[id].title), ['Primo', 'Secondo', 'Terzo'], 'entry lette anche dalle sottocartelle');
+  const cacheMod = () => root.kids.get('.aika-cache.json').mod;
+  const m1 = cacheMod();
+  const d2 = {}; await new Vault(root, d2).load();
+  assert.equal(cacheMod(), m1, 'nessun cambiamento: la cache non si riscrive');
+  assert.equal(d2['261203-090000'].title, 'Terzo');
+  await put(root, '261203-090000.md', md('2026-12-03T09:00:00', 'Terzo cambiato'));
+  const d3 = {}; await new Vault(root, d3).load();
+  assert.equal(d3['261203-090000'].title, 'Terzo cambiato', 'il file cambiato si rilegge');
+  assert.notEqual(cacheMod(), m1, 'e la cache si aggiorna');
+  const m3 = cacheMod();
+  root.kids.delete('261203-090000.md');
+  const d4 = {}; await new Vault(root, d4).load();
+  assert.equal(d4['261203-090000'], undefined, 'un file tolto sparisce');
+  assert.notEqual(cacheMod(), m3, 'e la cache si aggiorna anche quando un file manca');
+});

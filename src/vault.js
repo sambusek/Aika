@@ -24,12 +24,15 @@ const ASSET = /\.(svg|webp|png|jpe?g|gif|pdf)$/i;
 
 // ---------- accesso ai file (File System Access API: cartella o archivio del browser) ----------
 async function dirOf(root, path, create) { const parts = path.split('/'); parts.pop(); let d = root; for (const p of parts) d = await d.getDirectoryHandle(p, { create }); return d; }
+// le sottocartelle (AAAA/AAAA-MM) si leggono in parallelo; l'ordine del risultato resta quello della cartella
 export async function walk(root, prefix = '', out = []) {
+  const items = [];
   for await (const [name, h] of root.entries()) {
     if (name.startsWith('.') || name === 'node_modules') continue;
     const p = prefix ? prefix + '/' + name : name;
-    if (h.kind === 'directory') await walk(h, p, out); else out.push({ path: p, handle: h });
+    items.push(h.kind === 'directory' ? walk(h, p, []) : { path: p, handle: h });
   }
+  for (const x of await Promise.all(items)) if (Array.isArray(x)) out.push(...x); else out.push(x);
   return out;
 }
 async function writeFile(root, path, data) {
@@ -128,6 +131,7 @@ export class Vault {
     // cache delle entry già lette (file nascosto, non sincronizzato): si rilegge solo ciò che è cambiato
     let cache = {}; try { cache = JSON.parse(await (await readFile(this.root, CACHE)).text()).files || {}; } catch (e) { cache = {}; }
     const fresh = {};
+    let changed = false; // la cache si riscrive solo se qualcosa è cambiato (con migliaia di entry costa)
     // metadati dei file letti in parallelo (molto più veloce con migliaia di entry)
     const want = list.filter(f => { const n = baseName(f.path), rt = !f.path.includes('/'); return /\.md$/i.test(n) && !CONFLICT.test(n) && !f.path.startsWith(ARCHIVE + '/') && ((rt && n === CONFIG) || isEntryPath(f.path) || isLegacyPath(f.path)); });
     const meta = new Map();
@@ -139,7 +143,9 @@ export class Vault {
       if (!/\.md$/i.test(name)) continue;
       if (!(root && name === CONFIG) && !isEntryPath(f.path) && !isLegacyPath(f.path)) continue; // note libere: si lasciano stare
       const file = meta.get(f.path) || await f.handle.getFile(), c = cache[f.path];
-      const parsed = c && c.mod === file.lastModified && c.size === file.size ? { fm: c.fm, body: c.body } : parseMd(await file.text());
+      const hit = c && c.mod === file.lastModified && c.size === file.size;
+      if (!hit) changed = true;
+      const parsed = hit ? { fm: c.fm, body: c.body } : parseMd(await file.text());
       const item = { path: f.path, mod: file.lastModified, ...parsed };
       fresh[f.path] = { mod: file.lastModified, size: file.size, fm: parsed.fm, body: parsed.body };
       if (root && name === CONFIG) config = item;
@@ -150,7 +156,7 @@ export class Vault {
     else this.docs.settings = { id: 'settings', kind: 'settings', cap: 35, awake: 17, goals: {}, rules: [], contexts: { ...DEFAULT_CONTEXTS }, views: [], defs: { project: [], entry: [] } };
     for (const f of entries) { const id = idOf(f.path); this.ingestEntry(id, f.fm, f.body); this.files.set(f.path, { mod: f.mod }); this.where.set(id, f.path); }
     if (legacy.length) await this.migrate(legacy);
-    try { await writeFile(this.root, CACHE, JSON.stringify({ v: 1, files: fresh })); } catch (e) { /* la cache è facoltativa */ }
+    if (changed || Object.keys(cache).length !== Object.keys(fresh).length) try { await writeFile(this.root, CACHE, JSON.stringify({ v: 1, files: fresh })); } catch (e) { /* la cache è facoltativa */ }
   }
 
   // ---------- id delle entry: data e ora di creazione ----------
