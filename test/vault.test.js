@@ -503,3 +503,50 @@ test('cache delle entry: senza cambiamenti non si riscrive, un file cambiato da 
   assert.equal(d4['261203-090000'], undefined, 'un file tolto sparisce');
   assert.notEqual(cacheMod(), m3, 'e la cache si aggiorna anche quando un file manca');
 });
+
+test('avvio rapido nella copia locale: registro delle scritture, file non toccati presi dalla cache, controllo completo dopo', async () => {
+  const { FakeFile } = await import('./fakefs.js');
+  const store = new Map();
+  globalThis.localStorage = { getItem: k => (store.has(k) ? store.get(k) : null), setItem: (k, v) => store.set(k, String(v)), removeItem: k => store.delete(k) };
+  const orig = FakeFile.prototype.getFile; let reads = [];
+  FakeFile.prototype.getFile = function () { reads.push(this.name); return orig.call(this); };
+  try {
+    const root = new FakeDir('Aika');
+    const md = (t, title) => `---\ninizio: ${t}\nsessioni:\n  - [${t}, ${t.slice(0, 11)}23:00:00]\ntitolo: ${title}\n---\n`;
+    await put(root, 'aika.md', '---\n---\n');
+    for (let d = 1; d <= 9; d++) await put(root, `26120${d}-090000.md`, md(`2026-12-0${d}T09:00:00`, 'Voce ' + d));
+    const open = async () => { const docs = {}, v = new Vault(root, docs); v.quickScan = true; reads = []; await v.load(); return { v, docs, n: reads.filter(n => /^\d{6}-/.test(n)).length }; };
+    let r = await open();
+    assert.equal(r.v.trusted, false, 'prima apertura: nessuna fiducia, si controlla tutto');
+    assert.equal(r.n, 9);
+    r = await open();
+    assert.equal(r.v.trusted, true, 'seconda apertura: registro valido');
+    assert.equal(r.n, 0, 'nessun file da controllare uno per uno');
+    assert.equal(r.docs['261203-090000'].title, 'Voce 3');
+    // una modifica fatta da Aika finisce nel registro e all'apertura dopo si rilegge
+    r.docs['261203-090000'] = { ...r.docs['261203-090000'], title: 'Voce 3 corretta' }; r.v.save(r.docs['261203-090000']); await r.v.flush();
+    r = await open();
+    assert.equal(r.docs['261203-090000'].title, 'Voce 3 corretta');
+    assert.equal(r.n, 1, 'si controlla solo il file scritto');
+    r = await open();
+    assert.equal(r.n, 0, 'e dopo la nuova cache il registro riparte vuoto');
+    // un file cambiato senza passare dal registro (non dovrebbe succedere): verify() lo trova poco dopo
+    await put(root, '261205-090000.md', md('2026-12-05T09:00:00', 'Cambiata di nascosto'));
+    r = await open();
+    assert.equal(r.docs['261205-090000'].title, 'Voce 5', 'all\'avvio rapido si vede ancora la cache');
+    await r.v.verify();
+    assert.equal(r.docs['261205-090000'].title, 'Cambiata di nascosto', 'il controllo completo la corregge');
+    // un file nuovo che la cache non conosce si legge sempre; un file tolto sparisce
+    await put(root, '261210-090000.md', md('2026-12-10T09:00:00', 'Nuova'));
+    root.kids.delete('261201-090000.md');
+    r = await open();
+    assert.equal(r.docs['261210-090000'].title, 'Nuova');
+    assert.equal(r.docs['261201-090000'], undefined);
+    // registro cancellato (spazio pieno, versione vecchia, ecc.): si torna al controllo completo
+    store.clear();
+    r = await open();
+    assert.equal(r.v.trusted, false); assert.equal(r.n, 9);
+    r = await open();
+    assert.equal(r.v.trusted, true, 'e la volta dopo l\'avvio rapido torna');
+  } finally { FakeFile.prototype.getFile = orig; delete globalThis.localStorage; }
+});

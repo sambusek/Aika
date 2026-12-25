@@ -7,7 +7,7 @@
 import { parseMd, parseEntry, renderEntry, parseConfig, renderConfig, stampOf, ENTRY_RE, CONFIG, DEFAULT_CONTEXTS, entryDir, MONTH_DIR } from './format.js';
 import { isLegacyPath, readLegacy, convertLegacy } from './legacy.js';
 export { parseMd } from './format.js';
-import { onTouch, touched } from './touch.js';
+import { onTouch, touched, journal, jRead, jWrite, jDrop } from './touch.js';
 
 const baseName = p => p.split('/').pop();
 const PAL = ['#2f6fde', '#d9480f', '#2b8a3e', '#ae3ec9', '#0c8599', '#c92a2a', '#5c940d', '#1864ab', '#e67700', '#495057'];
@@ -36,13 +36,14 @@ export async function walk(root, prefix = '', out = []) {
   return out;
 }
 async function writeFile(root, path, data) {
+  if (path !== CACHE) journal(root, path); // prima di scrivere: vedi touch.js
   const d = await dirOf(root, path, true);
   const fh = await d.getFileHandle(baseName(path), { create: true });
   const w = await fh.createWritable(); await w.write(data); await w.close();
   touched(root, path);
   return (await fh.getFile()).lastModified;
 }
-async function removeFile(root, path) { try { const d = await dirOf(root, path, false); await d.removeEntry(baseName(path)); touched(root, path); } catch (e) { /* già assente */ } }
+async function removeFile(root, path) { journal(root, path); try { const d = await dirOf(root, path, false); await d.removeEntry(baseName(path)); touched(root, path); } catch (e) { /* già assente */ } }
 async function fileAt(root, path) { try { const d = await dirOf(root, path, false); return await d.getFileHandle(baseName(path)); } catch (e) { return null; } }
 async function readFile(root, path) { const d = await dirOf(root, path, false); return (await d.getFileHandle(baseName(path))).getFile(); }
 
@@ -120,6 +121,10 @@ export class Vault {
     this.docs[id] = entry; this.extra.set(id, extra);
   }
   async load() {
+    // registro delle scritture (touch.js): da qui in poi ogni file scritto finisce nell'elenco, anche durante la lettura
+    const j0 = this.quickScan ? jRead(this.root) : null;
+    if (this.quickScan && !j0) jWrite(this.root, { c: 'pending', p: [] });
+    const j0len = j0 ? j0.p.length : 0;
     const list = await walk(this.root);
     for (const [k, o] of Object.entries(this.docs)) if (!o || (o.vault || null) === this.vid) delete this.docs[k];
     this.pidx = null;
@@ -129,13 +134,21 @@ export class Vault {
     const legacy = [], entries = [];
     let config = null;
     // cache delle entry già lette (file nascosto, non sincronizzato): si rilegge solo ciò che è cambiato
-    let cache = {}; try { cache = JSON.parse(await (await readFile(this.root, CACHE)).text()).files || {}; } catch (e) { cache = {}; }
+    let cache = {}, stamp = null; try { const cj = JSON.parse(await (await readFile(this.root, CACHE)).text()); cache = cj.files || {}; stamp = cj.j || null; } catch (e) { cache = {}; }
+    // avvio rapido (solo copia locale, dove scrive solo Aika): se il registro è quello di questa cache, i file non
+    // scritti da allora si prendono dalla cache; si controllano solo quelli nell'elenco e quelli che la cache non conosce.
+    // Poco dopo verify() rilegge comunque tutto in background.
+    const trust = !!(this.quickScan && stamp && j0 && j0.c === stamp);
+    const jset = trust ? new Set(j0.p) : null;
+    this.trusted = trust;
     const fresh = {};
     let changed = false; // la cache si riscrive solo se qualcosa è cambiato (con migliaia di entry costa)
     // metadati dei file letti in parallelo (molto più veloce con migliaia di entry)
     const want = list.filter(f => { const n = baseName(f.path), rt = !f.path.includes('/'); return /\.md$/i.test(n) && !CONFLICT.test(n) && !f.path.startsWith(ARCHIVE + '/') && ((rt && n === CONFIG) || isEntryPath(f.path) || isLegacyPath(f.path)); });
     const meta = new Map();
-    for (let i = 0; i < want.length; i += 200) { const part = want.slice(i, i + 200); (await Promise.all(part.map(f => f.handle.getFile()))).forEach((file, j) => meta.set(part[j].path, file)); }
+    if (trust) for (const f of want) { const c = cache[f.path]; if (c && !jset.has(f.path)) meta.set(f.path, { lastModified: c.mod, size: c.size, fromCache: true }); }
+    const need = trust ? want.filter(f => !meta.has(f.path)) : want;
+    for (let i = 0; i < need.length; i += 200) { const part = need.slice(i, i + 200); (await Promise.all(part.map(f => f.handle.getFile()))).forEach((file, j) => meta.set(part[j].path, file)); }
     for (const f of list) {
       const name = baseName(f.path), root = !f.path.includes('/');
       if (CONFLICT.test(name) || f.path.startsWith(ARCHIVE + '/')) continue;
@@ -156,7 +169,27 @@ export class Vault {
     else this.docs.settings = { id: 'settings', kind: 'settings', cap: 35, awake: 17, goals: {}, rules: [], contexts: { ...DEFAULT_CONTEXTS }, views: [], defs: { project: [], entry: [] } };
     for (const f of entries) { const id = idOf(f.path); this.ingestEntry(id, f.fm, f.body); this.files.set(f.path, { mod: f.mod }); this.where.set(id, f.path); }
     if (legacy.length) await this.migrate(legacy);
-    if (changed || Object.keys(cache).length !== Object.keys(fresh).length) try { await writeFile(this.root, CACHE, JSON.stringify({ v: 1, files: fresh })); } catch (e) { /* la cache è facoltativa */ }
+    if (!this.quickScan) {
+      if (changed || Object.keys(cache).length !== Object.keys(fresh).length) try { await writeFile(this.root, CACHE, JSON.stringify({ v: 1, files: fresh })); } catch (e) { /* la cache è facoltativa */ }
+      return;
+    }
+    // copia locale: la cache prende un timbro nuovo e il registro riparte con i soli file scritti durante questa lettura
+    const jNow = jRead(this.root), since = jNow ? jNow.p.slice(j0 ? j0len : 0) : null;
+    if (!changed && Object.keys(cache).length === Object.keys(fresh).length && trust && jNow && jNow.c === stamp && !jNow.p.length) return; // niente da rifare
+    const nst = Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+    try {
+      await writeFile(this.root, CACHE, JSON.stringify({ v: 1, j: nst, files: fresh }));
+      const jAfter = jRead(this.root); // rileggo: un altro file può essere stato scritto mentre salvavo la cache
+      if (since && jAfter) jWrite(this.root, { c: nst, p: [...new Set([...since, ...jAfter.p.slice(jNow.p.length)])] });
+      else jDrop(this.root);
+    } catch (e) { jDrop(this.root); }
+  }
+  // dopo un avvio rapido: controllo completo in background appena non ci sono salvataggi in corso
+  async verify() {
+    if (!this.trusted) return false;
+    for (let k = 0; k < 20 && this.dirty.size; k++) await new Promise(r => setTimeout(r, 1500));
+    this.trusted = false;
+    return this.rescan(true);
   }
 
   // ---------- id delle entry: data e ora di creazione ----------

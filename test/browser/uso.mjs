@@ -316,3 +316,16 @@ test('preferenze del dispositivo: «Collegamenti» nel diario e vibrazione in Im
     assert.equal(await p.evaluate(() => localStorage.getItem('aika-haptic')), '0', 'vibrazione spenta'); }
   return p;
 });
+
+test('avvio rapido: una entry cambiata nella copia locale senza passare da Aika si corregge col controllo in background', async () => {
+  const p = await fresh(); await withData(p);
+  await p.reload(); await p.waitForTimeout(1500); // cache e registro ora ci sono
+  const id = idAt(13), f = Object.entries(await entryFiles(p)).find(([n]) => n.includes(id));
+  await writeFiles(p, { [f[0]]: f[1].replace(/titolo: .*/, 'titolo: Cambiato di nascosto') }); // scrittura che non passa dal registro
+  const j = await p.evaluate(() => JSON.parse(localStorage.getItem('aika-j:Aika') || 'null'));
+  assert.ok(j && j.c && j.c !== 'pending', 'registro delle scritture attivo: ' + JSON.stringify(j));
+  await p.reload(); await p.waitForTimeout(800);
+  await p.goto(URL + '/#diario');
+  await p.waitForFunction(() => /Cambiato di nascosto/.test(document.querySelector('#view').innerText), null, { timeout: 12000 });
+  return p;
+});

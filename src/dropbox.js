@@ -9,7 +9,7 @@ import { unzipSync, zipSync } from 'fflate';
 // (la locale diventa una "copia in conflitto", segnalata nell'app).
 
 import { walk } from './vault.js';
-import { onTouch, touched } from './touch.js';
+import { onTouch, touched, journal } from './touch.js';
 
 const API = 'https://api.dropboxapi.com/2';
 const CONTENT = 'https://content.dropboxapi.com/2';
@@ -185,8 +185,8 @@ export function dropboxApi(auth, base = '') {
 
 // ---------- file locali (OPFS) ----------
 async function dirOf(root, path, create) { const parts = path.split('/'); parts.pop(); let d = root; for (const p of parts) d = await d.getDirectoryHandle(p, { create }); return d; }
-async function writeLocal(root, path, data) { const d = await dirOf(root, path, true); const fh = await d.getFileHandle(path.split('/').pop(), { create: true }); const w = await fh.createWritable(); await w.write(data); await w.close(); touched(root, path); return (await fh.getFile()).lastModified; }
-async function removeLocal(root, path) { try { const d = await dirOf(root, path, false); await d.removeEntry(path.split('/').pop()); touched(root, path); } catch (e) { /* già assente */ } }
+async function writeLocal(root, path, data) { journal(root, path); const d = await dirOf(root, path, true); const fh = await d.getFileHandle(path.split('/').pop(), { create: true }); const w = await fh.createWritable(); await w.write(data); await w.close(); touched(root, path); return (await fh.getFile()).lastModified; }
+async function removeLocal(root, path) { journal(root, path); try { const d = await dirOf(root, path, false); await d.removeEntry(path.split('/').pop()); touched(root, path); } catch (e) { /* già assente */ } }
 async function readLocal(root, path) { const d = await dirOf(root, path, false); const f = await (await d.getFileHandle(path.split('/').pop())).getFile(); return new Uint8Array(await f.arrayBuffer()); }
 const conflictName = (path, now = new Date()) => {
   const i = path.lastIndexOf('.'), base = i > path.lastIndexOf('/') ? path.slice(0, i) : path, ext = i > path.lastIndexOf('/') ? path.slice(i) : '';

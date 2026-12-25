@@ -1034,6 +1034,7 @@ async function openTeam(cfg, { first } = {}) {
     } catch (e) {}
   }
   await v.load();
+  if (v.trusted) setTimeout(() => v.verify().catch(() => {}), 5000); // avvio rapido: controllo completo poco dopo (onChange aggiorna)
   mergeTeam(t);
   storeTeams();
   render();
@@ -3429,6 +3430,8 @@ async function openRoot(root, m) {
   whoBadge();
   setTimeout(runCommands, 1500);
   setTimeout(nbCheck, 2500);
+  // avvio rapido dalla cache: poco dopo si ricontrollano comunque tutti i file, in background
+  if (vault.trusted) setTimeout(() => vault && vault.verify().catch(() => {}), 4000);
   if (vault.converted)
     status(
       `Ho convertito ${vault.converted} file del formato precedente in entry; gli originali sono nella cartella “Archivio formato precedente”.`
