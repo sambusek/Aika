@@ -3336,11 +3336,30 @@ function tick() {
   });
 }
 setInterval(tick, 1000);
-let pend = false;
+let pend = false,
+  ptrDown = false;
+// un ridisegno rimandato mentre si scriveva parte quando si esce dal campo; se si esce premendo un pulsante
+// (es. «Applica» sull'orario di inizio) si aspetta la fine del clic, altrimenti il pulsante sparisce sotto il dito
+document.addEventListener('pointerdown', () => (ptrDown = true), true);
+document.addEventListener(
+  'pointerup',
+  () => {
+    ptrDown = false;
+    if (pend === 'wait') {
+      pend = false;
+      setTimeout(render, 0); // dopo il click, che arriva subito dopo pointerup
+    }
+  },
+  true
+);
+document.addEventListener('pointercancel', () => (ptrDown = false), true);
 document.addEventListener('focusout', () => {
-  if (pend) {
-    pend = false;
-    setTimeout(render, 0);
+  if (pend === true) {
+    if (ptrDown) pend = 'wait';
+    else {
+      pend = false;
+      setTimeout(render, 0);
+    }
   }
 });
 setInterval(() => {

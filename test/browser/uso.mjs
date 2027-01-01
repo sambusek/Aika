@@ -345,3 +345,19 @@ test('settimana sul telefono: linee orarie, intestazione e colonna delle ore arr
   if (process.env.AIKA_FOTO) await p.screenshot({ path: process.env.AIKA_FOTO });
   return p;
 });
+
+test('orario di inizio: «Applica» funziona anche se la vista si è ridisegnata mentre si scriveva', async () => {
+  const p = await fresh();
+  await p.goto(URL + '/#tracker'); await p.waitForTimeout(800);
+  await (await p.$('.tktop .playb')).click(); await p.waitForTimeout(1200);
+  await p.click('#elapsed'); await p.waitForSelector('#rstart');
+  const t = new Date(Date.now() - 5 * 60000), hhmm = String(t.getHours()).padStart(2, '0') + ':' + String(t.getMinutes()).padStart(2, '0');
+  await p.fill('#rstart', hhmm);
+  await p.evaluate(() => window.dispatchEvent(new HashChangeEvent('hashchange'))); await p.waitForTimeout(200); // ridisegno rimandato (come quello di ogni minuto)
+  const bb = await (await p.$('[data-a=rok]')).boundingBox();
+  await p.mouse.move(bb.x + bb.width / 2, bb.y + bb.height / 2); await p.mouse.down(); await p.waitForTimeout(120); await p.mouse.up(); await p.waitForTimeout(600);
+  assert.equal(await p.$('#rstart'), null, 'la finestrella si chiude');
+  const all = Object.values(await entryFiles(p)).join('\n');
+  assert.ok(new RegExp('T' + hhmm + ':00').test(all), 'inizio spostato a ' + hhmm + ' nel file');
+  return p;
+});
