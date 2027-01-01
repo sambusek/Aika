@@ -657,7 +657,7 @@ function nbKeep(id, note, draft, nw) {
 const nbList = id => nbGet(id).slice().reverse();
 let nbTimer = 0,
   edTimer = 0;
-// indicatore nell'editor: «Salvo…» mentre scrivi, poi «Salvato alle …», «… e su Dropbox» quando è caricato
+// indicatore nell'editor: «Salvo…» mentre scrivi, poi «Salvato qui alle …», «… e su Dropbox» quando è caricato
 const edSaved = {}; // id → ora dell'ultima scrittura nel file
 function syncFor(id) {
   const o = docs[id];
@@ -681,8 +681,8 @@ function edSavedTxt(id) {
   const t = edSaved[id];
   const when = t ? ' alle ' + hm(t) : '';
   if (up)
-    return `<span class="edsv">✓ Salvato${when} · <span class="mute">${navigator.onLine === false ? 'Dropbox quando torna la rete' : 'caricamento su Dropbox…'}</span></span>`;
-  return `<span class="edsv ok">✓ Salvato${when}${sy ? ' e su Dropbox' : ''}</span>`;
+    return `<span class="edsv">✓ Salvato qui${when} · <span class="mute">${navigator.onLine === false ? 'Dropbox quando torna la rete' : 'caricamento su Dropbox…'}</span></span>`;
+  return `<span class="edsv ok">✓ Salvato qui${when}${sy ? ' e su Dropbox' : ''}</span>`;
 }
 function edSavedPaint() {
   const el = $('#edsaved');
